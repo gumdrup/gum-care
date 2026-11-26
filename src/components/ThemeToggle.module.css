@@ -1,0 +1,33 @@
+.button {
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: none;
+  color: var(--color-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease;
+}
+
+.button:hover {
+  opacity: 0.88;
+}
+
+.onBg {
+  background-color: var(--color-surface);
+}
+
+.onSurface {
+  background-color: var(--color-bg);
+}
+
+.placeholder {
+  opacity: 0;
+}

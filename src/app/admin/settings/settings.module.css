@@ -1,0 +1,286 @@
+/* Mobile-first settings screen (360px single column, >=44px targets, stacked audit cards)
+   upgrading cleanly to a 2-column desktop card grid and desktop audit table.
+   Flat, borderless tonal surfaces — no gradients, no drop shadows. */
+
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.pageHeader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pageTitle {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.pageSubtitle {
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+  max-width: 68ch;
+}
+
+.layoutStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.card {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.cardHeader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.cardTitle {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.cardHint {
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+}
+
+.fieldGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.twoColFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.input {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-2) var(--space-3);
+  background-color: var(--color-bg);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+}
+
+.toggleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  min-height: var(--touch-target);
+  background-color: var(--color-bg);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.checkbox {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--color-accent-link);
+}
+
+.toggleText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.9rem;
+}
+
+.toggleSubtext {
+  font-size: 0.825rem;
+  color: var(--color-text-muted);
+}
+
+.saveBar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.saveButton {
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-3) var(--space-6);
+  border-radius: var(--radius-pill);
+  border: none;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.saveButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bannerWarning {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  font-weight: 600;
+  font-size: 0.925rem;
+}
+
+.bannerSuccess {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  font-weight: 600;
+  font-size: 0.925rem;
+}
+
+.emptyState {
+  color: var(--color-text-muted);
+  font-size: 0.925rem;
+}
+
+/* Mobile-first stacked audit cards */
+.auditCards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.auditCard {
+  background-color: var(--color-bg);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.auditCardTop {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.auditTime,
+.auditActor {
+  font-size: 0.825rem;
+  color: var(--color-text-muted);
+  word-break: break-word;
+}
+
+.auditDiff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.diffLabel {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.diffCode {
+  display: inline-block;
+  font-size: 0.825rem;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.auditTableWrap {
+  display: none;
+}
+
+@media (min-width: 520px) {
+  .twoColFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .cardsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+
+  .saveButton {
+    width: auto;
+    min-width: 200px;
+  }
+
+  .auditCards {
+    display: none;
+  }
+
+  .auditTableWrap {
+    display: block;
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .auditTable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+  }
+
+  .auditTable th,
+  .auditTable td {
+    text-align: left;
+    padding: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+    vertical-align: top;
+  }
+
+  .auditTable th {
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+    font-weight: 700;
+  }
+}

@@ -1,0 +1,103 @@
+/*
+ * Gumdrup Design Tokens — Single source of truth from the PRD Design section.
+ * Never scatter raw hex color values outside this file.
+ * Never use red anywhere in the UI.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Fonts (Fredoka for headings/brand/big numbers, Manrope for body & all admin screens).
+     Includes system fallbacks so the Naira sign (₦, U+20A6) always renders cleanly. */
+  --font-currency-fallback:
+    "Noto Sans", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
+  --font-heading:
+    var(--font-fredoka), var(--font-manrope), var(--font-currency-fallback);
+  --font-body: var(--font-manrope), var(--font-currency-fallback);
+
+  /* Backgrounds */
+  --color-bg: #fdf8f0;
+  --color-surface: #f7f0e2;
+  --color-border: #eadfc9;
+
+  /* Primary (dark forest text on peach buttons — never white) */
+  --color-primary: #ffc9a3;
+  --color-on-primary: #14301f;
+
+  /* Text */
+  --color-text: #14301f;
+  --color-text-muted: #7a7268;
+  --color-accent-link: #a64f24;
+
+  /* Accents & semantic states (no red) */
+  --color-lavender: #d9cce8;
+  --color-success-text: #2f6b4f;
+  --color-success-bg: #e3f0e3;
+  --color-warning-text: #8a5a00;
+  --color-warning-bg: #fbeccb;
+
+  /* Radii */
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-pill: 9999px;
+
+  /* Spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 44px;
+
+  /* Accessibility & layout */
+  --touch-target: 44px;
+  --container-narrow: 560px;
+  --container-wide: 1120px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #1c1712;
+  --color-surface: #2a231b;
+  --color-border: #3e342a;
+
+  --color-primary: #ffc9a3;
+  --color-on-primary: #14301f;
+
+  --color-text: #f7efe2;
+  --color-text-muted: #b8ae9e;
+  --color-accent-link: #ffc9a3;
+
+  --color-lavender: #4b4059;
+  --color-success-text: #b9dec8;
+  --color-success-bg: #1e3328;
+  --color-warning-text: #f6d88c;
+  --color-warning-bg: #3a2c12;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+
+    --color-bg: #1c1712;
+    --color-surface: #2a231b;
+    --color-border: #3e342a;
+
+    --color-primary: #ffc9a3;
+    --color-on-primary: #14301f;
+
+    --color-text: #f7efe2;
+    --color-text-muted: #b8ae9e;
+    --color-accent-link: #ffc9a3;
+
+    --color-lavender: #4b4059;
+    --color-success-text: #b9dec8;
+    --color-success-bg: #1e3328;
+    --color-warning-text: #f6d88c;
+    --color-warning-bg: #3a2c12;
+  }
+}
