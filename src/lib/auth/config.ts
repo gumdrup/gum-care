@@ -1,9 +1,14 @@
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
+import { cookies } from "next/headers";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
 import { normalizeEmail, verifyEmailSignInCode } from "@/lib/auth/email-code";
+import {
+  isExistingAccountOrAdmin,
+  ONBOARDING_COOKIE_NAME,
+} from "@/lib/auth/signup-gate";
 import type { AppAuthProvider } from "@/types/next-auth";
 
 async function upsertUserRecord(params: {
@@ -105,6 +110,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         if (!emailVerified || !email) {
           return false;
+        }
+
+        const isExisting = await isExistingAccountOrAdmin(email);
+        if (!isExisting) {
+          const cookieStore = await cookies();
+          const hasOnboardingIntent =
+            cookieStore.get(ONBOARDING_COOKIE_NAME)?.value === "1";
+          if (!hasOnboardingIntent) {
+            return "/my-list?reason=create-list-first";
+          }
         }
 
         const persisted = await upsertUserRecord({

@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import styles from "./page.module.css";
+import styles from "./status-page.module.css";
 
 export default function ForbiddenPage() {
   return (
@@ -15,7 +15,7 @@ export default function ForbiddenPage() {
             height={28}
             className={styles.brandLogo}
           />
-          <span className={styles.brand}>gumdrup</span>
+          <span className={styles.brand}>Gumdrup</span>
         </div>
         <ThemeToggle variant="surface" />
       </div>

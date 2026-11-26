@@ -54,9 +54,14 @@ export default async function AdminLayout({
               Overview
             </Link>
             {actor.role === "root" && (
-              <Link href="/admin/settings" className={styles.navLink}>
-                Settings
-              </Link>
+              <>
+                <Link href="/admin/catalogue" className={styles.navLink}>
+                  Catalogue
+                </Link>
+                <Link href="/admin/settings" className={styles.navLink}>
+                  Settings
+                </Link>
+              </>
             )}
             <ThemeToggle variant="bg" />
             <form action={handleSignOut} className={styles.signOutForm}>

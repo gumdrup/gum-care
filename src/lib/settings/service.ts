@@ -6,6 +6,7 @@ import {
   isSettingKey,
   validateSettingValue,
   type AppSettings,
+  type OpenCitySetting,
   type SettingKey,
 } from "./schema";
 
@@ -42,7 +43,7 @@ export interface SettingsStore {
     }>,
   ): Promise<void>;
   listAuditLogs(limit: number): Promise<SettingsAuditEntry[]>;
-  syncOpenCities?(cities: string[], now: Date): Promise<void>;
+  syncOpenCities?(cities: OpenCitySetting[], now: Date): Promise<void>;
 }
 
 function slugifyCity(name: string): string {
@@ -120,14 +121,20 @@ export function createMongoSettingsStore(): SettingsStore {
       const { cities: citiesCollection } = getCollections(db);
       const openSlugs = new Set<string>();
 
-      for (const name of cities) {
-        const slug = slugifyCity(name);
+      for (const entry of cities) {
+        const slug = slugifyCity(entry.name);
         if (!slug) continue;
         openSlugs.add(slug);
         await citiesCollection.updateOne(
           { slug },
           {
-            $set: { name: name.trim(), isOpen: true, updatedAt: now },
+            $set: {
+              name: entry.name.trim(),
+              countryCode: entry.countryCode.trim().toUpperCase(),
+              countryName: entry.countryName.trim(),
+              isOpen: true,
+              updatedAt: now,
+            },
             $setOnInsert: { slug, createdAt: now },
           },
           { upsert: true },
@@ -221,7 +228,7 @@ export async function getSettings(
   if (missingToSeed.length > 0) {
     await store.upsertMany(missingToSeed);
     if (missingToSeed.some((entry) => entry.key === "openCities") && store.syncOpenCities) {
-      await store.syncOpenCities(resolved.openCities as string[], nowDate);
+      await store.syncOpenCities(resolved.openCities as OpenCitySetting[], nowDate);
     }
   }
 
@@ -329,7 +336,7 @@ export async function updateSettings(
     await store.insertAuditLogs(auditEntries);
 
     if (changedKeys.includes("openCities") && store.syncOpenCities) {
-      await store.syncOpenCities(nextSettings.openCities as string[], nowDate);
+      await store.syncOpenCities(nextSettings.openCities as OpenCitySetting[], nowDate);
     }
   }
 

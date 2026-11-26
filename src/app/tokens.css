@@ -7,13 +7,13 @@
 :root {
   color-scheme: light;
 
-  /* Fonts (Fredoka for headings/brand/big numbers, Manrope for body & all admin screens).
+  /* Fonts (Bodoni Moda for headings/brand, Onest for body & all admin screens).
      Includes system fallbacks so the Naira sign (₦, U+20A6) always renders cleanly. */
   --font-currency-fallback:
     "Noto Sans", "Segoe UI", Roboto, system-ui, -apple-system, sans-serif;
   --font-heading:
-    var(--font-fredoka), var(--font-manrope), var(--font-currency-fallback);
-  --font-body: var(--font-manrope), var(--font-currency-fallback);
+    var(--font-bodoni-moda), Georgia, serif, var(--font-currency-fallback);
+  --font-body: var(--font-onest), var(--font-currency-fallback);
 
   /* Backgrounds */
   --color-bg: #fdf8f0;

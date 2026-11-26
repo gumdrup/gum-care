@@ -1,0 +1,885 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import { useRouter } from "next/navigation";
+import type { CountryCode } from "libphonenumber-js";
+import { PhoneInput } from "@/components/PhoneInput";
+import type { OpenCityOption } from "@/lib/location/cities";
+import {
+  DEFAULT_PHONE_COUNTRY,
+  parseAndValidatePhone,
+  toNationalInputValue,
+} from "@/lib/phone/validate";
+import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
+import type { ProfileSummaryForOwner } from "@/lib/profile/service";
+import {
+  ONBOARDING_DRAFT_STORAGE_KEY,
+  type OwnerCatalogueItem,
+} from "./GuestOnboardingFlow";
+import {
+  claimUsernameAction,
+  completeOnboardingAction,
+  saveAccountAction,
+  saveCityAddressAction,
+  saveCycleAction,
+  saveWishlistAction,
+} from "./actions";
+import styles from "./my-list.module.css";
+
+interface MyListWorkspaceProps {
+  userEmail: string;
+  initialProfile: ProfileSummaryForOwner;
+  openCities: OpenCityOption[];
+  initialCityCatalogue: OwnerCatalogueItem[];
+  itemsPerListCap: number;
+  headerImageMaxSizeBytes: number;
+  usernameChangeLimitDays: number;
+}
+
+export function MyListWorkspace({
+  userEmail,
+  initialProfile,
+  openCities,
+  initialCityCatalogue,
+  itemsPerListCap,
+  headerImageMaxSizeBytes,
+  usernameChangeLimitDays,
+}: MyListWorkspaceProps) {
+  const router = useRouter();
+  const [profile, setProfile] =
+    useState<ProfileSummaryForOwner>(initialProfile);
+  const [isPending, startTransition] = useTransition();
+
+  // Section 1: Account & username
+  const [name, setName] = useState(initialProfile.name);
+  const [phoneCountry, setPhoneCountry] = useState<CountryCode>(
+    DEFAULT_PHONE_COUNTRY,
+  );
+  const [phone, setPhone] = useState(() =>
+    toNationalInputValue(initialProfile.phone, DEFAULT_PHONE_COUNTRY),
+  );
+  const [username, setUsername] = useState(initialProfile.username ?? "");
+
+  // Section 2: Cycle
+  const [lastPeriodStartDate, setLastPeriodStartDate] = useState(
+    initialProfile.lastPeriodStartDate ?? "",
+  );
+  const [cycleLengthDays, setCycleLengthDays] = useState(
+    String(initialProfile.cycleLengthDays ?? 28),
+  );
+
+  // Section 3: Country -> City & address
+  const countries = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const city of openCities) {
+      map.set(city.countryCode, city.countryName);
+    }
+    return Array.from(map.entries()).map(([code, countryName]) => ({
+      code,
+      name: countryName,
+    }));
+  }, [openCities]);
+
+  const initialMatchedCity = openCities.find(
+    (c) => c.name.toLowerCase() === initialProfile.city?.toLowerCase(),
+  );
+  const [countryChoice, setCountryChoice] = useState<string>(
+    initialMatchedCity?.countryCode ?? countries[0]?.code ?? "NG",
+  );
+  const citiesForCountry = useMemo(
+    () => openCities.filter((c) => c.countryCode === countryChoice),
+    [openCities, countryChoice],
+  );
+  const [cityChoice, setCityChoice] = useState<string>(
+    initialMatchedCity
+      ? initialMatchedCity.name
+      : initialProfile.waitlistedCity
+        ? "__other__"
+        : (openCities[0]?.name ?? ""),
+  );
+  const [otherCity, setOtherCity] = useState(
+    initialProfile.waitlistedCity ?? "",
+  );
+  const [street, setStreet] = useState(initialProfile.address?.street ?? "");
+  const [area, setArea] = useState(initialProfile.address?.area ?? "");
+  const [landmark, setLandmark] = useState(
+    initialProfile.address?.landmark ?? "",
+  );
+  const [deliveryNote, setDeliveryNote] = useState(
+    initialProfile.address?.deliveryNote ?? "",
+  );
+
+  // Section 4: Header image
+  const [imageBusy, setImageBusy] = useState(false);
+
+  // Section 5: Wishlist
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    initialProfile.selectedProductIds,
+  );
+  const [copied, setCopied] = useState(false);
+
+  // Global status messages
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const hydratedDraftRef = useRef(false);
+
+  // If the user just completed guest onboarding and signed up, publish their draft automatically.
+  useEffect(() => {
+    if (hydratedDraftRef.current) return;
+    hydratedDraftRef.current = true;
+
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(ONBOARDING_DRAFT_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+
+    let draft: OnboardingDraftPayload;
+    try {
+      draft = JSON.parse(raw) as OnboardingDraftPayload;
+    } catch {
+      sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await completeOnboardingAction(draft);
+      sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setName(res.profile.name);
+      setPhone(res.profile.phone);
+      setUsername(res.profile.username ?? "");
+      setLastPeriodStartDate(res.profile.lastPeriodStartDate ?? "");
+      setCycleLengthDays(String(res.profile.cycleLengthDays ?? 28));
+      setArea(res.profile.address?.area ?? "");
+      setStreet(res.profile.address?.street ?? "");
+      setLandmark(res.profile.address?.landmark ?? "");
+      setDeliveryNote(res.profile.address?.deliveryNote ?? "");
+      setSelectedIds(res.profile.selectedProductIds);
+      setSuccessMessage("Your Gumdrup list is live and ready to share!");
+      router.replace("/my-list");
+      router.refresh();
+    });
+  }, [router]);
+
+  const maxMbLabel = (headerImageMaxSizeBytes / (1024 * 1024)).toFixed(1);
+
+  function clearFeedback() {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  }
+
+  function handleSaveAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    clearFeedback();
+    const phoneCheck = parseAndValidatePhone(phone, phoneCountry);
+    if (!phoneCheck.ok) {
+      setErrorMessage(phoneCheck.message);
+      return;
+    }
+    startTransition(async () => {
+      const res = await saveAccountAction({ name, phone: phoneCheck.e164 });
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setPhone(toNationalInputValue(res.profile.phone, phoneCountry));
+      setSuccessMessage("Saved your name and phone number privately.");
+    });
+  }
+
+  function handleClaimUsername(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    clearFeedback();
+    startTransition(async () => {
+      const res = await claimUsernameAction(username);
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setUsername(res.profile.username ?? username);
+      setSuccessMessage(
+        res.previousUsername
+          ? `Your link is now gumdrup.com/${res.profile.username}. Your old link will redirect.`
+          : `Claimed gumdrup.com/${res.profile.username}.`,
+      );
+    });
+  }
+
+  function handleSaveCycle(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    clearFeedback();
+    startTransition(async () => {
+      const res = await saveCycleAction({
+        lastPeriodStartDate,
+        cycleLengthDays: Number(cycleLengthDays),
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setSuccessMessage(
+        "Updated your cycle and calculated your next ship date.",
+      );
+    });
+  }
+
+  function handleSaveCityAddress(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    clearFeedback();
+    const chosenCity =
+      cityChoice === "__other__" ? otherCity.trim() : cityChoice;
+
+    startTransition(async () => {
+      const res = await saveCityAddressAction({
+        city: chosenCity,
+        street: cityChoice === "__other__" ? undefined : street,
+        area: cityChoice === "__other__" ? undefined : area,
+        landmark: cityChoice === "__other__" ? undefined : landmark,
+        deliveryNote: cityChoice === "__other__" ? undefined : deliveryNote,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      if (res.cityResult.status === "waitlisted") {
+        setSuccessMessage(
+          `Added ${res.cityResult.email} to the ${res.cityResult.city} waitlist. We will notify you when we open there.`,
+        );
+      } else {
+        setSuccessMessage(
+          `Saved your private address. Public pages will show only your zone: ${res.cityResult.zone}.`,
+        );
+      }
+      router.refresh();
+    });
+  }
+
+  async function handleHeaderImageUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    clearFeedback();
+    setImageBusy(true);
+
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const response = await fetch("/api/me/header-image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await response.json()) as {
+        headerImage?: {
+          url: string;
+          moderationStatus: "approved" | "pending" | "rejected";
+        };
+        error?: string;
+      };
+
+      if (!response.ok || !data.headerImage) {
+        setErrorMessage(data.error ?? "Could not upload header image.");
+        return;
+      }
+
+      setProfile((prev) => ({
+        ...prev,
+        headerImage: data.headerImage ?? null,
+      }));
+      if (data.headerImage.moderationStatus === "approved") {
+        setSuccessMessage("Header image uploaded and approved.");
+      } else if (data.headerImage.moderationStatus === "pending") {
+        setSuccessMessage(
+          "Header image uploaded and is pending review. It will not appear on your public page until approved.",
+        );
+      } else {
+        setErrorMessage(
+          "That image did not pass our safety check and will not be shown. Please choose another image.",
+        );
+      }
+    } catch {
+      setErrorMessage("Network error while uploading header image.");
+    } finally {
+      setImageBusy(false);
+      event.target.value = "";
+    }
+  }
+
+  async function handleRemoveHeaderImage() {
+    clearFeedback();
+    setImageBusy(true);
+    try {
+      const response = await fetch("/api/me/header-image", {
+        method: "DELETE",
+      });
+      if (!response.ok) {
+        setErrorMessage("Could not remove header image.");
+        return;
+      }
+      setProfile((prev) => ({ ...prev, headerImage: null }));
+      setSuccessMessage("Header image removed.");
+    } catch {
+      setErrorMessage("Network error while removing header image.");
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function toggleProduct(id: string) {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((item) => item !== id);
+      }
+      if (prev.length >= itemsPerListCap) {
+        setErrorMessage(`You can pick up to ${itemsPerListCap} items.`);
+        return prev;
+      }
+      setErrorMessage(null);
+      return [...prev, id];
+    });
+  }
+
+  function handleSaveWishlist() {
+    clearFeedback();
+    startTransition(async () => {
+      const res = await saveWishlistAction(selectedIds);
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setSuccessMessage("Saved your care list.");
+    });
+  }
+
+  async function handleCopyShareLink() {
+    if (!profile.sharePath) return;
+    const fullUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${profile.sharePath}`
+        : `https://gumdrup.com${profile.sharePath}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setSuccessMessage(`Share link: ${fullUrl}`);
+    }
+  }
+
+  return (
+    <div className={styles.stack}>
+      {errorMessage && (
+        <div role="alert" className={styles.bannerWarning}>
+          {errorMessage}
+        </div>
+      )}
+      {successMessage && (
+        <div role="status" className={styles.bannerSuccess}>
+          {successMessage}
+        </div>
+      )}
+
+      {/* Share Link Banner (only when open city + address + username + cycle are complete) */}
+      {profile.sharePath && !profile.waitlistedCity && (
+        <section className={styles.shareCard} aria-label="Your shareable link">
+          <div className={styles.shareText}>
+            <span className={styles.badgeSuccess}>Ready to share</span>
+            <h2 className={styles.cardTitle}>gumdrup.com{profile.sharePath}</h2>
+            <p className={styles.hint}>
+              Your public page shows only your name, {profile.zone} zone, ship
+              date ({profile.schedule?.shipDate}), and selected items. Never
+              your address, phone, or cycle dates.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            onClick={handleCopyShareLink}
+          >
+            {copied ? "Link copied" : "Copy share link"}
+          </button>
+        </section>
+      )}
+
+      {/* Waitlist Notice (when unsupported city selected) */}
+      {profile.waitlistedCity && (
+        <section className={styles.waitlistCard} aria-label="City waitlist">
+          <span className={styles.badgeWarning}>City waitlist</span>
+          <h2 className={styles.cardTitle}>
+            We are not in {profile.waitlistedCity} yet
+          </h2>
+          <p className={styles.hint}>
+            We saved <strong>{userEmail}</strong> on the{" "}
+            <strong>{profile.waitlistedCity}</strong> waitlist. No share link is
+            created until your city opens. You can switch to an open city below
+            at any time.
+          </p>
+        </section>
+      )}
+
+      <div className={styles.grid}>
+        {/* 1. Account Details */}
+        <section className={styles.card} aria-labelledby="account-step">
+          <h2 id="account-step" className={styles.cardTitle}>
+            1. Your details
+          </h2>
+          <p className={styles.hint}>
+            Your phone number stays private and is used only for delivery
+            coordination.
+          </p>
+
+          <form onSubmit={handleSaveAccount} className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor="owner-name" className={styles.label}>
+                Your name
+              </label>
+              <input
+                id="owner-name"
+                type="text"
+                required
+                className={styles.input}
+                placeholder="Ada"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label htmlFor="owner-phone" className={styles.label}>
+                Phone number (private)
+              </label>
+              <PhoneInput
+                id="owner-phone"
+                required
+                countryCode={phoneCountry}
+                onCountryChange={setPhoneCountry}
+                value={phone}
+                onChange={setPhone}
+              />
+            </div>
+
+            <button
+              type="submit"
+              className={styles.primaryButton}
+              disabled={isPending}
+            >
+              Save details
+            </button>
+          </form>
+        </section>
+
+        {/* 2. Username Link */}
+        <section className={styles.card} aria-labelledby="username-step">
+          <h2 id="username-step" className={styles.cardTitle}>
+            2. Claim your link
+          </h2>
+          <p className={styles.hint}>
+            Anyone who guesses your link can see your page. You can change your
+            username once every {usernameChangeLimitDays} days, and your old
+            link will redirect.
+          </p>
+
+          <form onSubmit={handleClaimUsername} className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor="owner-username" className={styles.label}>
+                Username (3–20 lowercase letters, numbers, dots, underscores)
+              </label>
+              <div className={styles.prefixInput}>
+                <span className={styles.prefix}>gumdrup.com/</span>
+                <input
+                  id="owner-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  maxLength={20}
+                  className={styles.input}
+                  placeholder="ada.okonkwo"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className={styles.primaryButton}
+              disabled={isPending || username.trim().length < 3}
+            >
+              {profile.username ? "Update username" : "Claim username"}
+            </button>
+          </form>
+        </section>
+
+        {/* 3. Cycle & Ship Date */}
+        <section className={styles.card} aria-labelledby="cycle-step">
+          <h2 id="cycle-step" className={styles.cardTitle}>
+            3. Your cycle
+          </h2>
+          <p className={styles.hint}>
+            Private to you. Your gift page shows only the ship date — never your
+            period dates.
+          </p>
+
+          <form onSubmit={handleSaveCycle} className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor="last-period" className={styles.label}>
+                Last period start date
+              </label>
+              <input
+                id="last-period"
+                type="date"
+                required
+                className={styles.input}
+                value={lastPeriodStartDate}
+                onChange={(e) => setLastPeriodStartDate(e.target.value)}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label htmlFor="cycle-length" className={styles.label}>
+                Usual cycle length (days)
+              </label>
+              <input
+                id="cycle-length"
+                type="number"
+                min={21}
+                max={45}
+                required
+                className={styles.input}
+                value={cycleLengthDays}
+                onChange={(e) => setCycleLengthDays(e.target.value)}
+              />
+            </div>
+
+            {profile.schedule && (
+              <div className={styles.scheduleBox}>
+                <div>
+                  <span className={styles.metaLabel}>Next ship date</span>
+                  <strong>{profile.schedule.shipDate}</strong>
+                </div>
+                <div>
+                  <span className={styles.metaLabel}>Gifting cutoff</span>
+                  <strong>{profile.schedule.giftingCutoffDate}</strong>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className={styles.primaryButton}
+              disabled={isPending || !lastPeriodStartDate}
+            >
+              Save cycle
+            </button>
+          </form>
+        </section>
+
+        {/* 4. City & Delivery Address */}
+        <section className={styles.card} aria-labelledby="address-step">
+          <h2 id="address-step" className={styles.cardTitle}>
+            4. City &amp; delivery address
+          </h2>
+          <p className={styles.hint}>
+            Your address is stored privately. Givers see only your delivery
+            zone.
+          </p>
+
+          <form onSubmit={handleSaveCityAddress} className={styles.form}>
+            <div className={styles.field}>
+              <label htmlFor="country-select" className={styles.label}>
+                Country
+              </label>
+              <select
+                id="country-select"
+                className={styles.input}
+                value={countryChoice}
+                onChange={(e) => {
+                  const nextCode = e.target.value;
+                  setCountryChoice(nextCode);
+                  if (nextCode === "__other__") {
+                    setCityChoice("__other__");
+                    return;
+                  }
+                  const first = openCities.find(
+                    (c) => c.countryCode === nextCode,
+                  );
+                  setCityChoice(first?.name ?? "__other__");
+                }}
+              >
+                {countries.map((country) => (
+                  <option key={country.code} value={country.code}>
+                    {country.name}
+                  </option>
+                ))}
+                <option value="__other__">Another country</option>
+              </select>
+            </div>
+
+            {countryChoice !== "__other__" && (
+              <div className={styles.field}>
+                <label htmlFor="city-select" className={styles.label}>
+                  City
+                </label>
+                <select
+                  id="city-select"
+                  className={styles.input}
+                  value={cityChoice}
+                  onChange={(e) => setCityChoice(e.target.value)}
+                >
+                  {citiesForCountry.map((c) => (
+                    <option key={c.slug} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                  <option value="__other__">My city is not listed</option>
+                </select>
+              </div>
+            )}
+
+            {cityChoice === "__other__" ? (
+              <div className={styles.field}>
+                <label htmlFor="other-city" className={styles.label}>
+                  Enter your city to join the waitlist
+                </label>
+                <input
+                  id="other-city"
+                  type="text"
+                  required
+                  className={styles.input}
+                  placeholder="Enugu, Ibadan, Kano..."
+                  value={otherCity}
+                  onChange={(e) => setOtherCity(e.target.value)}
+                />
+              </div>
+            ) : (
+              <>
+                <div className={styles.field}>
+                  <label htmlFor="addr-area" className={styles.label}>
+                    Area / neighbourhood (used to derive your public zone)
+                  </label>
+                  <input
+                    id="addr-area"
+                    type="text"
+                    required
+                    className={styles.input}
+                    placeholder="Wuse II, Lekki, New GRA..."
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="addr-street" className={styles.label}>
+                    Street address (private)
+                  </label>
+                  <input
+                    id="addr-street"
+                    type="text"
+                    required
+                    className={styles.input}
+                    placeholder="House number and street name"
+                    value={street}
+                    onChange={(e) => setStreet(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="addr-landmark" className={styles.label}>
+                    Nearest landmark (optional, private)
+                  </label>
+                  <input
+                    id="addr-landmark"
+                    type="text"
+                    className={styles.input}
+                    placeholder="Near..."
+                    value={landmark}
+                    onChange={(e) => setLandmark(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="addr-note" className={styles.label}>
+                    Delivery note (optional, private)
+                  </label>
+                  <input
+                    id="addr-note"
+                    type="text"
+                    className={styles.input}
+                    placeholder="Call on arrival"
+                    value={deliveryNote}
+                    onChange={(e) => setDeliveryNote(e.target.value)}
+                  />
+                </div>
+              </>
+            )}
+
+            <button
+              type="submit"
+              className={styles.primaryButton}
+              disabled={isPending}
+            >
+              {cityChoice === "__other__"
+                ? "Join city waitlist"
+                : "Save private address"}
+            </button>
+          </form>
+        </section>
+      </div>
+
+      {/* 5. Header Image (optional) */}
+      <section className={styles.card} aria-labelledby="header-image-step">
+        <h2 id="header-image-step" className={styles.cardTitle}>
+          5. Header image (optional)
+        </h2>
+        <p className={styles.hint}>
+          Anyone with your link can see this image. Upload a JPG or PNG up to{" "}
+          {maxMbLabel} MB — we crop it into a wide banner and check it before it
+          goes live.
+        </p>
+
+        {profile.headerImage && (
+          <div className={styles.headerPreview}>
+            {profile.headerImage.url && (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={profile.headerImage.url}
+                alt="Your header banner preview"
+                className={styles.headerBannerImg}
+              />
+            )}
+            <span
+              className={
+                profile.headerImage.moderationStatus === "approved"
+                  ? styles.badgeSuccess
+                  : styles.badgeWarning
+              }
+            >
+              {profile.headerImage.moderationStatus === "approved"
+                ? "Approved & live"
+                : profile.headerImage.moderationStatus === "pending"
+                  ? "Pending review (hidden from public page)"
+                  : "Not approved (hidden from public page)"}
+            </span>
+          </div>
+        )}
+
+        <div className={styles.rowActions}>
+          <label className={styles.secondaryButton}>
+            {imageBusy
+              ? "Uploading..."
+              : profile.headerImage
+                ? "Replace header image"
+                : "Upload header image"}
+            <input
+              type="file"
+              accept="image/jpeg,image/png"
+              className="sr-only"
+              disabled={imageBusy}
+              onChange={handleHeaderImageUpload}
+            />
+          </label>
+
+          {profile.headerImage && (
+            <button
+              type="button"
+              className={styles.ghostButton}
+              disabled={imageBusy}
+              onClick={handleRemoveHeaderImage}
+            >
+              Remove image
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 6. List Builder (only when in an open city) */}
+      {profile.city && !profile.waitlistedCity && (
+        <section className={styles.card} aria-labelledby="list-builder-step">
+          <div className={styles.listHeader}>
+            <div>
+              <h2 id="list-builder-step" className={styles.cardTitle}>
+                6. Pick items for your list ({selectedIds.length} /{" "}
+                {itemsPerListCap})
+              </h2>
+              <p className={styles.hint}>
+                Showing items available in {profile.city}.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={styles.primaryButton}
+              disabled={isPending}
+              onClick={handleSaveWishlist}
+            >
+              Save my list
+            </button>
+          </div>
+
+          {initialCityCatalogue.length === 0 ? (
+            <p className={styles.hint}>
+              No items are enabled for {profile.city} yet.
+            </p>
+          ) : (
+            <div className={styles.catalogueGrid}>
+              {initialCityCatalogue.map((item) => {
+                const isSelected = selectedIds.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => toggleProduct(item.id)}
+                    className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
+                    aria-pressed={isSelected}
+                  >
+                    <div className={styles.productRow}>
+                      {item.photoUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={item.photoUrl}
+                          alt={item.name}
+                          className={styles.productThumb}
+                        />
+                      )}
+                      <div className={styles.productBody}>
+                        <strong className={styles.productName}>
+                          {item.name}
+                        </strong>
+                        {item.description && (
+                          <p className={styles.productDesc}>
+                            {item.description}
+                          </p>
+                        )}
+                        <span className={styles.productState}>
+                          {isSelected ? "On your list" : "Tap to add"}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

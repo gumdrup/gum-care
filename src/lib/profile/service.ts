@@ -1,0 +1,820 @@
+import { z } from "zod";
+import { getDb } from "@/lib/db/client";
+import {
+  getCollections,
+  type HeaderImageRecord,
+  type PackageDocument,
+  type PrivateAddress,
+  type RecipientProfileDocument,
+  type WishlistDocument,
+} from "@/lib/db/collections";
+import {
+  calculateCycleSchedule,
+  cycleInputSchema,
+  type CycleSchedule,
+} from "@/lib/cycle/calculator";
+import {
+  deriveZoneFromAddress,
+  findOpenCity,
+  joinCityWaitlist,
+  type CityServiceDeps,
+} from "@/lib/location/cities";
+import {
+  listCatalogueForCity,
+  type CatalogueServiceDeps,
+  type CityCatalogueItem,
+} from "@/lib/catalogue/service";
+import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
+import {
+  checkUsernameChangeCooldown,
+  normalizeUsername,
+  validateUsername,
+} from "@/lib/username/rules";
+import {
+  DEFAULT_PHONE_COUNTRY,
+  parseAndValidatePhone,
+} from "@/lib/phone/validate";
+import {
+  serializePublicList,
+  type PublicWishlistPayload,
+} from "./public-serializer";
+
+export class ProfileDomainError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ProfileDomainError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export const accountDetailsSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "Enter your name (at least 2 characters).")
+    .max(80, "Name is too long."),
+  phone: z
+    .string()
+    .trim()
+    .transform((raw, ctx) => {
+      const checked = parseAndValidatePhone(raw, DEFAULT_PHONE_COUNTRY);
+      if (!checked.ok) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: checked.message,
+        });
+        return z.NEVER;
+      }
+      return checked.e164;
+    }),
+});
+
+export const addressStepSchema = z.object({
+  city: z.string().trim().min(2, "Enter or choose your city.").max(60),
+  street: z
+    .string()
+    .trim()
+    .min(4, "Enter your street address.")
+    .max(200, "Street address is too long.")
+    .optional(),
+  area: z
+    .string()
+    .trim()
+    .min(2, "Enter your area or neighbourhood.")
+    .max(80, "Area name is too long.")
+    .optional(),
+  landmark: z.string().trim().max(120).optional(),
+  deliveryNote: z.string().trim().max(200).optional(),
+});
+
+export interface ProfileSummaryForOwner {
+  name: string;
+  phone: string;
+  username: string | null;
+  usernameChangedAt: string | null;
+  lastPeriodStartDate: string | null;
+  cycleLengthDays: number | null;
+  schedule: CycleSchedule | null;
+  city: string | null;
+  citySlug: string | null;
+  zone: string | null;
+  address: PrivateAddress | null;
+  waitlistedCity: string | null;
+  headerImage: {
+    url: string;
+    moderationStatus: "approved" | "pending" | "rejected";
+  } | null;
+  sharePath: string | null;
+  selectedProductIds: string[];
+}
+
+export interface ProfileStore {
+  findByUserId(userId: string): Promise<RecipientProfileDocument | null>;
+  findByUsername(usernameNormalized: string): Promise<RecipientProfileDocument | null>;
+  findRedirect(oldUsernameNormalized: string): Promise<string | null>;
+  upsertProfile(
+    userId: string,
+    update: Partial<RecipientProfileDocument>,
+    now: Date,
+  ): Promise<RecipientProfileDocument>;
+  saveUsernameRedirect(params: {
+    oldUsernameNormalized: string;
+    userId: string;
+    targetUsernameNormalized: string;
+    now: Date;
+  }): Promise<void>;
+  deleteRedirectForUsername(usernameNormalized: string): Promise<void>;
+  findWishlist(userId: string): Promise<WishlistDocument | null>;
+  saveWishlist(userId: string, productIds: string[], now: Date): Promise<WishlistDocument>;
+  upsertOpenPackage(params: {
+    userId: string;
+    cycleStartDate: string;
+    shipDate: string;
+    giftingCutoffDate: string;
+    city: string;
+    citySlug: string;
+    zone: string;
+    totalValueKobo: number;
+    now: Date;
+  }): Promise<PackageDocument>;
+  findLatestOpenPackage(userId: string): Promise<PackageDocument | null>;
+}
+
+function createMongoProfileStore(): ProfileStore {
+  return {
+    async findByUserId(userId) {
+      const db = await getDb();
+      const { recipientProfiles } = getCollections(db);
+      return recipientProfiles.findOne({ userId });
+    },
+
+    async findByUsername(usernameNormalized) {
+      const db = await getDb();
+      const { recipientProfiles } = getCollections(db);
+      return recipientProfiles.findOne({ usernameNormalized });
+    },
+
+    async findRedirect(oldUsernameNormalized) {
+      const db = await getDb();
+      const { usernameRedirects } = getCollections(db);
+      const doc = await usernameRedirects.findOne({ oldUsernameNormalized });
+      return doc?.targetUsernameNormalized ?? null;
+    },
+
+    async upsertProfile(userId, update, now) {
+      const db = await getDb();
+      const { recipientProfiles } = getCollections(db);
+
+      const defaultsOnInsert: Partial<RecipientProfileDocument> = {
+        userId,
+        name: "",
+        phone: "",
+        username: null,
+        usernameNormalized: null,
+        usernameChangedAt: null,
+        lastPeriodStartDate: null,
+        cycleLengthDays: null,
+        city: null,
+        citySlug: null,
+        zone: null,
+        address: null,
+        waitlistedCity: null,
+        headerImage: null,
+        createdAt: now,
+      };
+
+      for (const key of Object.keys(update) as Array<keyof RecipientProfileDocument>) {
+        delete defaultsOnInsert[key];
+      }
+
+      const result = await recipientProfiles.findOneAndUpdate(
+        { userId },
+        {
+          $set: {
+            ...update,
+            updatedAt: now,
+          },
+          $setOnInsert: defaultsOnInsert,
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+
+      if (!result) {
+        throw new Error("Failed to save recipient profile.");
+      }
+
+      return result;
+    },
+
+    async saveUsernameRedirect({
+      oldUsernameNormalized,
+      userId,
+      targetUsernameNormalized,
+      now,
+    }) {
+      const db = await getDb();
+      const { usernameRedirects } = getCollections(db);
+
+      await usernameRedirects.updateMany(
+        { userId },
+        { $set: { targetUsernameNormalized } },
+      );
+
+      await usernameRedirects.updateOne(
+        { oldUsernameNormalized },
+        {
+          $set: {
+            userId,
+            targetUsernameNormalized,
+            createdAt: now,
+          },
+        },
+        { upsert: true },
+      );
+    },
+
+    async deleteRedirectForUsername(usernameNormalized) {
+      const db = await getDb();
+      const { usernameRedirects } = getCollections(db);
+      await usernameRedirects.deleteOne({
+        oldUsernameNormalized: usernameNormalized,
+      });
+    },
+
+    async findWishlist(userId) {
+      const db = await getDb();
+      const { wishlists } = getCollections(db);
+      return wishlists.findOne({ userId });
+    },
+
+    async saveWishlist(userId, productIds, now) {
+      const db = await getDb();
+      const { wishlists } = getCollections(db);
+      const result = await wishlists.findOneAndUpdate(
+        { userId },
+        {
+          $set: {
+            items: productIds.map((productId) => ({ productId, addedAt: now })),
+            updatedAt: now,
+          },
+          $setOnInsert: {
+            userId,
+          },
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+      if (!result) {
+        throw new Error("Failed to save wishlist.");
+      }
+      return result;
+    },
+
+    async upsertOpenPackage(params) {
+      const db = await getDb();
+      const { packages } = getCollections(db);
+      const result = await packages.findOneAndUpdate(
+        {
+          userId: params.userId,
+          cycleStartDate: params.cycleStartDate,
+        },
+        {
+          $set: {
+            shipDate: params.shipDate,
+            giftingCutoffDate: params.giftingCutoffDate,
+            city: params.city,
+            citySlug: params.citySlug,
+            zone: params.zone,
+            totalValueKobo: params.totalValueKobo,
+            updatedAt: params.now,
+          },
+          $setOnInsert: {
+            userId: params.userId,
+            cycleStartDate: params.cycleStartDate,
+            status: "open",
+            createdAt: params.now,
+          },
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+
+      if (!result) {
+        throw new Error("Failed to persist package record.");
+      }
+      return result;
+    },
+
+    async findLatestOpenPackage(userId) {
+      const db = await getDb();
+      const { packages } = getCollections(db);
+      return packages.findOne(
+        { userId, status: "open" },
+        { sort: { cycleStartDate: -1 } },
+      );
+    },
+  };
+}
+
+export interface ProfileServiceDeps {
+  store?: ProfileStore;
+  settingsDeps?: SettingsServiceDeps;
+  cityDeps?: CityServiceDeps;
+  catalogueDeps?: CatalogueServiceDeps;
+  now?: () => Date;
+}
+
+async function syncPackageRecordIfReady(
+  profile: RecipientProfileDocument,
+  selectedProductIds: string[],
+  deps: ProfileServiceDeps,
+): Promise<CycleSchedule | null> {
+  if (!profile.lastPeriodStartDate || !profile.cycleLengthDays) {
+    return null;
+  }
+
+  const settings = await getSettings(deps.settingsDeps);
+  const schedule = calculateCycleSchedule({
+    lastPeriodStartDate: profile.lastPeriodStartDate,
+    cycleLengthDays: profile.cycleLengthDays,
+    shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
+    giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
+  });
+
+  if (profile.city && profile.citySlug && profile.zone && !profile.waitlistedCity) {
+    const cityCatalogue = await listCatalogueForCity(
+      profile.citySlug,
+      deps.catalogueDeps,
+    );
+    const priceById = new Map(
+      cityCatalogue.map((item) => [item.id, item.priceKobo]),
+    );
+    let totalValueKobo = 0;
+    for (const productId of selectedProductIds) {
+      totalValueKobo += priceById.get(productId) ?? 0;
+    }
+
+    const store = deps.store ?? createMongoProfileStore();
+    const now = (deps.now ?? (() => new Date()))();
+    await store.upsertOpenPackage({
+      userId: profile.userId,
+      cycleStartDate: schedule.predictedPeriodStart,
+      shipDate: schedule.shipDate,
+      giftingCutoffDate: schedule.giftingCutoffDate,
+      city: profile.city,
+      citySlug: profile.citySlug,
+      zone: profile.zone,
+      totalValueKobo,
+      now,
+    });
+  }
+
+  return schedule;
+}
+
+export async function getOwnerProfileSummary(
+  userId: string,
+  deps: ProfileServiceDeps = {},
+): Promise<ProfileSummaryForOwner> {
+  const store = deps.store ?? createMongoProfileStore();
+  const [profile, wishlist, settings] = await Promise.all([
+    store.findByUserId(userId),
+    store.findWishlist(userId),
+    getSettings(deps.settingsDeps),
+  ]);
+
+  const selectedProductIds = wishlist?.items.map((i) => i.productId) ?? [];
+
+  if (!profile) {
+    return {
+      name: "",
+      phone: "",
+      username: null,
+      usernameChangedAt: null,
+      lastPeriodStartDate: null,
+      cycleLengthDays: null,
+      schedule: null,
+      city: null,
+      citySlug: null,
+      zone: null,
+      address: null,
+      waitlistedCity: null,
+      headerImage: null,
+      sharePath: null,
+      selectedProductIds,
+    };
+  }
+
+  const schedule =
+    profile.lastPeriodStartDate && profile.cycleLengthDays
+      ? calculateCycleSchedule({
+          lastPeriodStartDate: profile.lastPeriodStartDate,
+          cycleLengthDays: profile.cycleLengthDays,
+          shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
+          giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
+        })
+      : null;
+
+  const canShare = Boolean(
+    profile.username &&
+      profile.city &&
+      profile.zone &&
+      profile.address &&
+      !profile.waitlistedCity &&
+      schedule,
+  );
+
+  return {
+    name: profile.name,
+    phone: profile.phone,
+    username: profile.username,
+    usernameChangedAt: profile.usernameChangedAt
+      ? profile.usernameChangedAt.toISOString()
+      : null,
+    lastPeriodStartDate: profile.lastPeriodStartDate,
+    cycleLengthDays: profile.cycleLengthDays,
+    schedule,
+    city: profile.city,
+    citySlug: profile.citySlug,
+    zone: profile.zone,
+    address: profile.address,
+    waitlistedCity: profile.waitlistedCity,
+    headerImage: profile.headerImage
+      ? {
+          url: profile.headerImage.url,
+          moderationStatus: profile.headerImage.moderationStatus,
+        }
+      : null,
+    sharePath: canShare && profile.username ? `/${profile.username}` : null,
+    selectedProductIds,
+  };
+}
+
+export async function saveAccountDetails(
+  userId: string,
+  rawInput: unknown,
+  deps: ProfileServiceDeps = {},
+): Promise<RecipientProfileDocument> {
+  const parsed = accountDetailsSchema.parse(rawInput);
+  const store = deps.store ?? createMongoProfileStore();
+  const now = (deps.now ?? (() => new Date()))();
+  return store.upsertProfile(
+    userId,
+    { name: parsed.name, phone: parsed.phone },
+    now,
+  );
+}
+
+export async function claimOrChangeUsername(
+  userId: string,
+  rawUsername: string,
+  deps: ProfileServiceDeps = {},
+): Promise<{ username: string; previousUsername: string | null }> {
+  const validation = validateUsername(rawUsername);
+  if (!validation.ok) {
+    throw new ProfileDomainError(400, validation.code, validation.message);
+  }
+
+  const store = deps.store ?? createMongoProfileStore();
+  const now = (deps.now ?? (() => new Date()))();
+  const [existingProfile, settings] = await Promise.all([
+    store.findByUserId(userId),
+    getSettings(deps.settingsDeps),
+  ]);
+
+  const currentNormalized = existingProfile?.usernameNormalized ?? null;
+  if (currentNormalized === validation.usernameNormalized) {
+    return { username: validation.username, previousUsername: null };
+  }
+
+  // Enforce 30-day change limit (read from settings) only when changing an existing username.
+  if (currentNormalized && existingProfile?.usernameChangedAt) {
+    const cooldown = checkUsernameChangeCooldown({
+      lastChangedAt: existingProfile.usernameChangedAt,
+      cooldownDays: settings.usernameChangeLimitDays,
+      now,
+    });
+    if (!cooldown.allowed) {
+      throw new ProfileDomainError(
+        429,
+        "USERNAME_COOLDOWN",
+        `You can change your username again in ${cooldown.daysRemaining} day(s).`,
+      );
+    }
+  }
+
+  // Ensure case-insensitive uniqueness across active profiles.
+  const taken = await store.findByUsername(validation.usernameNormalized);
+  if (taken && taken.userId !== userId) {
+    throw new ProfileDomainError(
+      409,
+      "USERNAME_TAKEN",
+      "That username is already taken. Try another one.",
+    );
+  }
+
+  try {
+    await store.upsertProfile(
+      userId,
+      {
+        username: validation.username,
+        usernameNormalized: validation.usernameNormalized,
+        usernameChangedAt: now,
+      },
+      now,
+    );
+  } catch (error) {
+    // Handle race condition against unique MongoDB index (E11000).
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: number }).code === 11000
+    ) {
+      throw new ProfileDomainError(
+        409,
+        "USERNAME_TAKEN",
+        "That username is already taken. Try another one.",
+      );
+    }
+    throw error;
+  }
+
+  // Remove any old redirect pointing away from the newly claimed username.
+  await store.deleteRedirectForUsername(validation.usernameNormalized);
+
+  if (currentNormalized) {
+    await store.saveUsernameRedirect({
+      oldUsernameNormalized: currentNormalized,
+      userId,
+      targetUsernameNormalized: validation.usernameNormalized,
+      now,
+    });
+  }
+
+  return {
+    username: validation.username,
+    previousUsername: currentNormalized,
+  };
+}
+
+export async function saveCycleDetails(
+  userId: string,
+  rawInput: unknown,
+  deps: ProfileServiceDeps = {},
+): Promise<{ schedule: CycleSchedule }> {
+  const parsed = cycleInputSchema.parse(rawInput);
+  const store = deps.store ?? createMongoProfileStore();
+  const now = (deps.now ?? (() => new Date()))();
+
+  const [updatedProfile, wishlist] = await Promise.all([
+    store.upsertProfile(
+      userId,
+      {
+        lastPeriodStartDate: parsed.lastPeriodStartDate,
+        cycleLengthDays: parsed.cycleLengthDays,
+      },
+      now,
+    ),
+    store.findWishlist(userId),
+  ]);
+
+  const schedule = await syncPackageRecordIfReady(
+    updatedProfile,
+    wishlist?.items.map((i) => i.productId) ?? [],
+    deps,
+  );
+
+  if (!schedule) {
+    throw new Error("Could not calculate cycle schedule.");
+  }
+
+  return { schedule };
+}
+
+export type SaveCityAddressResult =
+  | { status: "open"; city: string; citySlug: string; zone: string }
+  | { status: "waitlisted"; city: string; email: string };
+
+export async function saveCityAndAddress(
+  userId: string,
+  userEmail: string,
+  rawInput: unknown,
+  deps: ProfileServiceDeps = {},
+): Promise<SaveCityAddressResult> {
+  const parsed = addressStepSchema.parse(rawInput);
+  const openCity = await findOpenCity(parsed.city, deps.cityDeps);
+  const store = deps.store ?? createMongoProfileStore();
+  const now = (deps.now ?? (() => new Date()))();
+
+  if (!openCity) {
+    await joinCityWaitlist(
+      { email: userEmail, city: parsed.city, userId },
+      deps.cityDeps,
+    );
+
+    // Waitlisted city -> clear open city/address so no share link is created.
+    await store.upsertProfile(
+      userId,
+      {
+        city: null,
+        citySlug: null,
+        zone: null,
+        address: null,
+        waitlistedCity: parsed.city,
+      },
+      now,
+    );
+
+    return {
+      status: "waitlisted",
+      city: parsed.city,
+      email: userEmail,
+    };
+  }
+
+  if (!parsed.street || !parsed.area) {
+    throw new ProfileDomainError(
+      400,
+      "ADDRESS_REQUIRED",
+      "Enter both your street address and area/neighbourhood.",
+    );
+  }
+
+  const zone = deriveZoneFromAddress({
+    citySlug: openCity.slug,
+    area: parsed.area,
+    street: parsed.street,
+  });
+
+  const [updatedProfile, wishlist] = await Promise.all([
+    store.upsertProfile(
+      userId,
+      {
+        city: openCity.name,
+        citySlug: openCity.slug,
+        zone,
+        address: {
+          street: parsed.street,
+          area: parsed.area,
+          ...(parsed.landmark ? { landmark: parsed.landmark } : {}),
+          ...(parsed.deliveryNote ? { deliveryNote: parsed.deliveryNote } : {}),
+        },
+        waitlistedCity: null,
+      },
+      now,
+    ),
+    store.findWishlist(userId),
+  ]);
+
+  await syncPackageRecordIfReady(
+    updatedProfile,
+    wishlist?.items.map((i) => i.productId) ?? [],
+    deps,
+  );
+
+  return {
+    status: "open",
+    city: openCity.name,
+    citySlug: openCity.slug,
+    zone,
+  };
+}
+
+export async function saveWishlistSelection(
+  userId: string,
+  rawProductIds: string[],
+  deps: ProfileServiceDeps = {},
+): Promise<{ items: CityCatalogueItem[]; maxItems: number }> {
+  const store = deps.store ?? createMongoProfileStore();
+  const [profile, settings] = await Promise.all([
+    store.findByUserId(userId),
+    getSettings(deps.settingsDeps),
+  ]);
+
+  if (!profile?.citySlug || profile.waitlistedCity) {
+    throw new ProfileDomainError(
+      400,
+      "OPEN_CITY_REQUIRED",
+      "Set an open delivery city before building your list.",
+    );
+  }
+
+  const uniqueIds = Array.from(
+    new Set(rawProductIds.map((id) => id.trim()).filter(Boolean)),
+  );
+
+  if (uniqueIds.length > settings.itemsPerList) {
+    throw new ProfileDomainError(
+      400,
+      "LIST_CAP_EXCEEDED",
+      `You can pick at most ${settings.itemsPerList} items on your list.`,
+    );
+  }
+
+  const cityCatalogue = await listCatalogueForCity(
+    profile.citySlug,
+    deps.catalogueDeps,
+  );
+  const allowedById = new Map(cityCatalogue.map((item) => [item.id, item]));
+
+  const selectedItems: CityCatalogueItem[] = [];
+  for (const id of uniqueIds) {
+    const item = allowedById.get(id);
+    if (!item) {
+      throw new ProfileDomainError(
+        400,
+        "ITEM_UNAVAILABLE_IN_CITY",
+        "One or more selected items are not available in your city.",
+      );
+    }
+    selectedItems.push(item);
+  }
+
+  const now = (deps.now ?? (() => new Date()))();
+  await store.saveWishlist(userId, uniqueIds, now);
+  await syncPackageRecordIfReady(profile, uniqueIds, deps);
+
+  return { items: selectedItems, maxItems: settings.itemsPerList };
+}
+
+export async function setProfileHeaderImage(
+  userId: string,
+  headerImage: HeaderImageRecord | null,
+  deps: ProfileServiceDeps = {},
+): Promise<{ previousKey: string | null }> {
+  const store = deps.store ?? createMongoProfileStore();
+  const existing = await store.findByUserId(userId);
+  const previousKey = existing?.headerImage?.key ?? null;
+  const now = (deps.now ?? (() => new Date()))();
+
+  await store.upsertProfile(userId, { headerImage }, now);
+  return { previousKey };
+}
+
+export type PublicListLookupResult =
+  | { kind: "found"; data: PublicWishlistPayload }
+  | { kind: "redirect"; targetUsername: string }
+  | { kind: "not_found" };
+
+/**
+ * Safe public lookup by username. Handles old-username redirects and
+ * serializes ONLY public fields (never address, cycle dates, phone, or
+ * unapproved header images).
+ */
+export async function lookupPublicListByUsername(
+  rawUsername: string,
+  deps: ProfileServiceDeps = {},
+): Promise<PublicListLookupResult> {
+  const normalized = normalizeUsername(rawUsername);
+  if (!normalized) {
+    return { kind: "not_found" };
+  }
+
+  const store = deps.store ?? createMongoProfileStore();
+  const profile = await store.findByUsername(normalized);
+
+  if (!profile) {
+    const redirected = await store.findRedirect(normalized);
+    if (redirected) {
+      return { kind: "redirect", targetUsername: redirected };
+    }
+    return { kind: "not_found" };
+  }
+
+  if (
+    !profile.username ||
+    !profile.city ||
+    !profile.citySlug ||
+    !profile.zone ||
+    profile.waitlistedCity
+  ) {
+    return { kind: "not_found" };
+  }
+
+  const [activePackage, wishlist, cityCatalogue] = await Promise.all([
+    store.findLatestOpenPackage(profile.userId),
+    store.findWishlist(profile.userId),
+    listCatalogueForCity(profile.citySlug, deps.catalogueDeps),
+  ]);
+
+  if (!activePackage) {
+    return { kind: "not_found" };
+  }
+
+  const catalogueById = new Map(cityCatalogue.map((item) => [item.id, item]));
+  const items: CityCatalogueItem[] = [];
+  for (const entry of wishlist?.items ?? []) {
+    const item = catalogueById.get(entry.productId);
+    if (item) {
+      items.push(item);
+    }
+  }
+
+  return {
+    kind: "found",
+    data: serializePublicList({ profile, activePackage, items }),
+  };
+}

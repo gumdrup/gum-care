@@ -53,27 +53,59 @@ export const defaultAdminCommissionSchema = z.object({
   percentageOfServiceFee: percentageRate("Commission percentage of service fee"),
 });
 
+export interface OpenCitySetting {
+  name: string;
+  countryCode: string;
+  countryName: string;
+}
+
+const openCityObjectSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(2, "City names must be at least 2 characters.")
+    .max(60, "City names cannot exceed 60 characters."),
+  countryCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{2,3}$/, "Country code must be 2–3 uppercase letters (e.g. NG, GH)."),
+  countryName: z
+    .string()
+    .trim()
+    .min(2, "Country name must be at least 2 characters.")
+    .max(60, "Country name cannot exceed 60 characters."),
+});
+
+const openCityEntrySchema = z.union([
+  openCityObjectSchema,
+  z
+    .string()
+    .trim()
+    .min(2, "City names must be at least 2 characters.")
+    .max(60, "City names cannot exceed 60 characters.")
+    .transform((name): OpenCitySetting => ({
+      name,
+      countryCode: "NG",
+      countryName: "Nigeria",
+    })),
+]);
+
 export const openCitiesSchema = z
-  .array(
-    z
-      .string()
-      .trim()
-      .min(2, "City names must be at least 2 characters.")
-      .max(60, "City names cannot exceed 60 characters."),
-  )
+  .array(openCityEntrySchema)
   .min(1, "At least one open city is required.")
-  .max(50, "Too many open cities.")
+  .max(100, "Too many open cities.")
   .superRefine((cities, ctx) => {
     const seen = new Set<string>();
     for (const city of cities) {
-      const normalized = city.toLowerCase();
-      if (seen.has(normalized)) {
+      const key = `${city.countryCode.toLowerCase()}::${city.name.toLowerCase()}`;
+      if (seen.has(key)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Duplicate city "${city}" is not allowed.`,
+          message: `Duplicate city "${city.name}" in ${city.countryName} is not allowed.`,
         });
       }
-      seen.add(normalized);
+      seen.add(key);
     }
   });
 
@@ -164,7 +196,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   headerImageMaxSizeBytes: 2 * 1024 * 1024, // 2 MB
   usernameChangeLimitDays: 30,
   emailRootOnNewOpenPackages: true,
-  openCities: ["Abuja", "Lagos", "Port Harcourt"],
+  openCities: [
+    { name: "Abuja", countryCode: "NG", countryName: "Nigeria" },
+    { name: "Lagos", countryCode: "NG", countryName: "Nigeria" },
+    { name: "Port Harcourt", countryCode: "NG", countryName: "Nigeria" },
+  ],
 };
 
 export interface SettingMetadata {

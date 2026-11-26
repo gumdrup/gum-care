@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import styles from "./signin.module.css";
@@ -116,7 +117,12 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
     <div className={styles.stack}>
       {errorMessage && (
         <div role="alert" className={styles.noticeWarning}>
-          {errorMessage}
+          <p>{errorMessage}</p>
+          {errorMessage.includes("Create your list first") && (
+            <p style={{ marginTop: "8px" }}>
+              <Link href="/my-list">Create my list →</Link>
+            </p>
+          )}
         </div>
       )}
 

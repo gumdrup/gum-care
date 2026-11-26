@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { formatKobo, koboToNaira, nairaToKobo } from "@/lib/money";
 import {
   SETTING_METADATA,
   type AppSettings,
+  type OpenCitySetting,
   type SettingKey,
 } from "@/lib/settings/schema";
 import {
@@ -12,6 +14,16 @@ import {
   type SerializedAuditEntry,
 } from "./actions";
 import styles from "./settings.module.css";
+
+const COUNTRY_PRESETS: Array<{ code: string; name: string }> = [
+  { code: "NG", name: "Nigeria" },
+  { code: "GH", name: "Ghana" },
+  { code: "KE", name: "Kenya" },
+  { code: "ZA", name: "South Africa" },
+  { code: "GB", name: "United Kingdom" },
+  { code: "US", name: "United States" },
+  { code: "CA", name: "Canada" },
+];
 
 interface SettingsEditorProps {
   initialSettings: AppSettings;
@@ -38,7 +50,7 @@ interface FormDraft {
   headerImageMaxSizeMb: string;
   usernameChangeLimitDays: string;
   emailRootOnNewOpenPackages: boolean;
-  openCitiesText: string;
+  openCities: OpenCitySetting[];
 }
 
 function toDraft(settings: AppSettings): FormDraft {
@@ -76,7 +88,7 @@ function toDraft(settings: AppSettings): FormDraft {
     ),
     usernameChangeLimitDays: String(settings.usernameChangeLimitDays),
     emailRootOnNewOpenPackages: settings.emailRootOnNewOpenPackages,
-    openCitiesText: settings.openCities.join(", "),
+    openCities: settings.openCities.map((c) => ({ ...c })),
   };
 }
 
@@ -91,7 +103,23 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
     return value ? "On" : "Off";
   }
   if (key === "openCities" && Array.isArray(value)) {
-    return value.join(", ");
+    const grouped = new Map<string, string[]>();
+    for (const item of value) {
+      if (typeof item === "string") {
+        const list = grouped.get("Nigeria") ?? [];
+        list.push(item);
+        grouped.set("Nigeria", list);
+      } else if (item && typeof item === "object" && "name" in item) {
+        const entry = item as { name?: string; countryName?: string };
+        const country = entry.countryName || "Nigeria";
+        const list = grouped.get(country) ?? [];
+        if (entry.name) list.push(entry.name);
+        grouped.set(country, list);
+      }
+    }
+    return Array.from(grouped.entries())
+      .map(([country, cities]) => `${country}: ${cities.join(", ")}`)
+      .join(" · ");
   }
   if (typeof value === "object" && value !== null) {
     return JSON.stringify(value);
@@ -114,12 +142,160 @@ export function SettingsEditor({
   initialSettings,
   initialAuditLogs,
 }: SettingsEditorProps) {
+  const router = useRouter();
   const [draft, setDraft] = useState<FormDraft>(() => toDraft(initialSettings));
   const [auditLogs, setAuditLogs] =
     useState<SerializedAuditEntry[]>(initialAuditLogs);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Country -> City management state
+  const [addedCountries, setAddedCountries] = useState<
+    Array<{ code: string; name: string }>
+  >([]);
+  const countries = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of draft.openCities) {
+      map.set(c.countryCode, c.countryName);
+    }
+    for (const c of addedCountries) {
+      if (!map.has(c.code)) map.set(c.code, c.name);
+    }
+    return Array.from(map.entries()).map(([code, name]) => ({ code, name }));
+  }, [draft.openCities, addedCountries]);
+
+  const availablePresets = useMemo(
+    () =>
+      COUNTRY_PRESETS.filter(
+        (preset) => !countries.some((c) => c.code === preset.code),
+      ),
+    [countries],
+  );
+
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>(
+    initialSettings.openCities[0]?.countryCode ?? "NG",
+  );
+  const [newCityName, setNewCityName] = useState("");
+  const [showAddCountry, setShowAddCountry] = useState(false);
+  const [presetCountryCode, setPresetCountryCode] = useState<string>("GH");
+  const [customCountryName, setCustomCountryName] = useState("");
+  const [customCountryCode, setCustomCountryCode] = useState("");
+
+  const effectivePresetCode =
+    presetCountryCode === "__custom__" ||
+    availablePresets.some((p) => p.code === presetCountryCode)
+      ? presetCountryCode
+      : (availablePresets[0]?.code ?? "__custom__");
+
+  const activeCountry =
+    countries.find((c) => c.code === selectedCountryCode) ?? countries[0];
+  const citiesInSelectedCountry = draft.openCities.filter(
+    (c) => c.countryCode === activeCountry?.code,
+  );
+
+  function persistOpenCities(
+    nextOpenCities: OpenCitySetting[],
+    confirmationMessage: string,
+  ) {
+    setDraft((prev) => ({ ...prev, openCities: nextOpenCities }));
+    startTransition(async () => {
+      const result = await saveSettingsAction({ openCities: nextOpenCities });
+      if (!result.ok) {
+        setErrorMessage(result.error);
+        return;
+      }
+      setDraft((prev) => ({
+        ...prev,
+        openCities: result.settings.openCities.map((c) => ({ ...c })),
+      }));
+      setAuditLogs(result.auditLogs);
+      setSuccessMessage(confirmationMessage);
+      router.refresh();
+    });
+  }
+
+  function handleAddCountry() {
+    setErrorMessage(null);
+    let code = "";
+    let name = "";
+
+    if (effectivePresetCode === "__custom__") {
+      name = customCountryName.trim();
+      code = customCountryCode.trim().toUpperCase();
+      if (name.length < 2 || !/^[A-Z]{2,3}$/.test(code)) {
+        setErrorMessage(
+          "Enter a country name and a 2–3 letter country code (e.g. KE for Kenya).",
+        );
+        return;
+      }
+    } else {
+      const preset = availablePresets.find((p) => p.code === effectivePresetCode);
+      if (!preset) return;
+      code = preset.code;
+      name = preset.name;
+    }
+
+    if (!countries.some((c) => c.code === code)) {
+      setAddedCountries((prev) => [...prev, { code, name }]);
+    }
+    setSelectedCountryCode(code);
+    setShowAddCountry(false);
+    setCustomCountryName("");
+    setCustomCountryCode("");
+    setSuccessMessage(
+      `Selected ${name} (${code}). Add at least one open city below to activate it.`,
+    );
+  }
+
+  function handleAddCityToCountry() {
+    if (!activeCountry) return;
+    const trimmed = newCityName.trim();
+    if (trimmed.length < 2) {
+      setErrorMessage("City name must be at least 2 characters.");
+      return;
+    }
+    const duplicate = draft.openCities.some(
+      (c) =>
+        c.countryCode === activeCountry.code &&
+        c.name.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (duplicate) {
+      setErrorMessage(`${trimmed} is already listed in ${activeCountry.name}.`);
+      return;
+    }
+
+    setErrorMessage(null);
+    const nextOpenCities: OpenCitySetting[] = [
+      ...draft.openCities,
+      {
+        name: trimmed,
+        countryCode: activeCountry.code,
+        countryName: activeCountry.name,
+      },
+    ];
+    setNewCityName("");
+    persistOpenCities(
+      nextOpenCities,
+      `Saved ${trimmed} (${activeCountry.name}) to open cities.`,
+    );
+  }
+
+  function handleRemoveCity(countryCode: string, cityName: string) {
+    if (draft.openCities.length <= 1) {
+      setErrorMessage("At least one open city is required.");
+      return;
+    }
+    setErrorMessage(null);
+    const nextOpenCities = draft.openCities.filter(
+      (c) =>
+        !(
+          c.countryCode === countryCode &&
+          c.name.toLowerCase() === cityName.toLowerCase()
+        ),
+    );
+    persistOpenCities(nextOpenCities, `Removed ${cityName} from open cities.`);
+  }
 
   function parseNumberField(raw: string): number {
     const trimmed = raw.trim();
@@ -132,10 +308,27 @@ export function SettingsEditor({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    const openCities = draft.openCitiesText
-      .split(",")
-      .map((city) => city.trim())
-      .filter((city) => city.length > 0);
+    // Include any city currently typed into the input box if user clicked Save settings directly.
+    let openCities = draft.openCities;
+    const pendingCity = newCityName.trim();
+    if (activeCountry && pendingCity.length >= 2) {
+      const exists = openCities.some(
+        (c) =>
+          c.countryCode === activeCountry.code &&
+          c.name.toLowerCase() === pendingCity.toLowerCase(),
+      );
+      if (!exists) {
+        openCities = [
+          ...openCities,
+          {
+            name: pendingCity,
+            countryCode: activeCountry.code,
+            countryName: activeCountry.name,
+          },
+        ];
+        setNewCityName("");
+      }
+    }
 
     const mb = parseNumberField(draft.headerImageMaxSizeMb);
     const headerImageMaxSizeBytes = Number.isFinite(mb)
@@ -641,19 +834,139 @@ export function SettingsEditor({
             </div>
 
             <div className={styles.fieldGroup}>
-              <label htmlFor="openCitiesText" className={styles.label}>
-                Open cities (comma-separated)
-              </label>
-              <input
-                id="openCitiesText"
-                type="text"
+              <div className={styles.countryHeaderRow}>
+                <label htmlFor="settings-country" className={styles.label}>
+                  Countries &amp; open cities
+                </label>
+                <button
+                  type="button"
+                  className={styles.inlineButton}
+                  onClick={() => setShowAddCountry((prev) => !prev)}
+                >
+                  {showAddCountry ? "Cancel" : "+ Add country"}
+                </button>
+              </div>
+
+              {showAddCountry && (
+                <div className={styles.addCountryBox}>
+                  <select
+                    aria-label="Select country to add"
+                    className={styles.input}
+                    value={effectivePresetCode}
+                    onChange={(e) => setPresetCountryCode(e.target.value)}
+                  >
+                    {availablePresets.map((preset) => (
+                      <option key={preset.code} value={preset.code}>
+                        {preset.name} ({preset.code})
+                      </option>
+                    ))}
+                    <option value="__custom__">Other country...</option>
+                  </select>
+
+                  {effectivePresetCode === "__custom__" && (
+                    <div className={styles.twoColFields}>
+                      <input
+                        type="text"
+                        className={styles.input}
+                        placeholder="Country name"
+                        value={customCountryName}
+                        onChange={(e) => setCustomCountryName(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        maxLength={3}
+                        className={styles.input}
+                        placeholder="Code (e.g. RW)"
+                        value={customCountryCode}
+                        onChange={(e) =>
+                          setCustomCountryCode(e.target.value.toUpperCase())
+                        }
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className={styles.inlineButton}
+                    onClick={handleAddCountry}
+                  >
+                    Add country
+                  </button>
+                </div>
+              )}
+
+              <select
+                id="settings-country"
                 className={styles.input}
-                placeholder="Abuja, Lagos, Port Harcourt"
-                value={draft.openCitiesText}
-                onChange={(e) =>
-                  setDraft({ ...draft, openCitiesText: e.target.value })
-                }
-              />
+                value={activeCountry?.code ?? ""}
+                onChange={(e) => setSelectedCountryCode(e.target.value)}
+              >
+                {countries.map((country) => {
+                  const count = draft.openCities.filter(
+                    (c) => c.countryCode === country.code,
+                  ).length;
+                  return (
+                    <option key={country.code} value={country.code}>
+                      {country.name} ({count}{" "}
+                      {count === 1 ? "city" : "cities"})
+                    </option>
+                  );
+                })}
+              </select>
+
+              {activeCountry && (
+                <div className={styles.countryCitiesBox}>
+                  {citiesInSelectedCountry.length === 0 ? (
+                    <p className={styles.cardHint}>
+                      No open cities in {activeCountry.name} yet. Add one below.
+                    </p>
+                  ) : (
+                    <ul className={styles.cityChips}>
+                      {citiesInSelectedCountry.map((city) => (
+                        <li
+                          key={`${city.countryCode}-${city.name}`}
+                          className={styles.cityChip}
+                        >
+                          <span>{city.name}</span>
+                          <button
+                            type="button"
+                            className={styles.chipRemove}
+                            aria-label={`Remove ${city.name}`}
+                            onClick={() =>
+                              handleRemoveCity(city.countryCode, city.name)
+                            }
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className={styles.addCityRow}>
+                    <input
+                      type="text"
+                      className={styles.input}
+                      placeholder={`Add a city in ${activeCountry.name}...`}
+                      value={newCityName}
+                      onChange={(e) => setNewCityName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddCityToCountry();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={styles.inlineButton}
+                      onClick={handleAddCityToCountry}
+                    >
+                      + Add city
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <label className={styles.toggleRow}>

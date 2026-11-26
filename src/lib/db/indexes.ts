@@ -29,6 +29,12 @@ async function createAllIndexes(db: Db): Promise<void> {
     settings,
     settingsAuditLogs,
     cities,
+    recipientProfiles,
+    usernameRedirects,
+    cityWaitlist,
+    catalogueProducts,
+    wishlists,
+    packages,
   } = getCollections(db);
 
   await Promise.all([
@@ -71,6 +77,54 @@ async function createAllIndexes(db: Db): Promise<void> {
     cities.createIndex(
       { isOpen: 1 },
       { name: "cities_is_open" },
+    ),
+    recipientProfiles.createIndex(
+      { userId: 1 },
+      { unique: true, name: "recipient_profiles_user_id_unique" },
+    ),
+    recipientProfiles.createIndex(
+      { usernameNormalized: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { usernameNormalized: { $type: "string" } },
+        name: "recipient_profiles_username_unique",
+      },
+    ),
+    usernameRedirects.createIndex(
+      { oldUsernameNormalized: 1 },
+      { unique: true, name: "username_redirects_old_unique" },
+    ),
+    usernameRedirects.createIndex(
+      { userId: 1 },
+      { name: "username_redirects_user_id" },
+    ),
+    cityWaitlist.createIndex(
+      { emailNormalized: 1, cityNormalized: 1 },
+      { unique: true, name: "city_waitlist_email_city_unique" },
+    ),
+    cityWaitlist.createIndex(
+      { cityNormalized: 1 },
+      { name: "city_waitlist_city" },
+    ),
+    catalogueProducts.createIndex(
+      { slug: 1 },
+      { unique: true, name: "catalogue_products_slug_unique" },
+    ),
+    catalogueProducts.createIndex(
+      { active: 1 },
+      { name: "catalogue_products_active" },
+    ),
+    wishlists.createIndex(
+      { userId: 1 },
+      { unique: true, name: "wishlists_user_id_unique" },
+    ),
+    packages.createIndex(
+      { userId: 1, cycleStartDate: 1 },
+      { unique: true, name: "packages_user_cycle_unique" },
+    ),
+    packages.createIndex(
+      { citySlug: 1, status: 1 },
+      { name: "packages_city_status" },
     ),
   ]);
 }

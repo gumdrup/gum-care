@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import styles from "@/app/page.module.css";
+import styles from "@/app/status-page.module.css";
 
 export default async function AuthErrorPage({
   searchParams,
@@ -22,7 +22,7 @@ export default async function AuthErrorPage({
             height={28}
             className={styles.brandLogo}
           />
-          <span className={styles.brand}>gumdrup</span>
+          <span className={styles.brand}>Gumdrup</span>
         </div>
         <ThemeToggle variant="surface" />
       </div>

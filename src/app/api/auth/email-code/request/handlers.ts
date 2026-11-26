@@ -5,18 +5,59 @@ import {
   requestEmailSignInCode,
   type EmailCodeDeps,
 } from "@/lib/auth/email-code";
+import {
+  isExistingAccountOrAdmin,
+  ONBOARDING_COOKIE_NAME,
+} from "@/lib/auth/signup-gate";
 
 const requestBodySchema = z.object({
   email: emailSchema,
+  intent: z.enum(["signin", "onboarding"]).default("signin"),
 });
+
+export interface RequestEmailCodeDeps extends EmailCodeDeps {
+  checkExistingAccount?: (email: string) => Promise<boolean>;
+}
+
+function hasOnboardingCookie(request: Request): boolean {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  return cookieHeader
+    .split(";")
+    .some((part) => part.trim() === `${ONBOARDING_COOKIE_NAME}=1`);
+}
 
 export async function handleRequestEmailCode(
   request: Request,
-  deps: EmailCodeDeps = {},
+  deps: RequestEmailCodeDeps = {},
 ): Promise<NextResponse> {
   try {
     const rawBody: unknown = await request.json();
-    const { email } = requestBodySchema.parse(rawBody);
+    const { email, intent } = requestBodySchema.parse(rawBody);
+
+    const checkExisting = deps.checkExistingAccount ?? isExistingAccountOrAdmin;
+    const isExisting = await checkExisting(email);
+
+    if (intent === "signin" && !isExisting) {
+      return NextResponse.json(
+        {
+          error:
+            "No account found for that email. Create your list first to get started.",
+          code: "SIGNUP_REQUIRES_LIST",
+        },
+        { status: 403 },
+      );
+    }
+
+    if (intent === "onboarding" && !isExisting && !hasOnboardingCookie(request)) {
+      return NextResponse.json(
+        {
+          error: "Complete your list setup before signing up.",
+          code: "SIGNUP_REQUIRES_LIST",
+        },
+        { status: 403 },
+      );
+    }
+
     const result = await requestEmailSignInCode(email, deps);
 
     return NextResponse.json(

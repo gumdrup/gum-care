@@ -64,6 +64,8 @@ export async function runSaveSettingsAction(
 
     if (!deps.settings?.store) {
       revalidatePath("/admin/settings");
+      revalidatePath("/admin/catalogue");
+      revalidatePath("/my-list");
     }
 
     return {

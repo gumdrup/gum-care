@@ -1,18 +1,18 @@
 import type { Metadata, Viewport } from "next";
-import { Fredoka, Manrope } from "next/font/google";
+import { Bodoni_Moda, Onest } from "next/font/google";
 import "./globals.css";
 
-const fredoka = Fredoka({
+const bodoniModa = Bodoni_Moda({
   subsets: ["latin"],
   weight: ["500", "600", "700"],
-  variable: "--font-fredoka",
+  variable: "--font-bodoni-moda",
   display: "swap",
 });
 
-const manrope = Manrope({
+const onest = Onest({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-manrope",
+  variable: "--font-onest",
   display: "swap",
 });
 
@@ -55,7 +55,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${fredoka.variable} ${manrope.variable}`}
+      className={`${bodoniModa.variable} ${onest.variable}`}
       suppressHydrationWarning
     >
       <head>

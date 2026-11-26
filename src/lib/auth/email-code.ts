@@ -183,7 +183,7 @@ export function createSmtpEmailCodeSender(): EmailCodeSender {
       ].join("\n");
 
       const html = `
-        <div style="font-family: Manrope, Arial, sans-serif; background: #FDF8F0; color: #14301F; padding: 24px; border-radius: 16px; max-width: 460px;">
+        <div style="font-family: Onest, Arial, sans-serif; background: #FDF8F0; color: #14301F; padding: 24px; border-radius: 16px; max-width: 460px;">
           <h1 style="margin: 0 0 12px; font-size: 20px; color: #14301F;">Sign in to Gumdrup</h1>
           <p style="margin: 0 0 16px; color: #14301F; line-height: 1.5;">Use this 6-digit code to sign in:</p>
           <div style="background: #F7F0E2; border-radius: 12px; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #14301F;">

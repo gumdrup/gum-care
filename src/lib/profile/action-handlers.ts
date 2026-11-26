@@ -1,0 +1,194 @@
+import { revalidatePath } from "next/cache";
+import { ZodError } from "zod";
+import {
+  isAuthorizationError,
+  requireActor,
+  type AuthGuardDeps,
+} from "@/lib/auth/guard";
+import {
+  claimOrChangeUsername,
+  getOwnerProfileSummary,
+  ProfileDomainError,
+  saveAccountDetails,
+  saveCityAndAddress,
+  saveCycleDetails,
+  saveWishlistSelection,
+  type ProfileServiceDeps,
+  type ProfileSummaryForOwner,
+  type SaveCityAddressResult,
+} from "./service";
+
+export type OwnerActionResult<T extends object = object> =
+  | ({ ok: true; profile: ProfileSummaryForOwner } & T)
+  | { ok: false; status: number; error: string };
+
+function mapError(error: unknown): { ok: false; status: number; error: string } {
+  if (isAuthorizationError(error)) {
+    return { ok: false, status: error.status, error: error.message };
+  }
+  if (error instanceof ProfileDomainError) {
+    return { ok: false, status: error.status, error: error.message };
+  }
+  if (error instanceof ZodError) {
+    return {
+      ok: false,
+      status: 400,
+      error: error.issues[0]?.message ?? "Please check your details and try again.",
+    };
+  }
+  return {
+    ok: false,
+    status: 500,
+    error: "Something went wrong. Please try again.",
+  };
+}
+
+export async function runSaveAccountAction(
+  input: { name: string; phone: string },
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    await saveAccountDetails(actor.userId, input, deps.profile);
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function runClaimUsernameAction(
+  username: string,
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult<{ previousUsername: string | null }>> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    const result = await claimOrChangeUsername(
+      actor.userId,
+      username,
+      deps.profile,
+    );
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile, previousUsername: result.previousUsername };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function runSaveCycleAction(
+  input: { lastPeriodStartDate: string; cycleLengthDays: number },
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    await saveCycleDetails(actor.userId, input, deps.profile);
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function runSaveCityAddressAction(
+  input: {
+    city: string;
+    street?: string;
+    area?: string;
+    landmark?: string;
+    deliveryNote?: string;
+  },
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult<{ cityResult: SaveCityAddressResult }>> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    const cityResult = await saveCityAndAddress(
+      actor.userId,
+      actor.email,
+      input,
+      deps.profile,
+    );
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile, cityResult };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export async function runSaveWishlistAction(
+  productIds: string[],
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    await saveWishlistSelection(actor.userId, productIds, deps.profile);
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
+export interface OnboardingDraftPayload {
+  name: string;
+  phone: string;
+  username: string;
+  city: string;
+  area: string;
+  street: string;
+  landmark?: string;
+  deliveryNote?: string;
+  lastPeriodStartDate: string;
+  cycleLengthDays: number;
+  productIds: string[];
+}
+
+export async function runCompleteOnboardingAction(
+  draft: OnboardingDraftPayload,
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+
+    await saveAccountDetails(
+      actor.userId,
+      { name: draft.name, phone: draft.phone },
+      deps.profile,
+    );
+    await claimOrChangeUsername(actor.userId, draft.username, deps.profile);
+    await saveCycleDetails(
+      actor.userId,
+      {
+        lastPeriodStartDate: draft.lastPeriodStartDate,
+        cycleLengthDays: draft.cycleLengthDays,
+      },
+      deps.profile,
+    );
+    const cityResult = await saveCityAndAddress(
+      actor.userId,
+      actor.email,
+      {
+        city: draft.city,
+        area: draft.area,
+        street: draft.street,
+        landmark: draft.landmark,
+        deliveryNote: draft.deliveryNote,
+      },
+      deps.profile,
+    );
+
+    if (cityResult.status === "open" && draft.productIds.length > 0) {
+      await saveWishlistSelection(actor.userId, draft.productIds, deps.profile);
+    }
+
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) revalidatePath("/my-list");
+    return { ok: true, profile };
+  } catch (error) {
+    return mapError(error);
+  }
+}

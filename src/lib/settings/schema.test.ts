@@ -60,10 +60,19 @@ describe("settings validation schema", () => {
     ).toThrow();
   });
 
-  it("rejects empty or duplicate open cities", () => {
+  it("rejects empty or duplicate open cities and supports multi-country entries", () => {
     expect(() => validateSettingValue("openCities", [])).toThrow();
     expect(() =>
       validateSettingValue("openCities", ["Abuja", "abuja"]),
     ).toThrow();
+
+    const parsed = validateSettingValue("openCities", [
+      { name: "Abuja", countryCode: "NG", countryName: "Nigeria" },
+      { name: "Accra", countryCode: "GH", countryName: "Ghana" },
+    ]);
+    expect(parsed).toEqual([
+      { name: "Abuja", countryCode: "NG", countryName: "Nigeria" },
+      { name: "Accra", countryCode: "GH", countryName: "Ghana" },
+    ]);
   });
 });
