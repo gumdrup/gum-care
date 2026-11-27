@@ -4,6 +4,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { SignInForm } from "./SignInForm";
 import styles from "./signin.module.css";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -39,14 +40,16 @@ export default async function SignInPage({
         <header className={styles.header}>
           <div className={styles.brandRow}>
             <div className={styles.brandLockup}>
-              <Image
-                src="/brand/logo-mark-md.png"
-                alt="Gumdrup"
-                width={148}
-                height={64}
-                priority
-                className={styles.brandLogo}
-              />
+              <Link href="/">
+                <Image
+                  src="/brand/logo-mark-md.png"
+                  alt="Gumdrup"
+                  width={148 / 2}
+                  height={64 / 2}
+                  priority
+                  className={styles.brandLogo}
+                />
+              </Link>
             </div>
             <ThemeToggle variant="bg" />
           </div>
