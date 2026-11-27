@@ -18,21 +18,31 @@ export function PackagingSelector({
   onSelect,
   title = "Choose gift packaging",
 }: PackagingSelectorProps) {
-  const [previewOption, setPreviewOption] =
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [lightboxOption, setLightboxOption] =
     useState<ActivePackagingOptionDto | null>(null);
 
   useEffect(() => {
-    if (!previewOption) return;
+    if (!lightboxOption) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setPreviewOption(null);
+        setLightboxOption(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [previewOption]);
+  }, [lightboxOption]);
 
   if (options.length === 0) return null;
+
+  const activeDetailsOption = expandedId
+    ? (options.find((o) => o.id === expandedId) ?? null)
+    : null;
+
+  function handleCardClick(option: ActivePackagingOptionDto) {
+    onSelect(option.id);
+    setExpandedId(option.id);
+  }
 
   return (
     <section className={styles.section} aria-labelledby="packaging-picker-title">
@@ -40,68 +50,84 @@ export function PackagingSelector({
         <h3 id="packaging-picker-title" className={styles.heading}>
           {title}
         </h3>
-        <span className={styles.hint}>Charged once per basket</span>
+        <span className={styles.hint}>Tap a card for details</span>
       </div>
 
       <div className={styles.grid} role="radiogroup" aria-label={title}>
         {options.map((option) => {
           const isSelected = option.id === selectedId;
           return (
-            <div
+            <button
               key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={isSelected}
               className={isSelected ? styles.cardSelected : styles.card}
+              onClick={() => handleCardClick(option)}
             >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                className={styles.selectButton}
-                onClick={() => onSelect(option.id)}
-              >
-                <div className={styles.media}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={option.imageUrl}
-                    alt={option.name}
-                    className={styles.photo}
-                  />
-                  {isSelected && (
-                    <span className={styles.selectedPill}>Selected</span>
-                  )}
-                </div>
-
-                <div className={styles.body}>
-                  <div className={styles.titleRow}>
-                    <span className={styles.name}>{option.name}</span>
-                    <span className={styles.price}>
-                      {formatKobo(option.priceKobo)}
-                    </span>
-                  </div>
-                  <p className={styles.desc}>{option.description}</p>
-                </div>
-              </button>
-
-              <div className={styles.cardFooter}>
-                <button
-                  type="button"
-                  className={styles.previewButton}
-                  onClick={() => setPreviewOption(option)}
-                >
-                  Preview packaging
-                </button>
+              <div className={styles.media}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={option.imageUrl}
+                  alt={option.name}
+                  className={styles.photo}
+                />
+                {isSelected && (
+                  <span className={styles.checkDot} aria-hidden="true">
+                    ✓
+                  </span>
+                )}
               </div>
-            </div>
+
+              <div className={styles.cardBody}>
+                <span className={styles.name}>{option.name}</span>
+                <span className={styles.price}>
+                  {formatKobo(option.priceKobo)}
+                </span>
+              </div>
+            </button>
           );
         })}
       </div>
 
-      {previewOption && (
+      {activeDetailsOption && (
+        <div className={styles.detailsPanel} role="region" aria-live="polite">
+          <div className={styles.detailsTop}>
+            <div className={styles.detailsTitleRow}>
+              <strong className={styles.detailsName}>
+                {activeDetailsOption.name}
+              </strong>
+              <span className={styles.detailsPrice}>
+                {formatKobo(activeDetailsOption.priceKobo)}
+              </span>
+            </div>
+            <button
+              type="button"
+              className={styles.hideBtn}
+              onClick={() => setExpandedId(null)}
+              aria-label="Hide packaging details"
+            >
+              Hide
+            </button>
+          </div>
+          <p className={styles.detailsDesc}>{activeDetailsOption.description}</p>
+          <button
+            type="button"
+            className={styles.previewLink}
+            onClick={() => setLightboxOption(activeDetailsOption)}
+          >
+            View larger photo
+          </button>
+        </div>
+      )}
+
+      {lightboxOption && (
         <div
           className={styles.modalBackdrop}
           role="dialog"
           aria-modal="true"
           aria-labelledby="pkg-preview-heading"
-          onClick={() => setPreviewOption(null)}
+          onClick={() => setLightboxOption(null)}
         >
           <div
             className={styles.modalCard}
@@ -112,7 +138,7 @@ export function PackagingSelector({
               <button
                 type="button"
                 className={styles.modalClose}
-                onClick={() => setPreviewOption(null)}
+                onClick={() => setLightboxOption(null)}
                 aria-label="Close packaging preview"
               >
                 Close
@@ -122,33 +148,33 @@ export function PackagingSelector({
             <div className={styles.modalMedia}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={previewOption.imageUrl}
-                alt={previewOption.name}
+                src={lightboxOption.imageUrl}
+                alt={lightboxOption.name}
                 className={styles.modalPhoto}
               />
             </div>
 
             <div className={styles.modalContent}>
-              <div className={styles.titleRow}>
+              <div className={styles.detailsTitleRow}>
                 <h4 id="pkg-preview-heading" className={styles.modalTitle}>
-                  {previewOption.name}
+                  {lightboxOption.name}
                 </h4>
                 <strong className={styles.modalPrice}>
-                  {formatKobo(previewOption.priceKobo)}
+                  {formatKobo(lightboxOption.priceKobo)}
                 </strong>
               </div>
-              <p className={styles.modalDesc}>{previewOption.description}</p>
+              <p className={styles.modalDesc}>{lightboxOption.description}</p>
               <button
                 type="button"
                 className={styles.confirmBtn}
                 onClick={() => {
-                  onSelect(previewOption.id);
-                  setPreviewOption(null);
+                  onSelect(lightboxOption.id);
+                  setLightboxOption(null);
                 }}
               >
-                {previewOption.id === selectedId
-                  ? "Keep this packaging"
-                  : `Select ${previewOption.name}`}
+                {lightboxOption.id === selectedId
+                  ? "Selected"
+                  : `Select ${lightboxOption.name}`}
               </button>
             </div>
           </div>

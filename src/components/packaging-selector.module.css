@@ -1,7 +1,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .header {
@@ -15,29 +15,36 @@
 .heading {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: 1.15rem;
+  font-size: 1.08rem;
   font-weight: 500;
   color: var(--color-text);
 }
 
 .hint {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--color-text-muted);
 }
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
 }
 
 .card,
 .cardSelected {
-  border-radius: var(--radius-md);
+  width: 100%;
+  padding: 0;
+  border-radius: 6px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: background-color 140ms ease;
+  text-align: left;
+  font-family: var(--font-body);
+  color: var(--color-text);
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .card {
@@ -48,19 +55,6 @@
 .cardSelected {
   background-color: var(--color-panel);
   border: 2px solid var(--color-primary);
-}
-
-.selectButton {
-  width: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-family: var(--font-body);
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
 }
 
 .media {
@@ -78,69 +72,110 @@
   display: block;
 }
 
-.selectedPill {
+.checkDot {
   position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
   background-color: var(--color-primary);
   color: var(--color-on-primary);
-  font-size: 0.76rem;
-  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
 }
 
-.body {
-  padding: var(--space-3) var(--space-3) var(--space-2);
+.cardBody {
+  padding: 8px 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.titleRow {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
+  gap: 2px;
+  min-width: 0;
 }
 
 .name {
-  font-size: 0.96rem;
+  font-size: 0.78rem;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--color-text);
+  overflow-wrap: break-word;
 }
 
 .price {
-  font-size: 0.94rem;
+  font-size: 0.76rem;
   font-weight: 500;
   color: var(--color-accent-link);
   white-space: nowrap;
 }
 
-.desc {
+.detailsPanel {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.detailsTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.detailsTitleRow {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.detailsName {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.detailsPrice {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--color-accent-link);
+}
+
+.hideBtn {
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.detailsDesc {
   margin: 0;
   font-size: 0.84rem;
   line-height: 1.45;
   color: var(--color-text-muted);
 }
 
-.cardFooter {
-  padding: 0 var(--space-3) var(--space-3);
-  display: flex;
-}
-
-.previewButton {
+.previewLink {
+  align-self: flex-start;
   background: transparent;
   border: none;
-  padding: 4px 0;
-  min-height: 36px;
+  padding: 2px 0;
   color: var(--color-accent-link);
   font-family: var(--font-body);
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 500;
-  cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .modalBackdrop {
