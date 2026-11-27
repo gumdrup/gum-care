@@ -10,6 +10,7 @@ import {
   getOwnerProfileSummary,
   ProfileDomainError,
   saveAccountDetails,
+  saveBasketFundingPreferences,
   saveCityAndAddress,
   saveCycleDetails,
   saveWishlistSelection,
@@ -17,6 +18,7 @@ import {
   type ProfileSummaryForOwner,
   type SaveCityAddressResult,
 } from "./service";
+import type { BasketFundingMode } from "@/lib/db/collections";
 
 export type OwnerActionResult<T extends object = object> =
   | ({ ok: true; profile: ProfileSummaryForOwner } & T)
@@ -133,6 +135,27 @@ export async function runSaveWishlistAction(
   }
 }
 
+export async function runSaveBasketFundingAction(
+  input: {
+    fundingMode: BasketFundingMode;
+    selfBuyReminderOptedIn?: boolean;
+  },
+  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+): Promise<OwnerActionResult> {
+  try {
+    const actor = await requireActor({}, deps.auth);
+    await saveBasketFundingPreferences(actor.userId, input, deps.profile);
+    const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
+    if (!deps.profile?.store) {
+      revalidatePath("/my-list");
+      revalidatePath("/my-list/history");
+    }
+    return { ok: true, profile };
+  } catch (error) {
+    return mapError(error);
+  }
+}
+
 export interface OnboardingDraftPayload {
   name: string;
   phone: string;
@@ -145,6 +168,8 @@ export interface OnboardingDraftPayload {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
   productIds: string[];
+  basketFundingMode?: BasketFundingMode;
+  selfBuyReminderOptedIn?: boolean;
 }
 
 export async function runCompleteOnboardingAction(
@@ -184,6 +209,18 @@ export async function runCompleteOnboardingAction(
     if (cityResult.status === "open" && draft.productIds.length > 0) {
       await saveWishlistSelection(actor.userId, draft.productIds, deps.profile);
     }
+
+    await saveBasketFundingPreferences(
+      actor.userId,
+      {
+        fundingMode: draft.basketFundingMode ?? "friends_family",
+        selfBuyReminderOptedIn:
+          draft.basketFundingMode === "me" || draft.basketFundingMode === "both"
+            ? Boolean(draft.selfBuyReminderOptedIn)
+            : false,
+      },
+      deps.profile,
+    );
 
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
     if (!deps.profile?.store) revalidatePath("/my-list");

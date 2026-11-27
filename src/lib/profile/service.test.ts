@@ -11,7 +11,9 @@ import type { CityStore } from "@/lib/location/cities";
 import {
   claimOrChangeUsername,
   getOwnerProfileSummary,
+  lookupPublicListByUsername,
   saveAccountDetails,
+  saveBasketFundingPreferences,
   saveCityAndAddress,
   saveCycleDetails,
   saveWishlistSelection,
@@ -253,5 +255,74 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
 
     const summary = await getOwnerProfileSummary("u1", deps);
     expect(summary.sharePath).toBe("/ada.abuja");
+  });
+
+  it("keeps link private until name, phone, address, cycle, and delivery are all filled, and hides public link in 'me' mode", async () => {
+    const { deps } = createTestDeps();
+
+    // Claim username, cycle, and delivery WITHOUT name or phone
+    await claimOrChangeUsername("u2", "zara.abuja", deps);
+    await saveCycleDetails(
+      "u2",
+      { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 },
+      deps,
+    );
+    await saveCityAndAddress(
+      "u2",
+      "zara@example.com",
+      { city: "Abuja", area: "Maitama", street: "5 Aguiyi Ironsi" },
+      deps,
+    );
+    await saveWishlistSelection("u2", ["dark-chocolate"], deps);
+
+    // Must NOT be public without name & phone
+    const incompleteSummary = await getOwnerProfileSummary("u2", deps);
+    expect(incompleteSummary.sharePath).toBeNull();
+    expect(incompleteSummary.readyForSelfBuy).toBe(false);
+    expect(await lookupPublicListByUsername("zara.abuja", deps)).toEqual({
+      kind: "not_found",
+    });
+
+    // Adding name & phone unlocks public sharing (default fundingMode: friends_family)
+    await saveAccountDetails(
+      "u2",
+      { name: "Zara", phone: "+2348090001111" },
+      deps,
+    );
+    const completeSummary = await getOwnerProfileSummary("u2", deps);
+    expect(completeSummary.sharePath).toBe("/zara.abuja");
+    expect(completeSummary.readyForSelfBuy).toBe(true);
+    expect(completeSummary.basketFundingMode).toBe("friends_family");
+    const publicFound = await lookupPublicListByUsername("zara.abuja", deps);
+    expect(publicFound.kind).toBe("found");
+
+    // Switching to "me" keeps public link private (404) while preserving self-buy readiness & reminder opt-in
+    await saveBasketFundingPreferences(
+      "u2",
+      { fundingMode: "me", selfBuyReminderOptedIn: true },
+      deps,
+    );
+    const meSummary = await getOwnerProfileSummary("u2", deps);
+    expect(meSummary.basketFundingMode).toBe("me");
+    expect(meSummary.selfBuyReminderOptedIn).toBe(true);
+    expect(meSummary.sharePath).toBeNull();
+    expect(meSummary.readyForSelfBuy).toBe(true);
+    expect(await lookupPublicListByUsername("zara.abuja", deps)).toEqual({
+      kind: "not_found",
+    });
+
+    // Switching to "both" restores public sharing and preserves reminder opt-in
+    await saveBasketFundingPreferences(
+      "u2",
+      { fundingMode: "both", selfBuyReminderOptedIn: true },
+      deps,
+    );
+    const bothSummary = await getOwnerProfileSummary("u2", deps);
+    expect(bothSummary.basketFundingMode).toBe("both");
+    expect(bothSummary.selfBuyReminderOptedIn).toBe(true);
+    expect(bothSummary.sharePath).toBe("/zara.abuja");
+    expect((await lookupPublicListByUsername("zara.abuja", deps)).kind).toBe(
+      "found",
+    );
   });
 });

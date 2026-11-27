@@ -3,6 +3,7 @@ import { listCatalogueForCity, type CatalogueServiceDeps } from "@/lib/catalogue
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type BasketFundingMode,
   type GiftItemDocument,
   type OrderDocument,
   type PackageDocument,
@@ -10,6 +11,10 @@ import {
   type WishlistDocument,
 } from "@/lib/db/collections";
 import { resolveTargetSchedule } from "@/lib/gifting/service";
+import {
+  effectiveBasketFundingMode,
+  isProfileReadyForDelivery,
+} from "@/lib/profile/service";
 import { computeCheckoutTotals } from "@/lib/pricing/fees";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
@@ -109,6 +114,7 @@ export interface RecordsStore {
     userId: string,
     patch: {
       showTopCarerPublicly?: boolean;
+      basketFundingMode?: BasketFundingMode;
       selfBuyReminderConsent?: RecipientProfileDocument["selfBuyReminderConsent"];
       updatedAt: Date;
     },
@@ -191,6 +197,9 @@ export function createMongoRecordsStore(): RecordsStore {
       const $set: Record<string, unknown> = { updatedAt: patch.updatedAt };
       if (typeof patch.showTopCarerPublicly === "boolean") {
         $set.showTopCarerPublicly = patch.showTopCarerPublicly;
+      }
+      if (patch.basketFundingMode !== undefined) {
+        $set.basketFundingMode = patch.basketFundingMode;
       }
       if (patch.selfBuyReminderConsent !== undefined) {
         $set.selfBuyReminderConsent = patch.selfBuyReminderConsent;
@@ -374,6 +383,12 @@ export async function updateOwnerPreferences(
   }
 
   if (typeof input.selfBuyOptedIn === "boolean") {
+    if (input.selfBuyOptedIn) {
+      const existing = await store.findProfileByUserId(ownerUserId);
+      if (existing && effectiveBasketFundingMode(existing) === "friends_family") {
+        patch.basketFundingMode = "both";
+      }
+    }
     patch.selfBuyReminderConsent = input.selfBuyOptedIn
       ? {
           optedIn: true,
@@ -403,21 +418,11 @@ export async function getSelfBuyCheckoutView(
 ): Promise<SelfBuyCheckoutView | null> {
   const store = deps.store ?? createMongoRecordsStore();
   const profile = await store.findProfileByUserId(params.ownerUserId);
-  if (
-    !profile ||
-    !profile.username ||
-    !profile.city ||
-    !profile.citySlug ||
-    !profile.zone ||
-    profile.waitlistedCity ||
-    !profile.lastPeriodStartDate ||
-    !profile.cycleLengthDays
-  ) {
+  if (!profile || !isProfileReadyForDelivery(profile)) {
     return null;
   }
 
   const readyProfile = profile as RecipientProfileDocument & {
-    username: string;
     city: string;
     citySlug: string;
     zone: string;
@@ -490,7 +495,7 @@ export async function getSelfBuyCheckoutView(
   });
 
   return {
-    username: readyProfile.username,
+    username: readyProfile.username ?? "",
     displayName: readyProfile.name,
     ownerEmail: params.ownerEmail,
     city: readyProfile.city,

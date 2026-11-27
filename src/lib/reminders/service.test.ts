@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import type {
+  BasketFundingMode,
   OrderDocument,
   PackageDocument,
   RecipientProfileDocument,
@@ -28,6 +29,7 @@ const SECRET = "test-reminder-secret-32-characters";
 
 function makeReminderFixture(options: {
   selfBuyOptedIn?: boolean;
+  basketFundingMode?: BasketFundingMode;
   giftedCount?: number;
   nowIso?: string;
 } = {}) {
@@ -54,6 +56,9 @@ function makeReminderFixture(options: {
       address: { street: "10 Crescent", area: "Wuse II" },
       waitlistedCity: null,
       headerImage: null,
+      basketFundingMode:
+        options.basketFundingMode ??
+        (options.selfBuyOptedIn ? "both" : "friends_family"),
       selfBuyReminderConsent: options.selfBuyOptedIn
         ? {
             optedIn: true,
@@ -295,5 +300,37 @@ describe("Phase 5 scheduled reminders & safe cancellation", () => {
     const runFull = await processDueReminders(full.deps);
     expect(runFull.selfBuyRemindersSent).toBe(0);
     expect(runFull.giverRemindersSent).toBe(0);
+  });
+
+  it("respects basketFundingMode: 'me' pauses giver reminders, 'friends_family' skips owner reminders, 'both' sends both", async () => {
+    // 1. "me" + opted in -> owner gets reminder, past givers are paused
+    const meOnly = makeReminderFixture({
+      basketFundingMode: "me",
+      selfBuyOptedIn: true,
+      giftedCount: 0,
+    });
+    const meRes = await processDueReminders(meOnly.deps);
+    expect(meRes.giverRemindersSent).toBe(0);
+    expect(meRes.selfBuyRemindersSent).toBe(1);
+
+    // 2. "friends_family" -> givers get reminder, owner does not even if previously opted in
+    const friendsOnly = makeReminderFixture({
+      basketFundingMode: "friends_family",
+      selfBuyOptedIn: true,
+      giftedCount: 0,
+    });
+    const friendsRes = await processDueReminders(friendsOnly.deps);
+    expect(friendsRes.giverRemindersSent).toBe(1);
+    expect(friendsRes.selfBuyRemindersSent).toBe(0);
+
+    // 3. "both" + opted in -> both givers and owner get reminders
+    const both = makeReminderFixture({
+      basketFundingMode: "both",
+      selfBuyOptedIn: true,
+      giftedCount: 0,
+    });
+    const bothRes = await processDueReminders(both.deps);
+    expect(bothRes.giverRemindersSent).toBe(1);
+    expect(bothRes.selfBuyRemindersSent).toBe(1);
   });
 });

@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
 import { PhoneInput } from "@/components/PhoneInput";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -31,6 +32,7 @@ import {
   claimUsernameAction,
   completeOnboardingAction,
   saveAccountAction,
+  saveBasketFundingAction,
   saveCityAddressAction,
   saveCycleAction,
   saveWishlistAction,
@@ -230,7 +232,11 @@ export function MyListWorkspace({
       setLandmark(res.profile.address?.landmark ?? "");
       setDeliveryNote(res.profile.address?.deliveryNote ?? "");
       setSelectedIds(res.profile.selectedProductIds);
-      setSuccessMessage("Your Gumdrup list is live and ready to share!");
+      setSuccessMessage(
+        res.profile.basketFundingMode === "me"
+          ? "Your Gumdrup basket is saved and ready!"
+          : "Your Gumdrup list is live and ready to share!",
+      );
       router.replace("/my-list");
       router.refresh();
     });
@@ -430,6 +436,40 @@ export function MyListWorkspace({
     });
   }
 
+  function handleFundingChange(
+    nextMode: BasketFundingMode,
+    nextReminderOptIn?: boolean,
+  ) {
+    clearFeedback();
+    const reminderVal =
+      nextMode === "friends_family"
+        ? false
+        : (nextReminderOptIn ?? profile.selfBuyReminderOptedIn);
+
+    startTransition(async () => {
+      const res = await saveBasketFundingAction({
+        fundingMode: nextMode,
+        selfBuyReminderOptedIn: reminderVal,
+      });
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      if (nextMode === "me") {
+        setSuccessMessage(
+          "Saved — only you pay for this basket. Your public link is now private and friend reminders are paused.",
+        );
+      } else if (nextMode === "both") {
+        setSuccessMessage(
+          "Saved — friends & family can gift items and you can fill any unpaid gaps yourself.",
+        );
+      } else {
+        setSuccessMessage("Saved — set to Friends / Family.");
+      }
+    });
+  }
+
   async function handleCopyShareLink() {
     const targetPath =
       profile.sharePath ?? (profile.username ? `/${profile.username}` : null);
@@ -587,7 +627,7 @@ export function MyListWorkspace({
               <Link href="/my-list/history" className={styles.sidebarLink}>
                 History &amp; Top Carer
               </Link>
-              {profile.sharePath && !profile.waitlistedCity && (
+              {profile.readyForSelfBuy && (
                 <Link href="/self-buy" className={styles.sidebarLink}>
                   Buy it for myself
                 </Link>
@@ -631,6 +671,105 @@ export function MyListWorkspace({
             {/* SECTION: MY BASKET */}
             {activeSection === "basket" && (
               <>
+                <section
+                  className={styles.card}
+                  aria-labelledby="basket-funding-heading"
+                >
+                  <div className={styles.listHeader}>
+                    <div>
+                      <h2
+                        id="basket-funding-heading"
+                        className={styles.cardTitle}
+                      >
+                        Who pays for your basket?
+                      </h2>
+                      <p className={styles.hint}>
+                        Choose whether you pay yourself, share with friends &amp;
+                        family, or both.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div
+                    className={styles.fundingGrid}
+                    role="radiogroup"
+                    aria-label="Who pays for your basket"
+                  >
+                    {(
+                      [
+                        {
+                          value: "me",
+                          title: "Me",
+                          desc: "Just for you. Keeps your public link private and pauses friend reminders.",
+                        },
+                        {
+                          value: "friends_family",
+                          title: "Friends / Family",
+                          desc: "Share your link so loved ones can gift items from your basket.",
+                        },
+                        {
+                          value: "both",
+                          title: "Both",
+                          desc: "Friends & family can gift items, and you can fill any unpaid gaps.",
+                        },
+                      ] as const
+                    ).map((option) => {
+                      const active = profile.basketFundingMode === option.value;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          disabled={isPending}
+                          onClick={() => handleFundingChange(option.value)}
+                          className={`${styles.fundingOption} ${active ? styles.fundingOptionSelected : ""}`}
+                        >
+                          <strong className={styles.fundingTitle}>
+                            {option.title}
+                          </strong>
+                          <span className={styles.fundingDesc}>
+                            {option.desc}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(profile.basketFundingMode === "me" ||
+                    profile.basketFundingMode === "both") && (
+                    <div className={styles.reminderBox}>
+                      <label className={styles.reminderToggle}>
+                        <input
+                          type="checkbox"
+                          checked={profile.selfBuyReminderOptedIn}
+                          disabled={isPending}
+                          onChange={(e) =>
+                            handleFundingChange(
+                              profile.basketFundingMode,
+                              e.target.checked,
+                            )
+                          }
+                        />
+                        <span>
+                          <strong>Remind me to pay before my ship date</strong>
+                          <span className={styles.reminderSub}>
+                            Sends one gentle email about 10 days before ship date
+                            if your basket still has unpaid items. No card stored
+                            and never auto-charged.
+                          </span>
+                        </span>
+                      </label>
+
+                      {profile.readyForSelfBuy && (
+                        <Link href="/self-buy" className={styles.secondaryButton}>
+                          Pay for unpaid items now
+                        </Link>
+                      )}
+                    </div>
+                  )}
+                </section>
+
                 {profile.waitlistedCity ? (
                   <section
                     className={styles.waitlistCard}
@@ -873,89 +1012,141 @@ export function MyListWorkspace({
             )}
 
             {/* SECTION: MY LINK */}
-            {activeSection === "link" && (
-              <>
-                {profile.username && (
-                  <section
-                    className={styles.shareCard}
-                    aria-label="Your shareable link"
-                  >
-                    <div className={styles.shareText}>
-                      {profile.sharePath && !profile.waitlistedCity ? (
-                        <>
-                          <span className={styles.badgeSuccess}>
-                            Ready to share
-                          </span>
-                          <h2 className={styles.cardTitle}>
-                            gumdrup.com/{profile.username}
-                          </h2>
-                          <p className={styles.hint}>
-                            Your public page shows only your name, {profile.zone}{" "}
-                            zone, ship date ({profile.schedule?.shipDate}), and
-                            selected items. Never your address, phone, or cycle
-                            dates.
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <span className={styles.badgeWarning}>
-                            {profile.waitlistedCity
-                              ? `Waitlisted (${profile.waitlistedCity})`
-                              : "Finish setup to go live"}
-                          </span>
-                          <h2 className={styles.cardTitle}>
-                            gumdrup.com/{profile.username}
-                          </h2>
-                          <p className={styles.hint}>
-                            {profile.waitlistedCity
-                              ? "Your link is reserved. It will go live as soon as your city opens."
-                              : `Your link is reserved. Complete ${[
-                                  !profile.schedule ? "Cycle dates" : null,
-                                  !profile.address || !profile.city
-                                    ? "Delivery address"
-                                    : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" and ")} so givers can view and gift your list.`}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                    <div className={styles.rowActions}>
-                      <button
-                        type="button"
-                        className={styles.primaryButton}
-                        onClick={handleCopyShareLink}
-                      >
-                        {copied ? "Link copied" : "Copy link"}
-                      </button>
-                      {profile.sharePath && !profile.waitlistedCity ? (
-                        <Link
-                          href={profile.sharePath}
-                          className={styles.secondaryButton}
+            {activeSection === "link" && (() => {
+              const missingName = !profile.name?.trim() || profile.name.trim().length < 2;
+              const missingPhone = !profile.phone?.trim();
+              const missingCycle = !profile.schedule;
+              const missingDelivery =
+                !profile.city ||
+                !profile.address?.street?.trim() ||
+                !profile.address?.area?.trim();
+
+              const missingItems: Array<{
+                label: string;
+                section: ListSectionKey;
+              }> = [];
+              if (missingName) {
+                missingItems.push({ label: "Name", section: "details" });
+              }
+              if (missingPhone) {
+                missingItems.push({ label: "Phone number", section: "details" });
+              }
+              if (missingCycle) {
+                missingItems.push({ label: "Cycle dates", section: "cycle" });
+              }
+              if (missingDelivery) {
+                missingItems.push({
+                  label: "Delivery city & address",
+                  section: "delivery",
+                });
+              }
+
+              const firstMissing = missingItems[0] ?? null;
+              const isPrivateMode = profile.basketFundingMode === "me";
+
+              return (
+                <>
+                  {profile.username && (
+                    <section
+                      className={styles.shareCard}
+                      aria-label="Your shareable link"
+                    >
+                      <div className={styles.shareText}>
+                        {profile.sharePath && !profile.waitlistedCity ? (
+                          <>
+                            <span className={styles.badgeSuccess}>
+                              Ready to share
+                            </span>
+                            <h2 className={styles.cardTitle}>
+                              gumdrup.com/{profile.username}
+                            </h2>
+                            <p className={styles.hint}>
+                              Your public page shows only your name,{" "}
+                              {profile.zone} zone, ship date (
+                              {profile.schedule?.shipDate}), and selected items.
+                              Never your address, phone, or cycle dates.
+                            </p>
+                          </>
+                        ) : profile.waitlistedCity ? (
+                          <>
+                            <span className={styles.badgeWarning}>
+                              Waitlisted ({profile.waitlistedCity})
+                            </span>
+                            <h2 className={styles.cardTitle}>
+                              gumdrup.com/{profile.username}
+                            </h2>
+                            <p className={styles.hint}>
+                              Your link is reserved. It will go live as soon as
+                              your city opens.
+                            </p>
+                          </>
+                        ) : isPrivateMode && missingItems.length === 0 ? (
+                          <>
+                            <span className={styles.badgeWarning}>
+                              Private (Me only)
+                            </span>
+                            <h2 className={styles.cardTitle}>
+                              gumdrup.com/{profile.username}
+                            </h2>
+                            <p className={styles.hint}>
+                              Your page is private because &ldquo;Me&rdquo; is
+                              selected under Who pays on My Basket. Switch to
+                              Friends / Family or Both to make your link public.
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <span className={styles.badgeWarning}>
+                              Finish setup to go public
+                            </span>
+                            <h2 className={styles.cardTitle}>
+                              gumdrup.com/{profile.username}
+                            </h2>
+                            <p className={styles.hint}>
+                              Your link stays private until you complete{" "}
+                              {missingItems.map((m) => m.label).join(", ")}
+                              {isPrivateMode
+                                ? ' and switch "Who pays" to Friends / Family or Both.'
+                                : "."}
+                            </p>
+                          </>
+                        )}
+                      </div>
+                      <div className={styles.rowActions}>
+                        <button
+                          type="button"
+                          className={styles.primaryButton}
+                          onClick={handleCopyShareLink}
                         >
-                          Preview page
-                        </Link>
-                      ) : (
-                        !profile.waitlistedCity && (
+                          {copied ? "Link copied" : "Copy link"}
+                        </button>
+                        {profile.sharePath && !profile.waitlistedCity ? (
+                          <Link
+                            href={profile.sharePath}
+                            className={styles.secondaryButton}
+                          >
+                            Preview page
+                          </Link>
+                        ) : firstMissing && !profile.waitlistedCity ? (
                           <button
                             type="button"
                             className={styles.secondaryButton}
-                            onClick={() =>
-                              selectSection(
-                                !profile.schedule ? "cycle" : "delivery",
-                              )
-                            }
+                            onClick={() => selectSection(firstMissing.section)}
                           >
-                            {!profile.schedule
-                              ? "Set cycle dates"
-                              : "Set delivery address"}
+                            Complete {firstMissing.label.toLowerCase()}
                           </button>
-                        )
-                      )}
-                    </div>
-                  </section>
-                )}
+                        ) : isPrivateMode && !profile.waitlistedCity ? (
+                          <button
+                            type="button"
+                            className={styles.secondaryButton}
+                            onClick={() => selectSection("basket")}
+                          >
+                            Change on My Basket
+                          </button>
+                        ) : null}
+                      </div>
+                    </section>
+                  )}
 
                 <section
                   className={styles.card}
@@ -1009,7 +1200,8 @@ export function MyListWorkspace({
                   </form>
                 </section>
               </>
-            )}
+              );
+            })()}
 
             {/* SECTION: CYCLE */}
             {activeSection === "cycle" && (

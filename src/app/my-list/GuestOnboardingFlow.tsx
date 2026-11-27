@@ -5,6 +5,7 @@ import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
 import { PhoneInput } from "@/components/PhoneInput";
+import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -77,8 +78,11 @@ export function GuestOnboardingFlow({
   const [waitlistEmail, setWaitlistEmail] = useState("");
   const [waitlistDone, setWaitlistDone] = useState(false);
 
-  // Step 3: Care bucket
+  // Step 3: Care bucket & who pays
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [basketFundingMode, setBasketFundingMode] =
+    useState<BasketFundingMode>("friends_family");
+  const [selfBuyReminderOptedIn, setSelfBuyReminderOptedIn] = useState(false);
 
   // Step 4: Cycle & private delivery address
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
@@ -116,6 +120,11 @@ export function GuestOnboardingFlow({
       lastPeriodStartDate,
       cycleLengthDays: Number(cycleLengthDays),
       productIds: selectedProductIds,
+      basketFundingMode,
+      selfBuyReminderOptedIn:
+        basketFundingMode === "me" || basketFundingMode === "both"
+          ? selfBuyReminderOptedIn
+          : false,
     };
     try {
       sessionStorage.setItem(
@@ -648,9 +657,84 @@ export function GuestOnboardingFlow({
                 {selectedProductIds.length} / {itemsPerListCap})
               </h2>
               <p className={styles.hint}>
-                Tap the items you want people close to you to gift.
+                {basketFundingMode === "me"
+                  ? "Tap the care items you want in your monthly pack."
+                  : "Tap the items you want people close to you to gift."}
               </p>
             </div>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label}>Who pays for your basket?</span>
+            <div
+              className={styles.fundingGrid}
+              role="radiogroup"
+              aria-label="Who pays for your basket"
+            >
+              {(
+                [
+                  {
+                    value: "me",
+                    title: "Me",
+                    desc: "Just for you. Keeps your public link private and pauses friend reminders.",
+                  },
+                  {
+                    value: "friends_family",
+                    title: "Friends / Family",
+                    desc: "Share your link so loved ones can gift items from your basket.",
+                  },
+                  {
+                    value: "both",
+                    title: "Both",
+                    desc: "Friends & family can gift items, and you can fill any unpaid gaps.",
+                  },
+                ] as const
+              ).map((option) => {
+                const active = basketFundingMode === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      setBasketFundingMode(option.value);
+                      if (option.value === "friends_family") {
+                        setSelfBuyReminderOptedIn(false);
+                      }
+                    }}
+                    className={`${styles.fundingOption} ${active ? styles.fundingOptionSelected : ""}`}
+                  >
+                    <strong className={styles.fundingTitle}>
+                      {option.title}
+                    </strong>
+                    <span className={styles.fundingDesc}>{option.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(basketFundingMode === "me" || basketFundingMode === "both") && (
+              <div className={styles.reminderBox}>
+                <label className={styles.reminderToggle}>
+                  <input
+                    type="checkbox"
+                    checked={selfBuyReminderOptedIn}
+                    onChange={(e) =>
+                      setSelfBuyReminderOptedIn(e.target.checked)
+                    }
+                  />
+                  <span>
+                    <strong>Remind me to pay before my ship date</strong>
+                    <span className={styles.reminderSub}>
+                      Sends one gentle email about 10 days before ship date if
+                      your basket still has unpaid items. No card stored and
+                      never auto-charged.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
 
           <div className={styles.catalogueGrid}>

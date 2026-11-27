@@ -100,6 +100,8 @@ export interface PrivateAddress {
 
 export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 
+export type BasketFundingMode = "me" | "friends_family" | "both";
+
 export interface HeaderImageRecord {
   key: string;
   url: string;
@@ -128,6 +130,8 @@ export interface RecipientProfileDocument {
   headerImage: HeaderImageRecord | null;
   /** Private by default. When true, shows Top Carer badge on her public /[username] page. */
   showTopCarerPublicly?: boolean;
+  /** Who pays for her basket. Defaults to "friends_family" when unset. */
+  basketFundingMode?: BasketFundingMode;
   /** Opt-in (off by default) for "Buy it for myself" email reminders 10 days before ship date. */
   selfBuyReminderConsent?: {
     optedIn: boolean;

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type BasketFundingMode,
   type HeaderImageRecord,
   type PackageDocument,
   type PrivateAddress,
@@ -91,6 +92,72 @@ export const addressStepSchema = z.object({
   deliveryNote: z.string().trim().max(200).optional(),
 });
 
+export const DEFAULT_BASKET_FUNDING_MODE: BasketFundingMode = "friends_family";
+export const BASKET_SELF_BUY_CONSENT_VERSION = "2026-11-self-buy-v1";
+
+export const basketFundingSchema = z.object({
+  fundingMode: z.enum(["me", "friends_family", "both"]),
+  selfBuyReminderOptedIn: z.boolean().optional(),
+});
+
+export function effectiveBasketFundingMode(
+  profile: Pick<RecipientProfileDocument, "basketFundingMode">,
+): BasketFundingMode {
+  return profile.basketFundingMode ?? DEFAULT_BASKET_FUNDING_MODE;
+}
+
+export function isProfileReadyForDelivery(
+  profile: Pick<
+    RecipientProfileDocument,
+    | "name"
+    | "phone"
+    | "city"
+    | "citySlug"
+    | "zone"
+    | "address"
+    | "waitlistedCity"
+    | "lastPeriodStartDate"
+    | "cycleLengthDays"
+  >,
+): boolean {
+  return Boolean(
+    profile.name?.trim().length >= 2 &&
+      profile.phone?.trim().length > 0 &&
+      profile.city?.trim() &&
+      profile.citySlug?.trim() &&
+      profile.zone?.trim() &&
+      profile.address?.street?.trim() &&
+      profile.address?.area?.trim() &&
+      !profile.waitlistedCity &&
+      profile.lastPeriodStartDate &&
+      typeof profile.cycleLengthDays === "number" &&
+      profile.cycleLengthDays > 0,
+  );
+}
+
+export function isProfileReadyForPublicSharing(
+  profile: Pick<
+    RecipientProfileDocument,
+    | "name"
+    | "phone"
+    | "username"
+    | "city"
+    | "citySlug"
+    | "zone"
+    | "address"
+    | "waitlistedCity"
+    | "lastPeriodStartDate"
+    | "cycleLengthDays"
+    | "basketFundingMode"
+  >,
+): boolean {
+  return (
+    Boolean(profile.username?.trim()) &&
+    effectiveBasketFundingMode(profile) !== "me" &&
+    isProfileReadyForDelivery(profile)
+  );
+}
+
 export interface ProfileSummaryForOwner {
   name: string;
   phone: string;
@@ -108,6 +175,9 @@ export interface ProfileSummaryForOwner {
     url: string;
     moderationStatus: "approved" | "pending" | "rejected";
   } | null;
+  basketFundingMode: BasketFundingMode;
+  selfBuyReminderOptedIn: boolean;
+  readyForSelfBuy: boolean;
   sharePath: string | null;
   selectedProductIds: string[];
 }
@@ -402,6 +472,9 @@ export async function getOwnerProfileSummary(
       address: null,
       waitlistedCity: null,
       headerImage: null,
+      basketFundingMode: DEFAULT_BASKET_FUNDING_MODE,
+      selfBuyReminderOptedIn: false,
+      readyForSelfBuy: false,
       sharePath: null,
       selectedProductIds,
     };
@@ -417,13 +490,14 @@ export async function getOwnerProfileSummary(
         })
       : null;
 
+  const basketFundingMode = effectiveBasketFundingMode(profile);
+  const selfBuyReminderOptedIn = Boolean(
+    profile.selfBuyReminderConsent?.optedIn &&
+      !profile.selfBuyReminderConsent.cancelledAt,
+  );
+  const readyForSelfBuy = Boolean(schedule && isProfileReadyForDelivery(profile));
   const canShare = Boolean(
-    profile.username &&
-      profile.city &&
-      profile.zone &&
-      profile.address &&
-      !profile.waitlistedCity &&
-      schedule,
+    schedule && isProfileReadyForPublicSharing(profile),
   );
 
   return {
@@ -447,9 +521,51 @@ export async function getOwnerProfileSummary(
           moderationStatus: profile.headerImage.moderationStatus,
         }
       : null,
+    basketFundingMode,
+    selfBuyReminderOptedIn,
+    readyForSelfBuy,
     sharePath: canShare && profile.username ? `/${profile.username}` : null,
     selectedProductIds,
   };
+}
+
+export async function saveBasketFundingPreferences(
+  userId: string,
+  rawInput: unknown,
+  deps: ProfileServiceDeps = {},
+): Promise<RecipientProfileDocument> {
+  const parsed = basketFundingSchema.parse(rawInput);
+  const store = deps.store ?? createMongoProfileStore();
+  const now = (deps.now ?? (() => new Date()))();
+
+  const update: Partial<RecipientProfileDocument> = {
+    basketFundingMode: parsed.fundingMode,
+  };
+
+  if (parsed.fundingMode === "friends_family") {
+    update.selfBuyReminderConsent = {
+      optedIn: false,
+      textVersion: BASKET_SELF_BUY_CONSENT_VERSION,
+      consentedAt: now,
+      cancelledAt: now,
+    };
+  } else if (typeof parsed.selfBuyReminderOptedIn === "boolean") {
+    update.selfBuyReminderConsent = parsed.selfBuyReminderOptedIn
+      ? {
+          optedIn: true,
+          textVersion: BASKET_SELF_BUY_CONSENT_VERSION,
+          consentedAt: now,
+          cancelledAt: null,
+        }
+      : {
+          optedIn: false,
+          textVersion: BASKET_SELF_BUY_CONSENT_VERSION,
+          consentedAt: now,
+          cancelledAt: now,
+        };
+  }
+
+  return store.upsertProfile(userId, update, now);
 }
 
 export async function saveAccountDetails(
@@ -784,13 +900,7 @@ export async function lookupPublicListByUsername(
     return { kind: "not_found" };
   }
 
-  if (
-    !profile.username ||
-    !profile.city ||
-    !profile.citySlug ||
-    !profile.zone ||
-    profile.waitlistedCity
-  ) {
+  if (!isProfileReadyForPublicSharing(profile) || !profile.citySlug) {
     return { kind: "not_found" };
   }
 

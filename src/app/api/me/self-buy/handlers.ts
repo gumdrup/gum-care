@@ -84,6 +84,7 @@ export async function handlePostSelfBuyCheckout(
   }
 
   let username: string | null = null;
+  let ownerUserId: string | undefined;
   let ownerEmail: string | null = null;
 
   if (parsed.data.token) {
@@ -98,6 +99,7 @@ export async function handlePostSelfBuyCheckout(
       );
     }
     username = verified.username;
+    ownerUserId = verified.ownerUserId;
     ownerEmail = verified.ownerEmail;
   } else {
     const actor = await getAuthenticatedActor(deps.guard);
@@ -109,13 +111,14 @@ export async function handlePostSelfBuyCheckout(
     }
     const store = deps.recordsStore ?? createMongoRecordsStore();
     const profile = await store.findProfileByUserId(actor.userId);
-    if (!profile?.username) {
+    if (!profile) {
       return NextResponse.json(
         { error: "Complete your Gumdrup list first." },
         { status: 404 },
       );
     }
-    username = profile.username;
+    username = profile.username ?? "";
+    ownerUserId = actor.userId;
     ownerEmail = actor.email;
   }
 
@@ -123,6 +126,7 @@ export async function handlePostSelfBuyCheckout(
     const result = await createCheckoutForItems(
       {
         username,
+        ownerUserId,
         productIds: parsed.data.productIds,
         payerType: "owner",
         email: ownerEmail,

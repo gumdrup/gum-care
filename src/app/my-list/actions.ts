@@ -1,9 +1,11 @@
 "use server";
 
+import type { BasketFundingMode } from "@/lib/db/collections";
 import {
   runClaimUsernameAction,
   runCompleteOnboardingAction,
   runSaveAccountAction,
+  runSaveBasketFundingAction,
   runSaveCityAddressAction,
   runSaveCycleAction,
   runSaveWishlistAction,
@@ -40,6 +42,13 @@ export async function saveCityAddressAction(input: {
 
 export async function saveWishlistAction(productIds: string[]) {
   return runSaveWishlistAction(productIds);
+}
+
+export async function saveBasketFundingAction(input: {
+  fundingMode: BasketFundingMode;
+  selfBuyReminderOptedIn?: boolean;
+}) {
+  return runSaveBasketFundingAction(input);
 }
 
 export async function completeOnboardingAction(draft: OnboardingDraftPayload) {

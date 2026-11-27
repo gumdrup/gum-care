@@ -24,6 +24,10 @@ import {
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import type { AppSettings } from "@/lib/settings/schema";
+import {
+  isProfileReadyForDelivery,
+  isProfileReadyForPublicSharing,
+} from "@/lib/profile/service";
 import { normalizeUsername } from "@/lib/username/rules";
 import {
   createMongoGiftStore,
@@ -78,7 +82,6 @@ function addMinutes(date: Date, minutes: number): Date {
 }
 
 type ReadyProfile = RecipientProfileDocument & {
-  username: string;
   city: string;
   citySlug: string;
   zone: string;
@@ -86,16 +89,12 @@ type ReadyProfile = RecipientProfileDocument & {
   cycleLengthDays: number;
 };
 
-function isReady(profile: RecipientProfileDocument): profile is ReadyProfile {
-  return Boolean(
-    profile.username &&
-      profile.city &&
-      profile.citySlug &&
-      profile.zone &&
-      !profile.waitlistedCity &&
-      profile.lastPeriodStartDate &&
-      profile.cycleLengthDays,
-  );
+function isReadyPublic(profile: RecipientProfileDocument): profile is ReadyProfile & { username: string } {
+  return isProfileReadyForPublicSharing(profile);
+}
+
+function isReadyForOwner(profile: RecipientProfileDocument): profile is ReadyProfile {
+  return isProfileReadyForDelivery(profile);
 }
 
 /**
@@ -148,38 +147,59 @@ type ContextResult =
   | { kind: "redirect"; targetUsername: string }
   | { kind: "not_found" };
 
-async function loadContext(username: string, deps: GiftingDeps): Promise<ContextResult> {
+async function loadContext(
+  username: string,
+  deps: GiftingDeps,
+  options: { allowPrivateOwner?: boolean; ownerUserId?: string } = {},
+): Promise<ContextResult> {
   const store = storeOf(deps);
-  const normalized = normalizeUsername(username);
-  if (!normalized) return { kind: "not_found" };
+  let profile: RecipientProfileDocument | null = null;
 
-  const profile = await store.findProfileByUsername(normalized);
-  if (!profile) {
-    const redirected = await store.findRedirect(normalized);
-    return redirected
-      ? { kind: "redirect", targetUsername: redirected }
-      : { kind: "not_found" };
+  if (options.allowPrivateOwner && options.ownerUserId) {
+    profile = await store.findProfileByUserId(options.ownerUserId);
+    if (!profile) return { kind: "not_found" };
+  } else {
+    const normalized = normalizeUsername(username);
+    if (!normalized) return { kind: "not_found" };
+
+    profile = await store.findProfileByUsername(normalized);
+    if (!profile) {
+      if (options.allowPrivateOwner) return { kind: "not_found" };
+      const redirected = await store.findRedirect(normalized);
+      return redirected
+        ? { kind: "redirect", targetUsername: redirected }
+        : { kind: "not_found" };
+    }
   }
-  if (!isReady(profile)) return { kind: "not_found" };
+
+  const ready = options.allowPrivateOwner
+    ? isReadyForOwner(profile)
+    : isReadyPublic(profile);
+  if (!ready) return { kind: "not_found" };
+  const readyProfile = profile as ReadyProfile;
 
   const now = clock(deps);
   const settings = await getSettings(deps.settingsDeps);
-  const { schedule, rolledForward } = resolveTargetSchedule({ profile, settings, now });
+  const { schedule, rolledForward } = resolveTargetSchedule({
+    profile: readyProfile,
+    settings,
+    now,
+  });
 
   const pkg = await store.upsertPackage({
-    userId: profile.userId,
+    userId: readyProfile.userId,
     cycleStartDate: schedule.predictedPeriodStart,
     shipDate: schedule.shipDate,
     giftingCutoffDate: schedule.giftingCutoffDate,
-    city: profile.city,
-    citySlug: profile.citySlug,
-    zone: profile.zone,
+    city: readyProfile.city,
+    citySlug: readyProfile.citySlug,
+    zone: readyProfile.zone,
     now,
   });
 
   const [wishlist, cityCatalogue] = await Promise.all([
-    store.findWishlist(profile.userId),
-    listCatalogueForCity(profile.citySlug, deps.catalogueDeps),
+    store.findWishlist(readyProfile.userId),
+    listCatalogueForCity(readyProfile.citySlug, deps.catalogueDeps),
   ]);
   const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
   const listedProductIds = (wishlist?.items ?? [])
@@ -197,7 +217,7 @@ async function loadContext(username: string, deps: GiftingDeps): Promise<Context
   return {
     kind: "ok",
     ctx: {
-      profile,
+      profile: readyProfile,
       settings,
       pkg,
       packageId: packageIdOf(pkg),
@@ -353,7 +373,7 @@ async function buildPageData(
       : null;
 
   return {
-    username: ctx.profile.username,
+    username: ctx.profile.username ?? "",
     displayName: ctx.profile.name,
     city: ctx.profile.city,
     zone: ctx.profile.zone,
@@ -390,7 +410,7 @@ export async function getGiftShareMeta(
 ): Promise<{ displayName: string; headerImageUrl: string | null } | null> {
   const store = storeOf(deps);
   const profile = await store.findProfileByUsername(normalizeUsername(username));
-  if (!profile || !isReady(profile)) return null;
+  if (!profile || !isReadyPublic(profile)) return null;
   return {
     displayName: profile.name,
     headerImageUrl:
@@ -398,8 +418,12 @@ export async function getGiftShareMeta(
   };
 }
 
-async function requireContext(username: string, deps: GiftingDeps): Promise<GiftContext> {
-  const result = await loadContext(username, deps);
+async function requireContext(
+  username: string,
+  deps: GiftingDeps,
+  options: { allowPrivateOwner?: boolean; ownerUserId?: string } = {},
+): Promise<GiftContext> {
+  const result = await loadContext(username, deps, options);
   if (result.kind !== "ok") {
     throw new GiftingError(404, "LIST_NOT_FOUND", "That list could not be found.");
   }
@@ -485,6 +509,8 @@ export type CheckoutInput = z.infer<typeof checkoutInputSchema>;
 
 export interface ItemsCheckoutRequest {
   username: string;
+  /** Optional owner userId for private ("me"-only) self-buy checkouts. */
+  ownerUserId?: string;
   productIds: string[];
   payerType: OrderPayerType;
   email: string;
@@ -518,7 +544,10 @@ export async function createCheckoutForItems(
   deps: GiftingDeps = {},
 ): Promise<{ reference: string; checkoutUrl: string }> {
   const email = checkoutEmailSchema.parse(request.email);
-  const ctx = await requireContext(request.username, deps);
+  const ctx = await requireContext(request.username, deps, {
+    allowPrivateOwner: request.payerType === "owner",
+    ownerUserId: request.payerType === "owner" ? request.ownerUserId : undefined,
+  });
   const store = storeOf(deps);
   const now = clock(deps);
 
@@ -764,7 +793,7 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
   const original = await store.findPackageById(order.packageId);
   if (original && lagosDate(now) > original.giftingCutoffDate) {
     const profile = await store.findProfileByUserId(order.ownerUserId);
-    if (profile && isReady(profile)) {
+    if (profile && isReadyForOwner(profile)) {
       const settings = await getSettings(deps.settingsDeps);
       const { schedule } = resolveTargetSchedule({ profile, settings, now });
       const next = await store.upsertPackage({
@@ -1036,7 +1065,7 @@ export async function rollRefundDueToNextPackage(
   const profile = await store.findProfileByUserId(order.ownerUserId);
   const line = order.lines.find((l) => l.productId === due.productId);
   const conflicted = await store.findPackageById(line?.packageId ?? order.packageId);
-  if (!profile || !isReady(profile) || !line || !conflicted) {
+  if (!profile || !isReadyForOwner(profile) || !line || !conflicted) {
     return { ok: false, code: "NOT_FOUND", message: "That list could not be found." };
   }
 

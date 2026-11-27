@@ -630,6 +630,93 @@
   line-height: 1.45;
 }
 
+/* Basket funding selector & payment reminder */
+.fundingGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.fundingOption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  text-align: left;
+  min-height: var(--touch-target);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  border: 2px solid transparent;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.fundingOption:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.fundingOptionSelected {
+  background-color: var(--color-panel);
+  border-color: var(--color-primary);
+}
+
+.fundingTitle {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.fundingDesc {
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.reminderBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg);
+}
+
+.reminderToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: pointer;
+  min-height: var(--touch-target);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.reminderToggle input {
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--color-primary);
+}
+
+.reminderSub {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+}
+
+@media (min-width: 640px) {
+  .fundingGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (min-width: 900px) {
   .mobileBar,
   .backdrop,

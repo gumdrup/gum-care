@@ -10,6 +10,10 @@ import {
   type WishlistDocument,
 } from "@/lib/db/collections";
 import { lagosDate, resolveTargetSchedule } from "@/lib/gifting/service";
+import {
+  effectiveBasketFundingMode,
+  isProfileReadyForDelivery,
+} from "@/lib/profile/service";
 import { computeGiverStreak, type CycleGiftEvent } from "@/lib/records/top-carer";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
@@ -70,7 +74,6 @@ export function createMongoReminderStore(): ReminderStore {
       const { recipientProfiles } = getCollections(db);
       return recipientProfiles
         .find({
-          username: { $type: "string" },
           citySlug: { $type: "string" },
           lastPeriodStartDate: { $type: "string" },
           cycleLengthDays: { $gt: 0 },
@@ -270,26 +273,31 @@ export async function processDueReminders(
   let selfBuyRemindersSent = 0;
 
   for (const profile of profiles) {
-    if (
-      !profile.username ||
-      !profile.city ||
-      !profile.citySlug ||
-      !profile.zone ||
-      !profile.lastPeriodStartDate ||
-      !profile.cycleLengthDays ||
-      profile.waitlistedCity
-    ) {
+    if (!isProfileReadyForDelivery(profile)) {
       continue;
     }
 
     const readyProfile = profile as RecipientProfileDocument & {
-      username: string;
       city: string;
       citySlug: string;
       zone: string;
       lastPeriodStartDate: string;
       cycleLengthDays: number;
     };
+
+    const fundingMode = effectiveBasketFundingMode(profile);
+    const allowGiverReminders =
+      fundingMode !== "me" && Boolean(readyProfile.username);
+    const allowOwnerReminders =
+      (fundingMode === "me" || fundingMode === "both") &&
+      Boolean(
+        profile.selfBuyReminderConsent?.optedIn &&
+          !profile.selfBuyReminderConsent.cancelledAt,
+      );
+
+    if (!allowGiverReminders && !allowOwnerReminders) {
+      continue;
+    }
 
     const { schedule } = resolveTargetSchedule({
       profile: readyProfile,
@@ -333,90 +341,89 @@ export async function processDueReminders(
       continue;
     }
 
-    const [ownerPackages, ownerOrders, activeConsents] = await Promise.all([
-      store.listPackagesForOwner(profile.userId),
-      store.listPaidOrdersForOwner(profile.userId),
-      store.listActiveGiverConsents(profile.userId),
-    ]);
-    const pastCycleDates = ownerPackages
-      .filter((p) => p.cycleStartDate < schedule.predictedPeriodStart)
-      .map((p) => p.cycleStartDate);
-    const cycleEvents = buildCycleEvents(ownerPackages, ownerOrders);
+    // 1. Giver reminders (paused when fundingMode === "me"; deduplicated by email).
+    if (allowGiverReminders && readyProfile.username) {
+      const [ownerPackages, ownerOrders, activeConsents] = await Promise.all([
+        store.listPackagesForOwner(profile.userId),
+        store.listPaidOrdersForOwner(profile.userId),
+        store.listActiveGiverConsents(profile.userId),
+      ]);
+      const pastCycleDates = ownerPackages
+        .filter((p) => p.cycleStartDate < schedule.predictedPeriodStart)
+        .map((p) => p.cycleStartDate);
+      const cycleEvents = buildCycleEvents(ownerPackages, ownerOrders);
 
-    // 1. Giver reminders (deduplicated by email, newest consent wins for lastProductIds).
-    const seenGivers = new Set<string>();
-    for (const consent of activeConsents) {
-      const emailNorm = (consent.emailNormalized ?? consent.email)
-        .trim()
-        .toLowerCase();
-      if (!emailNorm || seenGivers.has(emailNorm)) continue;
-      seenGivers.add(emailNorm);
+      const seenGivers = new Set<string>();
+      for (const consent of activeConsents) {
+        const emailNorm = (consent.emailNormalized ?? consent.email)
+          .trim()
+          .toLowerCase();
+        if (!emailNorm || seenGivers.has(emailNorm)) continue;
+        seenGivers.add(emailNorm);
 
-      const first = await store.recordDeliveryOnce({
-        packageId,
-        kind: "giver",
-        recipientEmailNormalized: emailNorm,
-        channel: channel.name,
-        sentAt: now,
-      });
-      if (!first) continue;
-
-      const lastProducts =
-        consent.lastProductIds && consent.lastProductIds.length > 0
-          ? consent.lastProductIds
-          : ownerOrders
-              .filter(
-                (o) =>
-                  (o.payerType ?? "giver") === "giver" &&
-                  o.giver.email.toLowerCase() === emailNorm,
-              )
-              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]
-              ?.lines.map((l) => l.productId) ?? [];
-
-      const fillToken = createReminderToken(
-        {
-          purpose: "fill_basket",
-          username: readyProfile.username,
-          ownerUserId: profile.userId,
-          giverEmail: consent.email,
-          productIds: lastProducts,
-        },
-        { secret: deps.tokenSecret, now },
-      );
-      const cancelToken = createReminderToken(
-        {
-          purpose: "cancel_reminder",
+        const first = await store.recordDeliveryOnce({
+          packageId,
           kind: "giver",
-          ownerUserId: profile.userId,
-          email: consent.email,
-        },
-        { secret: deps.tokenSecret, now },
-      );
+          recipientEmailNormalized: emailNorm,
+          channel: channel.name,
+          sentAt: now,
+        });
+        if (!first) continue;
 
-      const streak = computeGiverStreak({
-        allCycleStartDates: pastCycleDates,
-        events: cycleEvents,
-        giverEmail: emailNorm,
-        recipientDisplayName: readyProfile.name,
-      });
+        const lastProducts =
+          consent.lastProductIds && consent.lastProductIds.length > 0
+            ? consent.lastProductIds
+            : ownerOrders
+                .filter(
+                  (o) =>
+                    (o.payerType ?? "giver") === "giver" &&
+                    o.giver.email.toLowerCase() === emailNorm,
+                )
+                .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]
+                ?.lines.map((l) => l.productId) ?? [];
 
-      await channel.sendGiverReminder({
-        recipientEmail: consent.email,
-        recipientDisplayName: readyProfile.name,
-        shipDate: schedule.shipDate,
-        giftingCutoffDate: schedule.giftingCutoffDate,
-        streakMessage: streak.message,
-        fillBasketUrl: `${origin}/${encodeURIComponent(readyProfile.username)}?fill=${encodeURIComponent(fillToken)}`,
-        cancelUrl: `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`,
-      });
-      giverRemindersSent += 1;
+        const fillToken = createReminderToken(
+          {
+            purpose: "fill_basket",
+            username: readyProfile.username,
+            ownerUserId: profile.userId,
+            giverEmail: consent.email,
+            productIds: lastProducts,
+          },
+          { secret: deps.tokenSecret, now },
+        );
+        const cancelToken = createReminderToken(
+          {
+            purpose: "cancel_reminder",
+            kind: "giver",
+            ownerUserId: profile.userId,
+            email: consent.email,
+          },
+          { secret: deps.tokenSecret, now },
+        );
+
+        const streak = computeGiverStreak({
+          allCycleStartDates: pastCycleDates,
+          events: cycleEvents,
+          giverEmail: emailNorm,
+          recipientDisplayName: readyProfile.name,
+        });
+
+        await channel.sendGiverReminder({
+          recipientEmail: consent.email,
+          recipientDisplayName: readyProfile.name,
+          shipDate: schedule.shipDate,
+          giftingCutoffDate: schedule.giftingCutoffDate,
+          streakMessage: streak.message,
+          fillBasketUrl: `${origin}/${encodeURIComponent(readyProfile.username)}?fill=${encodeURIComponent(fillToken)}`,
+          cancelUrl: `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`,
+        });
+        giverRemindersSent += 1;
+      }
     }
 
-    // 2. Owner "Buy it for myself" reminder (opt-in only, skipped if full).
-    if (
-      profile.selfBuyReminderConsent?.optedIn &&
-      !profile.selfBuyReminderConsent.cancelledAt
-    ) {
+    // 2. Owner "Buy it for myself" reminder (only when fundingMode is "me" or "both", opt-in only, skipped if full).
+    if (allowOwnerReminders) {
       const ownerEmail = await store.findUserEmailById(profile.userId);
       if (ownerEmail) {
         const ownerEmailNorm = ownerEmail.trim().toLowerCase();
@@ -431,7 +438,7 @@ export async function processDueReminders(
           const selfBuyToken = createReminderToken(
             {
               purpose: "self_buy",
-              username: readyProfile.username,
+              username: readyProfile.username ?? "",
               ownerUserId: profile.userId,
               ownerEmail,
             },
