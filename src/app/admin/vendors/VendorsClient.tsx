@@ -18,6 +18,7 @@ export function VendorsClient({
   allowedCities,
 }: VendorsClientProps) {
   const [vendors, setVendors] = useState(initialVendors);
+  const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [city, setCity] = useState(allowedCities[0]?.name ?? "");
   const [name, setName] = useState("");
@@ -43,6 +44,23 @@ export function VendorsClient({
     setAccountName("");
     setPricesNaira({});
     setActive(true);
+    setFormOpen(false);
+  }
+
+  function openAddForm() {
+    setEditingId(null);
+    setCity(allowedCities[0]?.name ?? "");
+    setName("");
+    setAddress("");
+    setPhone("");
+    setBankName("");
+    setAccountNumber("");
+    setAccountName("");
+    setPricesNaira({});
+    setActive(true);
+    setMessage(null);
+    setError(null);
+    setFormOpen(true);
   }
 
   function startEdit(vendor: VendorSummaryDto) {
@@ -62,6 +80,8 @@ export function VendorsClient({
     setPricesNaira(nextPrices);
     setMessage(null);
     setError(null);
+    setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -159,29 +179,29 @@ export function VendorsClient({
         </p>
       )}
 
-      <section className={styles.card}>
-        <div className={styles.cardTop}>
-          <h2 className={styles.sectionTitle}>
-            {editingId ? `Edit ${editingVendor?.name ?? "vendor"}` : "Add a vendor"}
-          </h2>
-          {editingId && (
+      {formOpen && (
+        <section className={styles.card} aria-labelledby="vendor-form-heading">
+          <div className={styles.cardTop}>
+            <h2 id="vendor-form-heading" className={styles.sectionTitle}>
+              {editingId ? `Edit ${editingVendor?.name ?? "vendor"}` : "Add a vendor"}
+            </h2>
             <button
               type="button"
               className={styles.secondaryBtn}
+              disabled={busy}
               onClick={resetForm}
             >
-              Cancel edit
+              Close
             </button>
-          )}
-        </div>
+          </div>
 
-        {allowedCities.length === 0 ? (
-          <p className={styles.muted}>
-            No open cities are assigned to your account yet. Ask root admin to assign
-            a city.
-          </p>
-        ) : (
-          <form className={styles.form} onSubmit={handleSubmit}>
+          {allowedCities.length === 0 ? (
+            <p className={styles.muted}>
+              No open cities are assigned to your account yet. Ask root admin to assign
+              a city.
+            </p>
+          ) : (
+            <form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.fieldRow}>
               <div className={styles.field}>
                 <label htmlFor="vendor-city" className={styles.label}>
@@ -347,15 +367,37 @@ export function VendorsClient({
               <span>Active vendor</span>
             </label>
 
-            <button type="submit" className={styles.primaryBtn} disabled={busy}>
-              {busy ? "Saving…" : editingId ? "Save vendor changes" : "Add vendor"}
-            </button>
-          </form>
-        )}
-      </section>
+              <div className={styles.actionGroup}>
+                <button type="submit" className={styles.primaryBtn} disabled={busy}>
+                  {busy ? "Saving…" : editingId ? "Save vendor changes" : "Add vendor"}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  disabled={busy}
+                  onClick={resetForm}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
 
       <section className={styles.stack}>
-        <h2 className={styles.sectionTitle}>Saved vendors ({vendors.length})</h2>
+        <div className={styles.cardTop}>
+          <h2 className={styles.sectionTitle}>Saved vendors ({vendors.length})</h2>
+          {!formOpen && (
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={openAddForm}
+            >
+              + Add vendor
+            </button>
+          )}
+        </div>
         {vendors.length === 0 ? (
           <div className={styles.card}>
             <p className={styles.muted}>No vendors added yet.</p>
