@@ -1,5 +1,6 @@
 import { forbidden, redirect } from "next/navigation";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
+import { listOpenBrandSuggestionsGrouped } from "@/lib/catalogue/brand-suggestions";
 import { listCatalogueProducts } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { CatalogueManager } from "./CatalogueManager";
@@ -20,9 +21,10 @@ export default async function AdminCataloguePage() {
     throw error;
   }
 
-  const [products, openCities] = await Promise.all([
+  const [products, openCities, suggestions] = await Promise.all([
     listCatalogueProducts(),
     listOpenCities(),
+    listOpenBrandSuggestionsGrouped(),
   ]);
 
   return (
@@ -30,13 +32,15 @@ export default async function AdminCataloguePage() {
       <header className={styles.header}>
         <h1 className={styles.title}>Master catalogue</h1>
         <p className={styles.subtitle}>
-          Add products and set per-city prices in Naira (stored as integer
-          kobo). Women see only active items enabled for their city.
+          Add products, optional brand choices, and per-city prices in Naira
+          (stored as integer kobo). Women see only active items &amp; brands
+          supplied in their city.
         </p>
       </header>
 
       <CatalogueManager
         initialProducts={products}
+        initialSuggestions={suggestions}
         openCities={openCities.map((c) => ({
           name: c.name,
           slug: c.slug,

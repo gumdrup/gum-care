@@ -1,6 +1,7 @@
 "use server";
 
 import type { BasketFundingMode } from "@/lib/db/collections";
+import type { WishlistSelectionInput } from "@/lib/profile/service";
 import {
   runClaimUsernameAction,
   runCompleteOnboardingAction,
@@ -40,8 +41,8 @@ export async function saveCityAddressAction(input: {
   return runSaveCityAddressAction(input);
 }
 
-export async function saveWishlistAction(productIds: string[]) {
-  return runSaveWishlistAction(productIds);
+export async function saveWishlistAction(selections: WishlistSelectionInput[]) {
+  return runSaveWishlistAction(selections);
 }
 
 export async function saveBasketFundingAction(input: {

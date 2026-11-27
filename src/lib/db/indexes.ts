@@ -33,6 +33,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     usernameRedirects,
     cityWaitlist,
     catalogueProducts,
+    brandSuggestions,
     wishlists,
     packages,
     giftItems,
@@ -123,6 +124,10 @@ async function createAllIndexes(db: Db): Promise<void> {
     catalogueProducts.createIndex(
       { active: 1 },
       { name: "catalogue_products_active" },
+    ),
+    brandSuggestions.createIndex(
+      { status: 1, productId: 1, createdAt: -1 },
+      { name: "brand_suggestions_status_product" },
     ),
     wishlists.createIndex(
       { userId: 1 },

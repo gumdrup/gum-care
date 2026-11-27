@@ -6,6 +6,7 @@ import {
   type CatalogueServiceDeps,
   type CityCatalogueItem,
 } from "@/lib/catalogue/service";
+import { formatProductWithBrand } from "@/lib/catalogue/brands";
 import type {
   GiftItemDocument,
   OrderDocument,
@@ -130,6 +131,11 @@ export function resolveTargetSchedule(params: {
   throw new GiftingError(503, "NO_PACKAGE", "Gifting is not available for this list right now.");
 }
 
+interface ResolvedWishlistCatalogueEntry extends CityCatalogueItem {
+  selectedBrandId: string | null;
+  selectedBrandName: string | null;
+}
+
 interface GiftContext {
   profile: ReadyProfile;
   settings: AppSettings;
@@ -138,7 +144,7 @@ interface GiftContext {
   schedule: CycleSchedule;
   rolledForward: boolean;
   /** Items on her list that can be bought in her city, keyed by product id. */
-  catalogue: Map<string, CityCatalogueItem>;
+  catalogue: Map<string, ResolvedWishlistCatalogueEntry>;
   listedProductIds: string[];
 }
 
@@ -202,14 +208,34 @@ async function loadContext(
     listCatalogueForCity(readyProfile.citySlug, deps.catalogueDeps),
   ]);
   const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
-  const listedProductIds = (wishlist?.items ?? [])
-    .map((entry) => entry.productId)
-    .filter((id) => byId.has(id));
+  const listedProductIds: string[] = [];
+  const catalogue = new Map<string, ResolvedWishlistCatalogueEntry>();
 
-  const catalogue = new Map<string, CityCatalogueItem>();
-  for (const id of listedProductIds) {
-    const item = byId.get(id);
-    if (item) catalogue.set(id, item);
+  for (const entry of wishlist?.items ?? []) {
+    const item = byId.get(entry.productId);
+    if (!item) continue;
+
+    if (item.brands.length > 0) {
+      const brand = entry.brandId
+        ? item.brands.find((b) => b.id === entry.brandId)
+        : null;
+      if (!brand) continue;
+      listedProductIds.push(item.id);
+      catalogue.set(item.id, {
+        ...item,
+        name: formatProductWithBrand(item.name, brand.name),
+        priceKobo: brand.priceKobo,
+        selectedBrandId: brand.id,
+        selectedBrandName: brand.name,
+      });
+    } else {
+      listedProductIds.push(item.id);
+      catalogue.set(item.id, {
+        ...item,
+        selectedBrandId: null,
+        selectedBrandName: null,
+      });
+    }
   }
 
   await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
@@ -636,14 +662,19 @@ export async function createCheckoutForItems(
   };
 
   const reference = newId(deps);
-  const lines: OrderLine[] = totals.lines.map((l) => ({
-    productId: l.productId,
-    name: l.name,
-    priceKobo: l.priceKobo,
-    serviceFeeKobo: l.serviceFeeKobo,
-    status: "pending",
-    packageId: ctx.packageId,
-  }));
+  const lines: OrderLine[] = totals.lines.map((l) => {
+    const entry = ctx.catalogue.get(l.productId);
+    return {
+      productId: l.productId,
+      brandId: entry?.selectedBrandId ?? null,
+      brandName: entry?.selectedBrandName ?? null,
+      name: l.name,
+      priceKobo: l.priceKobo,
+      serviceFeeKobo: l.serviceFeeKobo,
+      status: "pending",
+      packageId: ctx.packageId,
+    };
+  });
 
   const isOwner = request.payerType === "owner";
   const anonymous = isOwner ? false : Boolean(request.anonymous);

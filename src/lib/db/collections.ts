@@ -11,6 +11,7 @@ export const COLLECTION_NAMES = {
   usernameRedirects: "username_redirects",
   cityWaitlist: "city_waitlist",
   catalogueProducts: "catalogue_products",
+  brandSuggestions: "brand_suggestions",
   wishlists: "wishlists",
   packages: "packages",
   giftItems: "gift_items",
@@ -162,6 +163,14 @@ export interface CityWaitlistDocument {
   createdAt: Date;
 }
 
+export interface ProductBrandOption {
+  id: string;
+  name: string;
+  active: boolean;
+  /** Map of citySlug -> integer kobo selling price for this brand */
+  cityPricesKobo: Record<string, number>;
+}
+
 export interface CatalogueProductDocument {
   _id?: ObjectId;
   slug: string;
@@ -169,14 +178,34 @@ export interface CatalogueProductDocument {
   description: string;
   photoUrl: string;
   active: boolean;
-  /** Map of citySlug -> integer kobo price */
+  /** Map of citySlug -> integer kobo price (used for unbranded items; min fallback for branded items) */
   cityPricesKobo: Record<string, number>;
+  /** Optional brand variants for items like pads, tampons, teas, chocolate. */
+  brands?: ProductBrandOption[];
   createdAt: Date;
   updatedAt: Date;
 }
 
+export type BrandSuggestionStatus = "open" | "added" | "dismissed";
+
+export interface BrandSuggestionDocument {
+  _id?: ObjectId;
+  productId: string;
+  productName: string;
+  citySlug: string;
+  cityName: string;
+  suggestedBrand: string;
+  suggestedBrandNormalized: string;
+  userId: string | null;
+  status: BrandSuggestionStatus;
+  createdAt: Date;
+  resolvedAt: Date | null;
+}
+
 export interface WishlistItemRecord {
   productId: string;
+  brandId?: string | null;
+  brandName?: string | null;
   addedAt: Date;
 }
 
@@ -258,6 +287,8 @@ export type OrderPayerType = "giver" | "owner";
 
 export interface OrderLine {
   productId: string;
+  brandId?: string | null;
+  brandName?: string | null;
   name: string;
   priceKobo: number;
   serviceFeeKobo: number;
@@ -439,6 +470,7 @@ export function getCollections(db: Db): {
   usernameRedirects: Collection<UsernameRedirectDocument>;
   cityWaitlist: Collection<CityWaitlistDocument>;
   catalogueProducts: Collection<CatalogueProductDocument>;
+  brandSuggestions: Collection<BrandSuggestionDocument>;
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
@@ -476,6 +508,9 @@ export function getCollections(db: Db): {
     ),
     catalogueProducts: db.collection<CatalogueProductDocument>(
       COLLECTION_NAMES.catalogueProducts,
+    ),
+    brandSuggestions: db.collection<BrandSuggestionDocument>(
+      COLLECTION_NAMES.brandSuggestions,
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),

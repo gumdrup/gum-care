@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { formatProductWithBrand } from "@/lib/catalogue/brands";
 import { listCatalogueForCity, type CatalogueServiceDeps } from "@/lib/catalogue/service";
 import { getDb } from "@/lib/db/client";
 import {
@@ -463,6 +464,17 @@ export async function getSelfBuyCheckoutView(
   for (const entry of wishlist?.items ?? []) {
     const product = byId.get(entry.productId);
     if (!product) continue;
+    let displayName = product.name;
+    let effectivePriceKobo = product.priceKobo;
+    if (product.brands.length > 0) {
+      const brand = entry.brandId
+        ? product.brands.find((b) => b.id === entry.brandId)
+        : null;
+      if (!brand) continue;
+      displayName = formatProductWithBrand(product.name, brand.name);
+      effectivePriceKobo = brand.priceKobo;
+    }
+
     const slot = slotByProduct.get(entry.productId);
     if (slot?.status === "gifted") continue;
     if (
@@ -475,10 +487,10 @@ export async function getSelfBuyCheckoutView(
 
     unpaidItems.push({
       productId: product.id,
-      name: product.name,
+      name: displayName,
       description: product.description,
       photoUrl: product.photoUrl,
-      priceKobo: product.priceKobo,
+      priceKobo: effectivePriceKobo,
     });
   }
 

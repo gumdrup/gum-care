@@ -13,17 +13,14 @@ import {
   parseAndValidatePhone,
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
+import {
+  BasketItemGrid,
+  type OwnerCatalogueItem,
+} from "./BasketItemGrid";
 import styles from "./my-list.module.css";
 
 export const ONBOARDING_DRAFT_STORAGE_KEY = "gumdrup-onboarding-draft";
-
-export interface OwnerCatalogueItem {
-  id: string;
-  slug: string;
-  name: string;
-  description: string;
-  photoUrl: string;
-}
+export type { OwnerCatalogueItem };
 
 interface GuestOnboardingFlowProps {
   openCities: OpenCityOption[];
@@ -80,7 +77,10 @@ export function GuestOnboardingFlow({
   const [waitlistDone, setWaitlistDone] = useState(false);
 
   // Step 3: Care bucket & who pays
-  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
+    {},
+  );
+  const selectedProductIds = Object.keys(selectedMap);
   const [basketFundingMode, setBasketFundingMode] =
     useState<BasketFundingMode>("friends_family");
   const [selfBuyReminderOptedIn, setSelfBuyReminderOptedIn] = useState(false);
@@ -124,6 +124,10 @@ export function GuestOnboardingFlow({
       lastPeriodStartDate,
       cycleLengthDays: Number(cycleLengthDays),
       productIds: selectedProductIds,
+      wishlistItems: Object.entries(selectedMap).map(([productId, brandId]) => ({
+        productId,
+        brandId,
+      })),
       basketFundingMode,
       selfBuyReminderOptedIn:
         basketFundingMode === "me" || basketFundingMode === "both"
@@ -213,7 +217,7 @@ export function GuestOnboardingFlow({
       return;
     }
 
-    setSelectedProductIds([]);
+    setSelectedMap({});
     setStep("bucket");
   }
 
@@ -252,18 +256,6 @@ export function GuestOnboardingFlow({
     } finally {
       setBusy(false);
     }
-  }
-
-  function toggleProduct(id: string) {
-    setErrorMessage(null);
-    setSelectedProductIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= itemsPerListCap) {
-        setErrorMessage(`You can pick up to ${itemsPerListCap} items.`);
-        return prev;
-      }
-      return [...prev, id];
-    });
   }
 
   function handleBucketNext() {
@@ -763,42 +755,17 @@ export function GuestOnboardingFlow({
             )}
           </div>
 
-          <div className={styles.catalogueGrid}>
-            {cityItems.map((item) => {
-              const isSelected = selectedProductIds.includes(item.id);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => toggleProduct(item.id)}
-                  className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
-                  aria-pressed={isSelected}
-                >
-                  <div className={styles.productRow}>
-                    {item.photoUrl && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={item.photoUrl}
-                        alt={item.name}
-                        className={styles.productThumb}
-                      />
-                    )}
-                    <div className={styles.productBody}>
-                      <strong className={styles.productName}>
-                        {item.name}
-                      </strong>
-                      {item.description && (
-                        <p className={styles.productDesc}>{item.description}</p>
-                      )}
-                      <span className={styles.productState}>
-                        {isSelected ? "In your bucket" : "Tap to add"}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          <BasketItemGrid
+            items={cityItems}
+            cityName={selectedCity.name}
+            selectedMap={selectedMap}
+            maxItems={itemsPerListCap}
+            onChange={(nextMap) => {
+              setErrorMessage(null);
+              setSelectedMap(nextMap);
+            }}
+            onLimitError={(msg) => setErrorMessage(msg)}
+          />
 
           <div className={styles.rowActions}>
             <button

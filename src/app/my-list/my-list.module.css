@@ -590,6 +590,125 @@
   color: var(--color-accent-link);
 }
 
+.productCardStatic {
+  cursor: default;
+}
+
+.removeBrandBtn {
+  background: transparent;
+  border: none;
+  padding: 2px 6px;
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.brandChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.brandChip {
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.brandChipActive {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 700;
+}
+
+.suggestLink {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 4px 0 0;
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.suggestForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.suggestActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.suggestSubmitBtn,
+.suggestCancelBtn {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 4px;
+  border: none;
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.suggestSubmitBtn {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.suggestCancelBtn {
+  background-color: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.suggestFeedbackOk,
+.suggestFeedbackErr {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.suggestFeedbackOk {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.suggestFeedbackErr {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
 .shareText {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { makeBrandSupplyKey } from "@/lib/catalogue/brands";
 import type { SerializedCatalogueProduct } from "@/lib/catalogue/service";
 import type { VendorSummaryDto } from "@/lib/fulfilment/vendors";
 import { koboToNaira, nairaToKobo } from "@/lib/money";
@@ -28,6 +29,7 @@ export function VendorsClient({
   const [accountNumber, setAccountNumber] = useState("");
   const [accountName, setAccountName] = useState("");
   const [pricesNaira, setPricesNaira] = useState<Record<string, string>>({});
+  const [suppliedKeys, setSuppliedKeys] = useState<Record<string, boolean>>({});
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -43,6 +45,7 @@ export function VendorsClient({
     setAccountNumber("");
     setAccountName("");
     setPricesNaira({});
+    setSuppliedKeys({});
     setActive(true);
     setFormOpen(false);
   }
@@ -57,6 +60,7 @@ export function VendorsClient({
     setAccountNumber("");
     setAccountName("");
     setPricesNaira({});
+    setSuppliedKeys({});
     setActive(true);
     setMessage(null);
     setError(null);
@@ -74,14 +78,35 @@ export function VendorsClient({
     setAccountName("");
     setActive(vendor.active);
     const nextPrices: Record<string, string> = {};
-    for (const [prodId, kobo] of Object.entries(vendor.itemPricesKobo)) {
-      nextPrices[prodId] = String(koboToNaira(kobo));
+    const nextSupplied: Record<string, boolean> = {};
+    for (const [supplyKey, kobo] of Object.entries(vendor.itemPricesKobo)) {
+      nextPrices[supplyKey] = String(koboToNaira(kobo));
+      nextSupplied[supplyKey] = true;
     }
     setPricesNaira(nextPrices);
+    setSuppliedKeys(nextSupplied);
     setMessage(null);
     setError(null);
     setFormOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function toggleSupplyKey(key: string, checked: boolean) {
+    setSuppliedKeys((prev) => ({ ...prev, [key]: checked }));
+    if (!checked) {
+      setPricesNaira((prev) => {
+        const copy = { ...prev };
+        delete copy[key];
+        return copy;
+      });
+    }
+  }
+
+  function updateSupplyPrice(key: string, rawValue: string) {
+    setPricesNaira((prev) => ({ ...prev, [key]: rawValue }));
+    if (rawValue.trim().length > 0) {
+      setSuppliedKeys((prev) => ({ ...prev, [key]: true }));
+    }
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -91,16 +116,24 @@ export function VendorsClient({
     setError(null);
 
     const itemPricesKobo: Record<string, number> = {};
-    for (const [prodId, raw] of Object.entries(pricesNaira)) {
+    for (const [supplyKey, raw] of Object.entries(pricesNaira)) {
       const trimmed = raw.trim();
-      if (!trimmed) continue;
+      const isTicked = Boolean(suppliedKeys[supplyKey]);
+      if (!isTicked && !trimmed) continue;
       const numeric = Number(trimmed);
-      if (!Number.isFinite(numeric) || numeric < 1) {
-        setError("Vendor item prices must be positive naira numbers.");
+      if (!trimmed || !Number.isFinite(numeric) || numeric < 1) {
+        setError("Enter a positive Naira cost for every ticked item or brand.");
         setBusy(false);
         return;
       }
-      itemPricesKobo[prodId] = nairaToKobo(numeric);
+      itemPricesKobo[supplyKey] = nairaToKobo(numeric);
+    }
+    for (const [supplyKey, ticked] of Object.entries(suppliedKeys)) {
+      if (ticked && itemPricesKobo[supplyKey] === undefined) {
+        setError("Enter a positive Naira cost for every ticked item or brand.");
+        setBusy(false);
+        return;
+      }
     }
 
     const hasAnyBankInput =
@@ -329,32 +362,95 @@ export function VendorsClient({
 
             <div className={styles.field}>
               <span className={styles.label}>
-                Catalogue items this vendor supplies (cost in ₦)
+                Catalogue items &amp; brands this vendor supplies (cost in ₦)
               </span>
               <p className={styles.muted}>
-                Leave blank for items this vendor cannot supply. An item only shows
-                in a city when at least one active vendor supplies it.
+                Tick the items or specific brands this vendor carries and enter
+                their agreed cost. An item or brand only shows in a city when at
+                least one active vendor supplies it.
               </p>
-              <div className={styles.priceGrid}>
-                {catalogue.map((product) => (
-                  <label key={product.id} className={styles.priceItem}>
-                    <span>{product.name}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="50"
-                      placeholder="₦ cost"
-                      value={pricesNaira[product.id] ?? ""}
-                      onChange={(e) =>
-                        setPricesNaira((prev) => ({
-                          ...prev,
-                          [product.id]: e.target.value,
-                        }))
-                      }
-                      className={styles.priceInput}
-                    />
-                  </label>
-                ))}
+              <div className={styles.vendorSupplyStack}>
+                {catalogue.map((product) => {
+                  const activeBrands = (product.brands ?? []).filter(
+                    (b) => b.active,
+                  );
+
+                  if (activeBrands.length > 0) {
+                    return (
+                      <div key={product.id} className={styles.brandSupplyGroup}>
+                        <strong className={styles.label}>
+                          {product.name} (pick stocked brands)
+                        </strong>
+                        <div className={styles.priceGrid}>
+                          {activeBrands.map((brand) => {
+                            const supplyKey = makeBrandSupplyKey(
+                              product.id,
+                              brand.id,
+                            );
+                            const isChecked = Boolean(suppliedKeys[supplyKey]);
+                            return (
+                              <div key={supplyKey} className={styles.priceItem}>
+                                <label className={styles.priceCheckLabel}>
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={(e) =>
+                                      toggleSupplyKey(
+                                        supplyKey,
+                                        e.target.checked,
+                                      )
+                                    }
+                                  />
+                                  <span>{brand.name}</span>
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="50"
+                                  placeholder="₦ cost"
+                                  aria-label={`${product.name} ${brand.name} vendor cost`}
+                                  value={pricesNaira[supplyKey] ?? ""}
+                                  onChange={(e) =>
+                                    updateSupplyPrice(supplyKey, e.target.value)
+                                  }
+                                  className={styles.priceInput}
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const isChecked = Boolean(suppliedKeys[product.id]);
+                  return (
+                    <div key={product.id} className={styles.priceItem}>
+                      <label className={styles.priceCheckLabel}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) =>
+                            toggleSupplyKey(product.id, e.target.checked)
+                          }
+                        />
+                        <span>{product.name}</span>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="50"
+                        placeholder="₦ cost"
+                        aria-label={`${product.name} vendor cost`}
+                        value={pricesNaira[product.id] ?? ""}
+                        onChange={(e) =>
+                          updateSupplyPrice(product.id, e.target.value)
+                        }
+                        className={styles.priceInput}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

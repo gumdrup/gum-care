@@ -103,10 +103,19 @@ function createTestDeps() {
     async findWishlist(userId) {
       return wishlists.get(userId) ?? null;
     },
-    async saveWishlist(userId, productIds, now) {
+    async saveWishlist(userId, rawItems, now) {
       const doc: WishlistDocument = {
         userId,
-        items: productIds.map((productId) => ({ productId, addedAt: now })),
+        items: rawItems.map((entry) =>
+          typeof entry === "string"
+            ? { productId: entry, brandId: null, brandName: null, addedAt: now }
+            : {
+                productId: entry.productId,
+                brandId: entry.brandId ?? null,
+                brandName: entry.brandName ?? null,
+                addedAt: now,
+              },
+        ),
         updatedAt: now,
       };
       wishlists.set(userId, doc);

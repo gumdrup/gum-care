@@ -4,8 +4,17 @@ import { getDb } from "@/lib/db/client";
 import {
   getCollections,
   type CatalogueProductDocument,
+  type ProductBrandOption,
 } from "@/lib/db/collections";
 import { slugifyCityName } from "@/lib/location/cities";
+import { makeBrandSupplyKey, slugifyBrandName } from "./brands";
+
+export interface SerializedProductBrand {
+  id: string;
+  name: string;
+  active: boolean;
+  cityPricesKobo: Record<string, number>;
+}
 
 export interface SerializedCatalogueProduct {
   id: string;
@@ -15,6 +24,13 @@ export interface SerializedCatalogueProduct {
   photoUrl: string;
   active: boolean;
   cityPricesKobo: Record<string, number>;
+  brands: SerializedProductBrand[];
+}
+
+export interface CityBrandOption {
+  id: string;
+  name: string;
+  priceKobo: number;
 }
 
 export interface CityCatalogueItem {
@@ -24,103 +40,79 @@ export interface CityCatalogueItem {
   description: string;
   photoUrl: string;
   priceKobo: number;
+  brands: CityBrandOption[];
 }
 
-export const catalogueProductInputSchema = z.object({
+const koboPriceSchema = z
+  .number({ invalid_type_error: "Price must be a number." })
+  .int("Price must be an integer kobo value.")
+  .min(100, "City price must be at least ₦1 (100 kobo).")
+  .max(100_000_000, "City price exceeds maximum.");
+
+const productBrandInputSchema = z.object({
   id: z.string().trim().optional(),
   name: z
     .string()
     .trim()
-    .min(2, "Product name must be at least 2 characters.")
-    .max(80, "Product name is too long."),
-  description: z
-    .string()
-    .trim()
-    .max(240, "Description cannot exceed 240 characters.")
-    .default(""),
-  photoUrl: z
-    .string()
-    .trim()
-    .refine(
-      (val) =>
-        val === "" ||
-        val.startsWith("/") ||
-        val.startsWith("https://") ||
-        val.startsWith("http://"),
-      "Photo URL must be a valid URL or relative path.",
-    )
-    .default(""),
+    .min(2, "Brand name must be at least 2 characters.")
+    .max(60, "Brand name is too long."),
   active: z.boolean().default(true),
   cityPricesKobo: z
-    .record(
-      z.string().min(1),
-      z
-        .number({ invalid_type_error: "Price must be a number." })
-        .int("Price must be an integer kobo value.")
-        .min(100, "City price must be at least ₦1 (100 kobo).")
-        .max(100_000_000, "City price exceeds maximum."),
-    )
+    .record(z.string().min(1), koboPriceSchema)
     .refine(
       (record) => Object.keys(record).length > 0,
-      "Set a price for at least one city.",
+      "Set a price for at least one city on each brand.",
     ),
 });
+
+export const catalogueProductInputSchema = z
+  .object({
+    id: z.string().trim().optional(),
+    name: z
+      .string()
+      .trim()
+      .min(2, "Product name must be at least 2 characters.")
+      .max(80, "Product name is too long."),
+    description: z
+      .string()
+      .trim()
+      .max(240, "Description cannot exceed 240 characters.")
+      .default(""),
+    photoUrl: z
+      .string()
+      .trim()
+      .refine(
+        (val) =>
+          val === "" ||
+          val.startsWith("/") ||
+          val.startsWith("https://") ||
+          val.startsWith("http://"),
+        "Photo URL must be a valid URL or relative path.",
+      )
+      .default(""),
+    active: z.boolean().default(true),
+    cityPricesKobo: z.record(z.string().min(1), koboPriceSchema).default({}),
+    brands: z.array(productBrandInputSchema).max(20).default([]),
+  })
+  .superRefine((val, ctx) => {
+    if (
+      val.brands.length === 0 &&
+      Object.keys(val.cityPricesKobo).length === 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["cityPricesKobo"],
+        message: "Set a price for at least one city.",
+      });
+    }
+  });
 
 export type CatalogueProductInput = z.infer<typeof catalogueProductInputSchema>;
 
 /** 4 starter items from PRD R4, seeded once when the catalogue is empty. */
 export const STARTER_CATALOGUE_SEED: Array<
   Omit<CatalogueProductDocument, "_id" | "createdAt" | "updatedAt">
-> = [
-  {
-    slug: "dark-chocolate",
-    name: "Dark chocolate",
-    description: "Rich, comforting 70% dark chocolate bar.",
-    photoUrl: "/images/hero-morning-care.webp",
-    active: true,
-    cityPricesKobo: {
-      abuja: 320_000, // ₦3,200
-      lagos: 320_000,
-      "port-harcourt": 320_000,
-    },
-  },
-  {
-    slug: "heat-patches",
-    name: "Heat patches",
-    description: "Soothing long-lasting warmth patches for cramp relief.",
-    photoUrl: "/images/hero-morning-care.webp",
-    active: true,
-    cityPricesKobo: {
-      abuja: 450_000, // ₦4,500
-      lagos: 450_000,
-      "port-harcourt": 450_000,
-    },
-  },
-  {
-    slug: "ginger-lemon-tea",
-    name: "Ginger and lemon tea",
-    description: "Calming herbal ginger and lemon infusion.",
-    photoUrl: "/images/hero-morning-care.webp",
-    active: true,
-    cityPricesKobo: {
-      abuja: 350_000, // ₦3,500
-      lagos: 350_000,
-      "port-harcourt": 350_000,
-    },
-  },
-  {
-    slug: "cotton-pads",
-    name: "Cotton pads",
-    description: "Soft, breathable everyday period care pads.",
-    photoUrl: "/images/hero-morning-care.webp",
-    active: true,
-    cityPricesKobo: {
-      abuja: 280_000, // ₦2,800
-      lagos: 280_000,
-      "port-harcourt": 280_000,
-    },
-  },
-];
+> = [];
 
 export function slugifyProductName(name: string): string {
   return name
@@ -141,6 +133,12 @@ function serializeProduct(
     photoUrl: doc.photoUrl,
     active: doc.active,
     cityPricesKobo: { ...doc.cityPricesKobo },
+    brands: (doc.brands ?? []).map((b) => ({
+      id: b.id,
+      name: b.name,
+      active: b.active,
+      cityPricesKobo: { ...b.cityPricesKobo },
+    })),
   };
 }
 
@@ -148,7 +146,9 @@ export interface CatalogueStore {
   listAll(): Promise<CatalogueProductDocument[]>;
   listSuppliedProductIdsForCity?(citySlug: string): Promise<Set<string>>;
   seedIfEmpty(
-    items: Array<Omit<CatalogueProductDocument, "_id" | "createdAt" | "updatedAt">>,
+    items: Array<
+      Omit<CatalogueProductDocument, "_id" | "createdAt" | "updatedAt">
+    >,
     now: Date,
   ): Promise<void>;
   upsert(input: {
@@ -159,6 +159,7 @@ export interface CatalogueStore {
     photoUrl: string;
     active: boolean;
     cityPricesKobo: Record<string, number>;
+    brands?: ProductBrandOption[];
     now: Date;
   }): Promise<CatalogueProductDocument>;
 }
@@ -185,7 +186,11 @@ function createMongoCatalogueStore(): CatalogueStore {
         for (const [productId, priceKobo] of Object.entries(
           vendor.itemPricesKobo ?? {},
         )) {
-          if (typeof priceKobo === "number" && Number.isInteger(priceKobo) && priceKobo > 0) {
+          if (
+            typeof priceKobo === "number" &&
+            Number.isInteger(priceKobo) &&
+            priceKobo > 0
+          ) {
             supplied.add(productId);
           }
         }
@@ -228,6 +233,7 @@ function createMongoCatalogueStore(): CatalogueStore {
               photoUrl: input.photoUrl,
               active: input.active,
               cityPricesKobo: input.cityPricesKobo,
+              brands: input.brands ?? [],
               updatedAt: input.now,
             },
           },
@@ -247,6 +253,7 @@ function createMongoCatalogueStore(): CatalogueStore {
             photoUrl: input.photoUrl,
             active: input.active,
             cityPricesKobo: input.cityPricesKobo,
+            brands: input.brands ?? [],
             updatedAt: input.now,
           },
           $setOnInsert: {
@@ -304,9 +311,55 @@ export async function listCatalogueForCity(
 
   for (const product of all) {
     if (!product.active) continue;
+
+    if (product.brands.length > 0) {
+      const availableBrands: CityBrandOption[] = [];
+      for (const brand of product.brands) {
+        if (!brand.active) continue;
+        const brandPrice = brand.cityPricesKobo[citySlug];
+        if (
+          typeof brandPrice !== "number" ||
+          !Number.isInteger(brandPrice) ||
+          brandPrice <= 0
+        ) {
+          continue;
+        }
+        const supplyKey = makeBrandSupplyKey(product.id, brand.id);
+        if (
+          suppliedIds !== null &&
+          !suppliedIds.has(supplyKey) &&
+          !suppliedIds.has(product.id)
+        ) {
+          continue;
+        }
+        availableBrands.push({
+          id: brand.id,
+          name: brand.name,
+          priceKobo: brandPrice,
+        });
+      }
+
+      if (availableBrands.length > 0) {
+        items.push({
+          id: product.id,
+          slug: product.slug,
+          name: product.name,
+          description: product.description,
+          photoUrl: product.photoUrl,
+          priceKobo: Math.min(...availableBrands.map((b) => b.priceKobo)),
+          brands: availableBrands,
+        });
+      }
+      continue;
+    }
+
     if (suppliedIds !== null && !suppliedIds.has(product.id)) continue;
     const priceKobo = product.cityPricesKobo[citySlug];
-    if (typeof priceKobo === "number" && Number.isInteger(priceKobo) && priceKobo > 0) {
+    if (
+      typeof priceKobo === "number" &&
+      Number.isInteger(priceKobo) &&
+      priceKobo > 0
+    ) {
       items.push({
         id: product.id,
         slug: product.slug,
@@ -314,6 +367,7 @@ export async function listCatalogueForCity(
         description: product.description,
         photoUrl: product.photoUrl,
         priceKobo,
+        brands: [],
       });
     }
   }
@@ -334,6 +388,48 @@ export async function saveCatalogueProduct(
     }
   }
 
+  const seenBrandIds = new Set<string>();
+  const normalizedBrands: ProductBrandOption[] = [];
+  for (const rawBrand of parsed.brands) {
+    const brandId = slugifyBrandName(rawBrand.id || rawBrand.name);
+    if (!brandId) {
+      throw new Error("Brand name must contain letters or numbers.");
+    }
+    if (seenBrandIds.has(brandId)) {
+      throw new Error(`Duplicate brand "${rawBrand.name}" on this product.`);
+    }
+    seenBrandIds.add(brandId);
+
+    const brandCityPrices: Record<string, number> = {};
+    for (const [cityKey, price] of Object.entries(rawBrand.cityPricesKobo)) {
+      const citySlug = slugifyCityName(cityKey);
+      if (citySlug) {
+        brandCityPrices[citySlug] = price;
+      }
+    }
+    normalizedBrands.push({
+      id: brandId,
+      name: rawBrand.name,
+      active: rawBrand.active,
+      cityPricesKobo: brandCityPrices,
+    });
+  }
+
+  if (normalizedBrands.length > 0) {
+    const minByCity: Record<string, number> = {};
+    for (const brand of normalizedBrands) {
+      if (!brand.active) continue;
+      for (const [citySlug, kobo] of Object.entries(brand.cityPricesKobo)) {
+        if (minByCity[citySlug] === undefined || kobo < minByCity[citySlug]) {
+          minByCity[citySlug] = kobo;
+        }
+      }
+    }
+    for (const [citySlug, kobo] of Object.entries(minByCity)) {
+      normalizedCityPrices[citySlug] = kobo;
+    }
+  }
+
   const slug = slugifyProductName(parsed.name);
   if (!slug) {
     throw new Error("Product name must contain letters or numbers.");
@@ -350,6 +446,7 @@ export async function saveCatalogueProduct(
     photoUrl: parsed.photoUrl,
     active: parsed.active,
     cityPricesKobo: normalizedCityPrices,
+    brands: normalizedBrands,
     now,
   });
 

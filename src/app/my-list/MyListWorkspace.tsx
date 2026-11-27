@@ -25,9 +25,10 @@ import {
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
 import {
-  ONBOARDING_DRAFT_STORAGE_KEY,
+  BasketItemGrid,
   type OwnerCatalogueItem,
-} from "./GuestOnboardingFlow";
+} from "./BasketItemGrid";
+import { ONBOARDING_DRAFT_STORAGE_KEY } from "./GuestOnboardingFlow";
 import {
   claimUsernameAction,
   completeOnboardingAction,
@@ -182,10 +183,22 @@ export function MyListWorkspace({
   // Section 4: Header image
   const [imageBusy, setImageBusy] = useState(false);
 
-  // Section 5: Wishlist
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    initialProfile.selectedProductIds,
+  // Section 5: Wishlist (productId -> selected brandId or null)
+  const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
+    () => {
+      const map: Record<string, string | null> = {};
+      for (const entry of initialProfile.selectedItems ?? []) {
+        map[entry.productId] = entry.brandId ?? null;
+      }
+      if (Object.keys(map).length === 0) {
+        for (const id of initialProfile.selectedProductIds) {
+          map[id] = null;
+        }
+      }
+      return map;
+    },
   );
+  const selectedIds = Object.keys(selectedMap);
   const [copied, setCopied] = useState(false);
 
   // Global status messages
@@ -231,7 +244,11 @@ export function MyListWorkspace({
       setStreet(res.profile.address?.street ?? "");
       setLandmark(res.profile.address?.landmark ?? "");
       setDeliveryNote(res.profile.address?.deliveryNote ?? "");
-      setSelectedIds(res.profile.selectedProductIds);
+      const nextMap: Record<string, string | null> = {};
+      for (const entry of res.profile.selectedItems ?? []) {
+        nextMap[entry.productId] = entry.brandId ?? null;
+      }
+      setSelectedMap(nextMap);
       setSuccessMessage(
         res.profile.basketFundingMode === "me"
           ? "Your Gumdrup basket is saved and ready!"
@@ -409,24 +426,13 @@ export function MyListWorkspace({
     }
   }
 
-  function toggleProduct(id: string) {
-    setSelectedIds((prev) => {
-      if (prev.includes(id)) {
-        return prev.filter((item) => item !== id);
-      }
-      if (prev.length >= itemsPerListCap) {
-        setErrorMessage(`You can pick up to ${itemsPerListCap} items.`);
-        return prev;
-      }
-      setErrorMessage(null);
-      return [...prev, id];
-    });
-  }
-
   function handleSaveWishlist() {
     clearFeedback();
+    const selections = Object.entries(selectedMap).map(
+      ([productId, brandId]) => ({ productId, brandId }),
+    );
     startTransition(async () => {
-      const res = await saveWishlistAction(selectedIds);
+      const res = await saveWishlistAction(selections);
       if (!res.ok) {
         setErrorMessage(res.error);
         return;
@@ -840,44 +846,17 @@ export function MyListWorkspace({
                         No items are enabled for {profile.city} yet.
                       </p>
                     ) : (
-                      <div className={styles.catalogueGrid}>
-                        {initialCityCatalogue.map((item) => {
-                          const isSelected = selectedIds.includes(item.id);
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => toggleProduct(item.id)}
-                              className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
-                              aria-pressed={isSelected}
-                            >
-                              <div className={styles.productRow}>
-                                {item.photoUrl && (
-                                  /* eslint-disable-next-line @next/next/no-img-element */
-                                  <img
-                                    src={item.photoUrl}
-                                    alt={item.name}
-                                    className={styles.productThumb}
-                                  />
-                                )}
-                                <div className={styles.productBody}>
-                                  <strong className={styles.productName}>
-                                    {item.name}
-                                  </strong>
-                                  {item.description && (
-                                    <p className={styles.productDesc}>
-                                      {item.description}
-                                    </p>
-                                  )}
-                                  <span className={styles.productState}>
-                                    {isSelected ? "In your basket" : "Tap to add"}
-                                  </span>
-                                </div>
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <BasketItemGrid
+                        items={initialCityCatalogue}
+                        cityName={profile.city}
+                        selectedMap={selectedMap}
+                        maxItems={itemsPerListCap}
+                        onChange={(nextMap) => {
+                          setErrorMessage(null);
+                          setSelectedMap(nextMap);
+                        }}
+                        onLimitError={(msg) => setErrorMessage(msg)}
+                      />
                     )}
                   </section>
                 )}

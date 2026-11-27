@@ -1,6 +1,7 @@
 import { ObjectId, type Filter } from "mongodb";
 import { z } from "zod";
 import type { AuthenticatedActor } from "@/lib/auth/guard";
+import { makeBrandSupplyKey } from "@/lib/catalogue/brands";
 import {
   decryptBankDetails,
   type VendorBankDetails,
@@ -278,6 +279,7 @@ export interface PackageQueueItemDto {
 
 export interface PackageOrderLineSummary {
   productId: string;
+  brandId?: string | null;
   name: string;
   quantity: number;
 }
@@ -359,12 +361,14 @@ function aggregateGiftedItems(
       ) {
         hasShippedLine = true;
         serviceFeeKobo += line.serviceFeeKobo;
-        const existing = byProduct.get(line.productId);
+        const aggKey = makeBrandSupplyKey(line.productId, line.brandId);
+        const existing = byProduct.get(aggKey);
         if (existing) {
           existing.quantity += 1;
         } else {
-          byProduct.set(line.productId, {
+          byProduct.set(aggKey, {
             productId: line.productId,
+            brandId: line.brandId ?? null,
             name: line.name,
             quantity: 1,
           });
@@ -714,7 +718,9 @@ export async function assignVendorToPackage(
   let totalCostKobo = 0;
 
   for (const item of agg.items) {
-    const unitCostKobo = vendor.itemPricesKobo[item.productId];
+    const supplyKey = makeBrandSupplyKey(item.productId, item.brandId);
+    const unitCostKobo =
+      vendor.itemPricesKobo[supplyKey] ?? vendor.itemPricesKobo[item.productId];
     if (
       typeof unitCostKobo !== "number" ||
       !Number.isInteger(unitCostKobo) ||

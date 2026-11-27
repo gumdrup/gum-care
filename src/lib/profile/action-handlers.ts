@@ -17,6 +17,7 @@ import {
   type ProfileServiceDeps,
   type ProfileSummaryForOwner,
   type SaveCityAddressResult,
+  type WishlistSelectionInput,
 } from "./service";
 import type { BasketFundingMode } from "@/lib/db/collections";
 
@@ -121,12 +122,12 @@ export async function runSaveCityAddressAction(
 }
 
 export async function runSaveWishlistAction(
-  productIds: string[],
+  selections: WishlistSelectionInput[],
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult> {
   try {
     const actor = await requireActor({}, deps.auth);
-    await saveWishlistSelection(actor.userId, productIds, deps.profile);
+    await saveWishlistSelection(actor.userId, selections, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
     if (!deps.profile?.store) revalidatePath("/my-list");
     return { ok: true, profile };
@@ -168,6 +169,7 @@ export interface OnboardingDraftPayload {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
   productIds: string[];
+  wishlistItems?: Array<{ productId: string; brandId?: string | null }>;
   basketFundingMode?: BasketFundingMode;
   selfBuyReminderOptedIn?: boolean;
 }
@@ -206,8 +208,12 @@ export async function runCompleteOnboardingAction(
       deps.profile,
     );
 
-    if (cityResult.status === "open" && draft.productIds.length > 0) {
-      await saveWishlistSelection(actor.userId, draft.productIds, deps.profile);
+    const initialSelections: WishlistSelectionInput[] =
+      draft.wishlistItems && draft.wishlistItems.length > 0
+        ? draft.wishlistItems
+        : draft.productIds;
+    if (cityResult.status === "open" && initialSelections.length > 0) {
+      await saveWishlistSelection(actor.userId, initialSelections, deps.profile);
     }
 
     await saveBasketFundingPreferences(

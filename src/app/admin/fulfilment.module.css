@@ -308,6 +308,42 @@
   border-bottom: none;
 }
 
+.vendorSupplyStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.brandSupplyGroup {
+  background-color: var(--color-bg);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.brandSupplyGroup .priceItem {
+  background-color: var(--color-surface);
+}
+
+.priceCheckLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: var(--touch-target);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.priceCheckLabel input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+  flex-shrink: 0;
+}
+
 .priceGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

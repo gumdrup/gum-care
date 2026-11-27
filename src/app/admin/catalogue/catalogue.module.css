@@ -323,6 +323,61 @@
   border-radius: var(--radius-sm);
 }
 
+.brandBox {
+  background-color: var(--color-bg);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.brandTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.brandTopRow .input {
+  flex: 1 1 200px;
+}
+
+.brandCityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-2);
+}
+
+.brandCityField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.suggestionList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.suggestionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.suggestionRow:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
 @media (min-width: 768px) {
   .cityPriceRow {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;

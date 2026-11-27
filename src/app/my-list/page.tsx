@@ -49,12 +49,13 @@ export default async function MyListPage({
       serializedOpenCities.map(async (city) => {
         const items = await listCatalogueForCity(city.slug);
         const stripped: OwnerCatalogueItem[] = items.map(
-          ({ id, slug, name, description, photoUrl }) => ({
+          ({ id, slug, name, description, photoUrl, brands }) => ({
             id,
             slug,
             name,
             description,
             photoUrl,
+            brands: brands.map((b) => ({ id: b.id, name: b.name })),
           }),
         );
         return [city.slug, stripped] as const;
@@ -155,12 +156,13 @@ export default async function MyListPage({
       ? await listCatalogueForCity(profile.citySlug)
       : [];
   const cityCatalogue: OwnerCatalogueItem[] = rawCityCatalogue.map(
-    ({ id, slug, name, description, photoUrl }) => ({
+    ({ id, slug, name, description, photoUrl, brands }) => ({
       id,
       slug,
       name,
       description,
       photoUrl,
+      brands: brands.map((b) => ({ id: b.id, name: b.name })),
     }),
   );
 

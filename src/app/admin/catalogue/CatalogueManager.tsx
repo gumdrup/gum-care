@@ -9,6 +9,7 @@ import {
   type FormEvent,
 } from "react";
 import { formatKobo, koboToNaira, nairaToKobo } from "@/lib/money";
+import type { GroupedBrandSuggestionDto } from "@/lib/catalogue/brand-suggestions";
 import type { SerializedCatalogueProduct } from "@/lib/catalogue/service";
 import type { OpenCityOption } from "@/lib/location/cities";
 import { saveCatalogueProductAction } from "./actions";
@@ -16,6 +17,7 @@ import styles from "./catalogue.module.css";
 
 interface CatalogueManagerProps {
   initialProducts: SerializedCatalogueProduct[];
+  initialSuggestions: GroupedBrandSuggestionDto[];
   openCities: OpenCityOption[];
 }
 
@@ -25,15 +27,30 @@ interface CityPriceRow {
   priceNaira: string;
 }
 
+interface BrandFormRow {
+  id?: string;
+  name: string;
+  active: boolean;
+  /** Map of citySlug -> Naira string input */
+  pricesByCity: Record<string, string>;
+}
+
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 export function CatalogueManager({
   initialProducts,
+  initialSuggestions,
   openCities,
 }: CatalogueManagerProps) {
   const [products, setProducts] =
     useState<SerializedCatalogueProduct[]>(initialProducts);
+  const [suggestions, setSuggestions] =
+    useState<GroupedBrandSuggestionDto[]>(initialSuggestions);
+  const [pendingResolveSuggestion, setPendingResolveSuggestion] = useState<{
+    productId: string;
+    suggestedBrandNormalized: string;
+  } | null>(null);
   const [isPending, startTransition] = useTransition();
   const [uploadingImage, setUploadingImage] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -58,7 +75,9 @@ export function CatalogueManager({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
   const [active, setActive] = useState(true);
+  const [hasBrands, setHasBrands] = useState(false);
   const [cityPriceRows, setCityPriceRows] = useState<CityPriceRow[]>([]);
+  const [brandRows, setBrandRows] = useState<BrandFormRow[]>([]);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -91,7 +110,18 @@ export function CatalogueManager({
     ];
   }
 
-  function loadIntoForm(product: SerializedCatalogueProduct) {
+  function makeEmptyBrandRow(prefillName = ""): BrandFormRow {
+    const pricesByCity: Record<string, string> = {};
+    for (const city of openCities) {
+      pricesByCity[city.slug] = "";
+    }
+    return { name: prefillName, active: true, pricesByCity };
+  }
+
+  function loadIntoForm(
+    product: SerializedCatalogueProduct,
+    extraBrandName?: string,
+  ) {
     clearSelectedFile();
     setEditingId(product.id);
     setName(product.name);
@@ -111,9 +141,41 @@ export function CatalogueManager({
       }
     }
     setCityPriceRows(rows.length > 0 ? rows : makeDefaultRow());
+
+    const existingBrands: BrandFormRow[] = (product.brands ?? []).map((b) => {
+      const pricesByCity: Record<string, string> = {};
+      for (const city of openCities) {
+        const kobo = b.cityPricesKobo[city.slug];
+        pricesByCity[city.slug] =
+          typeof kobo === "number" ? String(koboToNaira(kobo)) : "";
+      }
+      return {
+        id: b.id,
+        name: b.name,
+        active: b.active,
+        pricesByCity,
+      };
+    });
+
+    if (extraBrandName) {
+      const alreadyExists = existingBrands.some(
+        (b) => b.name.trim().toLowerCase() === extraBrandName.trim().toLowerCase(),
+      );
+      if (!alreadyExists) {
+        existingBrands.push(makeEmptyBrandRow(extraBrandName));
+      }
+      setHasBrands(true);
+      setBrandRows(existingBrands);
+    } else {
+      const useBrands = existingBrands.length > 0;
+      setHasBrands(useBrands);
+      setBrandRows(useBrands ? existingBrands : [makeEmptyBrandRow()]);
+    }
+
     setErrorMessage(null);
     setSuccessMessage(null);
     setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function resetForm() {
@@ -123,7 +185,10 @@ export function CatalogueManager({
     setDescription("");
     setExistingPhotoUrl("");
     setActive(true);
+    setHasBrands(false);
     setCityPriceRows([]);
+    setBrandRows([]);
+    setPendingResolveSuggestion(null);
     setFormOpen(false);
   }
 
@@ -134,10 +199,74 @@ export function CatalogueManager({
     setDescription("");
     setExistingPhotoUrl("");
     setActive(true);
+    setHasBrands(false);
     setCityPriceRows(makeDefaultRow());
+    setBrandRows([makeEmptyBrandRow()]);
+    setPendingResolveSuggestion(null);
     setErrorMessage(null);
     setSuccessMessage(null);
     setFormOpen(true);
+  }
+
+  function addBrandRow() {
+    setBrandRows((prev) => [...prev, makeEmptyBrandRow()]);
+  }
+
+  function removeBrandRow(index: number) {
+    setBrandRows((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function updateBrandName(index: number, nextName: string) {
+    setBrandRows((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, name: nextName } : row)),
+    );
+  }
+
+  function updateBrandActive(index: number, nextActive: boolean) {
+    setBrandRows((prev) =>
+      prev.map((row, i) =>
+        i === index ? { ...row, active: nextActive } : row,
+      ),
+    );
+  }
+
+  function updateBrandCityPrice(index: number, citySlug: string, value: string) {
+    setBrandRows((prev) =>
+      prev.map((row, i) =>
+        i === index
+          ? {
+              ...row,
+              pricesByCity: { ...row.pricesByCity, [citySlug]: value },
+            }
+          : row,
+      ),
+    );
+  }
+
+  async function resolveSuggestion(
+    item: { productId: string; suggestedBrandNormalized: string; citySlug?: string },
+    status: "added" | "dismissed",
+  ) {
+    try {
+      const res = await fetch("/api/admin/brand-suggestions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: item.productId,
+          suggestedBrandNormalized: item.suggestedBrandNormalized,
+          citySlug: item.citySlug,
+          status,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          suggestions?: GroupedBrandSuggestionDto[];
+        };
+        if (data.suggestions) setSuggestions(data.suggestions);
+      }
+    } catch {
+      // Non-fatal
+    }
   }
 
   function addCityRow() {
@@ -263,22 +392,67 @@ export function CatalogueManager({
     setErrorMessage(null);
     setSuccessMessage(null);
 
-    if (cityPriceRows.length === 0) {
-      setErrorMessage("Add at least one city price for this product.");
-      return;
-    }
-
     const cityPricesKobo: Record<string, number> = {};
-    for (const row of cityPriceRows) {
-      const city = cityBySlug.get(row.citySlug);
-      const naira = Number(row.priceNaira.trim());
-      if (!Number.isFinite(naira) || naira <= 0) {
-        setErrorMessage(
-          `Enter a valid Naira price for ${city?.name ?? row.citySlug}.`,
-        );
+    const brandsPayload: Array<{
+      id?: string;
+      name: string;
+      active: boolean;
+      cityPricesKobo: Record<string, number>;
+    }> = [];
+
+    if (hasBrands) {
+      if (brandRows.length === 0) {
+        setErrorMessage("Add at least one brand option or turn off brand options.");
         return;
       }
-      cityPricesKobo[row.citySlug] = nairaToKobo(naira);
+      for (const bRow of brandRows) {
+        if (bRow.name.trim().length < 2) {
+          setErrorMessage("Each brand name must be at least 2 characters.");
+          return;
+        }
+        const bCityPrices: Record<string, number> = {};
+        for (const [citySlug, rawPrice] of Object.entries(bRow.pricesByCity)) {
+          const trimmed = rawPrice.trim();
+          if (!trimmed) continue;
+          const naira = Number(trimmed);
+          if (!Number.isFinite(naira) || naira <= 0) {
+            setErrorMessage(
+              `Enter a valid Naira price for ${bRow.name} (${cityBySlug.get(citySlug)?.name ?? citySlug}).`,
+            );
+            return;
+          }
+          bCityPrices[citySlug] = nairaToKobo(naira);
+        }
+        if (Object.keys(bCityPrices).length === 0) {
+          setErrorMessage(
+            `Set at least one city price for brand "${bRow.name.trim()}".`,
+          );
+          return;
+        }
+        brandsPayload.push({
+          id: bRow.id,
+          name: bRow.name.trim(),
+          active: bRow.active,
+          cityPricesKobo: bCityPrices,
+        });
+      }
+    } else {
+      if (cityPriceRows.length === 0) {
+        setErrorMessage("Add at least one city price for this product.");
+        return;
+      }
+
+      for (const row of cityPriceRows) {
+        const city = cityBySlug.get(row.citySlug);
+        const naira = Number(row.priceNaira.trim());
+        if (!Number.isFinite(naira) || naira <= 0) {
+          setErrorMessage(
+            `Enter a valid Naira price for ${city?.name ?? row.citySlug}.`,
+          );
+          return;
+        }
+        cityPricesKobo[row.citySlug] = nairaToKobo(naira);
+      }
     }
 
     let finalPhotoUrl = existingPhotoUrl;
@@ -307,11 +481,16 @@ export function CatalogueManager({
         photoUrl: finalPhotoUrl,
         active,
         cityPricesKobo,
+        brands: brandsPayload,
       });
 
       if (!res.ok) {
         setErrorMessage(res.error);
         return;
+      }
+
+      if (pendingResolveSuggestion) {
+        await resolveSuggestion(pendingResolveSuggestion, "added");
       }
 
       setProducts(res.products);
@@ -438,93 +617,201 @@ export function CatalogueManager({
               </div>
             </div>
 
-            {/* Dynamic per-city pricing */}
-            <div className={styles.field}>
-              <div className={styles.productHeader}>
-                <span className={styles.label}>City availability &amp; prices</span>
-                {canAddMoreCities && (
+            <label className={styles.toggleRow}>
+              <input
+                type="checkbox"
+                className={styles.checkbox}
+                checked={hasBrands}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setHasBrands(checked);
+                  if (checked && brandRows.length === 0) {
+                    setBrandRows([makeEmptyBrandRow()]);
+                  }
+                }}
+              />
+              <span>
+                This item has brand options (e.g. Always, Molped, Kotex) with
+                per-brand pricing
+              </span>
+            </label>
+
+            {hasBrands ? (
+              <div className={styles.field}>
+                <div className={styles.productHeader}>
+                  <span className={styles.label}>
+                    Brand options &amp; per-city prices (₦)
+                  </span>
                   <button
                     type="button"
                     className={styles.secondaryButton}
-                    onClick={addCityRow}
+                    onClick={addBrandRow}
                     disabled={busy}
                   >
-                    + Add city
+                    + Add brand
                   </button>
-                )}
-              </div>
+                </div>
 
-              <div className={styles.cityRowsStack}>
-                {cityPriceRows.map((row, index) => {
-                  const usedElsewhere = new Set(
-                    cityPriceRows
-                      .filter((_, i) => i !== index)
-                      .map((r) => r.citySlug),
-                  );
-                  const citiesForCountry = openCities.filter(
-                    (c) => c.countryCode === row.countryCode,
-                  );
+                <div className={styles.cityRowsStack}>
+                  {brandRows.map((bRow, index) => (
+                    <div key={bRow.id ?? `new-${index}`} className={styles.brandBox}>
+                      <div className={styles.brandTopRow}>
+                        <input
+                          type="text"
+                          required
+                          className={styles.input}
+                          placeholder="Brand name (e.g. Molped)"
+                          value={bRow.name}
+                          onChange={(e) =>
+                            updateBrandName(index, e.target.value)
+                          }
+                        />
+                        <label className={styles.toggleRow}>
+                          <input
+                            type="checkbox"
+                            className={styles.checkbox}
+                            checked={bRow.active}
+                            onChange={(e) =>
+                              updateBrandActive(index, e.target.checked)
+                            }
+                          />
+                          <span>Active</span>
+                        </label>
+                        <button
+                          type="button"
+                          className={styles.ghostButton}
+                          onClick={() => removeBrandRow(index)}
+                          disabled={busy || brandRows.length <= 1}
+                        >
+                          Remove
+                        </button>
+                      </div>
 
-                  return (
-                    <div key={`${row.citySlug}-${index}`} className={styles.cityPriceRow}>
-                      <select
-                        aria-label="Country"
-                        className={styles.input}
-                        value={row.countryCode}
-                        onChange={(e) =>
-                          updateRowCountry(index, e.target.value)
-                        }
-                      >
-                        {countries.map((country) => (
-                          <option key={country.code} value={country.code}>
-                            {country.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        aria-label="City"
-                        className={styles.input}
-                        value={row.citySlug}
-                        onChange={(e) => updateRowCity(index, e.target.value)}
-                      >
-                        {citiesForCountry.map((city) => (
-                          <option
+                      <div className={styles.brandCityGrid}>
+                        {openCities.map((city) => (
+                          <label
                             key={city.slug}
-                            value={city.slug}
-                            disabled={usedElsewhere.has(city.slug)}
+                            className={styles.brandCityField}
                           >
-                            {city.name}
-                          </option>
+                            <span className={styles.hint}>{city.name}</span>
+                            <input
+                              type="number"
+                              min={50}
+                              step={50}
+                              placeholder="₦ price"
+                              className={styles.input}
+                              value={bRow.pricesByCity[city.slug] ?? ""}
+                              onChange={(e) =>
+                                updateBrandCityPrice(
+                                  index,
+                                  city.slug,
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </label>
                         ))}
-                      </select>
-
-                      <input
-                        aria-label="Price in Naira"
-                        type="number"
-                        min={50}
-                        step={50}
-                        required
-                        className={styles.input}
-                        placeholder="Price (₦)"
-                        value={row.priceNaira}
-                        onChange={(e) => updateRowPrice(index, e.target.value)}
-                      />
-
-                      <button
-                        type="button"
-                        className={styles.ghostButton}
-                        onClick={() => removeCityRow(index)}
-                        disabled={busy || cityPriceRows.length <= 1}
-                        aria-label="Remove city price"
-                      >
-                        Remove
-                      </button>
+                      </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
+            ) : (
+              /* Dynamic per-city pricing for unbranded item */
+              <div className={styles.field}>
+                <div className={styles.productHeader}>
+                  <span className={styles.label}>
+                    City availability &amp; prices
+                  </span>
+                  {canAddMoreCities && (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      onClick={addCityRow}
+                      disabled={busy}
+                    >
+                      + Add city
+                    </button>
+                  )}
+                </div>
+
+                <div className={styles.cityRowsStack}>
+                  {cityPriceRows.map((row, index) => {
+                    const usedElsewhere = new Set(
+                      cityPriceRows
+                        .filter((_, i) => i !== index)
+                        .map((r) => r.citySlug),
+                    );
+                    const citiesForCountry = openCities.filter(
+                      (c) => c.countryCode === row.countryCode,
+                    );
+
+                    return (
+                      <div
+                        key={`${row.citySlug}-${index}`}
+                        className={styles.cityPriceRow}
+                      >
+                        <select
+                          aria-label="Country"
+                          className={styles.input}
+                          value={row.countryCode}
+                          onChange={(e) =>
+                            updateRowCountry(index, e.target.value)
+                          }
+                        >
+                          {countries.map((country) => (
+                            <option key={country.code} value={country.code}>
+                              {country.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label="City"
+                          className={styles.input}
+                          value={row.citySlug}
+                          onChange={(e) => updateRowCity(index, e.target.value)}
+                        >
+                          {citiesForCountry.map((city) => (
+                            <option
+                              key={city.slug}
+                              value={city.slug}
+                              disabled={usedElsewhere.has(city.slug)}
+                            >
+                              {city.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        <input
+                          aria-label="Price in Naira"
+                          type="number"
+                          min={50}
+                          step={50}
+                          required
+                          className={styles.input}
+                          placeholder="Price (₦)"
+                          value={row.priceNaira}
+                          onChange={(e) =>
+                            updateRowPrice(index, e.target.value)
+                          }
+                        />
+
+                        <button
+                          type="button"
+                          className={styles.ghostButton}
+                          onClick={() => removeCityRow(index)}
+                          disabled={busy || cityPriceRows.length <= 1}
+                          aria-label="Remove city price"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <label className={styles.toggleRow}>
               <input
@@ -628,17 +915,34 @@ export function CatalogueManager({
                       </div>
                     </td>
                     <td>
-                      <div className={styles.mobilePrices}>
-                        {pricedCities.map((entry) => (
-                          <span
-                            key={entry.slug}
-                            className={styles.mobilePriceChip}
-                          >
-                            {entry.label} ·{" "}
-                            <strong>{formatKobo(entry.kobo)}</strong>
-                          </span>
-                        ))}
-                      </div>
+                      {product.brands.length > 0 ? (
+                        <div className={styles.mobilePrices}>
+                          {product.brands.map((brand) => (
+                            <span
+                              key={brand.id}
+                              className={styles.mobilePriceChip}
+                            >
+                              <strong>{brand.name}</strong>
+                              {Object.entries(brand.cityPricesKobo).map(
+                                ([slug, kobo]) =>
+                                  ` · ${cityBySlug.get(slug)?.name ?? slug} ${formatKobo(kobo)}`,
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className={styles.mobilePrices}>
+                          {pricedCities.map((entry) => (
+                            <span
+                              key={entry.slug}
+                              className={styles.mobilePriceChip}
+                            >
+                              {entry.label} ·{" "}
+                              <strong>{formatKobo(entry.kobo)}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </td>
                     <td>
                       <span
@@ -714,11 +1018,25 @@ export function CatalogueManager({
                 </div>
 
                 <div className={styles.mobilePrices}>
-                  {pricedCities.map((entry) => (
-                    <span key={entry.slug} className={styles.mobilePriceChip}>
-                      {entry.label} · <strong>{formatKobo(entry.kobo)}</strong>
-                    </span>
-                  ))}
+                  {product.brands.length > 0
+                    ? product.brands.map((brand) => (
+                        <span key={brand.id} className={styles.mobilePriceChip}>
+                          <strong>{brand.name}</strong>
+                          {Object.entries(brand.cityPricesKobo).map(
+                            ([slug, kobo]) =>
+                              ` · ${cityBySlug.get(slug)?.name ?? slug} ${formatKobo(kobo)}`,
+                          )}
+                        </span>
+                      ))
+                    : pricedCities.map((entry) => (
+                        <span
+                          key={entry.slug}
+                          className={styles.mobilePriceChip}
+                        >
+                          {entry.label} ·{" "}
+                          <strong>{formatKobo(entry.kobo)}</strong>
+                        </span>
+                      ))}
                 </div>
 
                 <button
@@ -732,6 +1050,84 @@ export function CatalogueManager({
             );
           })}
         </ul>
+      </section>
+
+      {/* User brand suggestions review queue */}
+      <section
+        className={styles.card}
+        aria-labelledby="brand-suggestions-heading"
+      >
+        <div className={styles.productHeader}>
+          <div>
+            <h2 id="brand-suggestions-heading" className={styles.cardTitle}>
+              Brand suggestions ({suggestions.length})
+            </h2>
+            <p className={styles.hint}>
+              Brands requested by women while building their basket. Add popular
+              requests to a product once a local vendor can stock them.
+            </p>
+          </div>
+        </div>
+
+        {suggestions.length === 0 ? (
+          <p className={styles.hint}>No open brand requests right now.</p>
+        ) : (
+          <ul className={styles.suggestionList}>
+            {suggestions.map((item) => {
+              const targetProduct = products.find(
+                (p) => p.id === item.productId,
+              );
+              return (
+                <li key={item.groupKey} className={styles.suggestionRow}>
+                  <div className={styles.productMeta}>
+                    <strong>
+                      {item.suggestedBrand} — {item.productName}
+                    </strong>
+                    <span className={styles.hint}>
+                      {item.cityName} · {item.requestCount}{" "}
+                      {item.requestCount === 1 ? "request" : "requests"}
+                    </span>
+                  </div>
+                  <div className={styles.actions}>
+                    {targetProduct && (
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => {
+                          setPendingResolveSuggestion({
+                            productId: item.productId,
+                            suggestedBrandNormalized:
+                              item.suggestedBrandNormalized,
+                          });
+                          loadIntoForm(targetProduct, item.suggestedBrand);
+                        }}
+                      >
+                        Add to product
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={styles.ghostButton}
+                      onClick={() =>
+                        resolveSuggestion(
+                          {
+                            productId: item.productId,
+                            suggestedBrandNormalized:
+                              item.suggestedBrandNormalized,
+                            citySlug: item.citySlug,
+                          },
+                          "dismissed",
+                        )
+                      }
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
     </div>
   );

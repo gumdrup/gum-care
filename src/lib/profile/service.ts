@@ -25,6 +25,7 @@ import {
   type CatalogueServiceDeps,
   type CityCatalogueItem,
 } from "@/lib/catalogue/service";
+import { formatProductWithBrand } from "@/lib/catalogue/brands";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
   checkUsernameChangeCooldown,
@@ -158,6 +159,17 @@ export function isProfileReadyForPublicSharing(
   );
 }
 
+export interface SelectedWishlistItem {
+  productId: string;
+  brandId?: string | null;
+  brandName?: string | null;
+}
+
+export type WishlistSelectionInput = string | {
+  productId: string;
+  brandId?: string | null;
+};
+
 export interface ProfileSummaryForOwner {
   name: string;
   phone: string;
@@ -180,6 +192,7 @@ export interface ProfileSummaryForOwner {
   readyForSelfBuy: boolean;
   sharePath: string | null;
   selectedProductIds: string[];
+  selectedItems: SelectedWishlistItem[];
 }
 
 export interface ProfileStore {
@@ -199,7 +212,11 @@ export interface ProfileStore {
   }): Promise<void>;
   deleteRedirectForUsername(usernameNormalized: string): Promise<void>;
   findWishlist(userId: string): Promise<WishlistDocument | null>;
-  saveWishlist(userId: string, productIds: string[], now: Date): Promise<WishlistDocument>;
+  saveWishlist(
+    userId: string,
+    items: Array<string | SelectedWishlistItem>,
+    now: Date,
+  ): Promise<WishlistDocument>;
   upsertOpenPackage(params: {
     userId: string;
     cycleStartDate: string;
@@ -321,14 +338,24 @@ function createMongoProfileStore(): ProfileStore {
       return wishlists.findOne({ userId });
     },
 
-    async saveWishlist(userId, productIds, now) {
+    async saveWishlist(userId, rawItems, now) {
       const db = await getDb();
       const { wishlists } = getCollections(db);
+      const records = rawItems.map((entry) =>
+        typeof entry === "string"
+          ? { productId: entry, brandId: null, brandName: null, addedAt: now }
+          : {
+              productId: entry.productId,
+              brandId: entry.brandId ?? null,
+              brandName: entry.brandName ?? null,
+              addedAt: now,
+            },
+      );
       const result = await wishlists.findOneAndUpdate(
         { userId },
         {
           $set: {
-            items: productIds.map((productId) => ({ productId, addedAt: now })),
+            items: records,
             updatedAt: now,
           },
           $setOnInsert: {
@@ -398,7 +425,7 @@ export interface ProfileServiceDeps {
 
 async function syncPackageRecordIfReady(
   profile: RecipientProfileDocument,
-  selectedProductIds: string[],
+  selectedItems: Array<string | SelectedWishlistItem>,
   deps: ProfileServiceDeps,
 ): Promise<CycleSchedule | null> {
   if (!profile.lastPeriodStartDate || !profile.cycleLengthDays) {
@@ -418,12 +445,19 @@ async function syncPackageRecordIfReady(
       profile.citySlug,
       deps.catalogueDeps,
     );
-    const priceById = new Map(
-      cityCatalogue.map((item) => [item.id, item.priceKobo]),
-    );
+    const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
     let totalValueKobo = 0;
-    for (const productId of selectedProductIds) {
-      totalValueKobo += priceById.get(productId) ?? 0;
+    for (const entry of selectedItems) {
+      const productId = typeof entry === "string" ? entry : entry.productId;
+      const brandId = typeof entry === "string" ? null : entry.brandId ?? null;
+      const product = byId.get(productId);
+      if (!product) continue;
+      if (brandId && product.brands.length > 0) {
+        const brand = product.brands.find((b) => b.id === brandId);
+        totalValueKobo += brand ? brand.priceKobo : product.priceKobo;
+      } else {
+        totalValueKobo += product.priceKobo;
+      }
     }
 
     const store = deps.store ?? createMongoProfileStore();
@@ -455,7 +489,14 @@ export async function getOwnerProfileSummary(
     getSettings(deps.settingsDeps),
   ]);
 
-  const selectedProductIds = wishlist?.items.map((i) => i.productId) ?? [];
+  const selectedItems: SelectedWishlistItem[] = (wishlist?.items ?? []).map(
+    (i) => ({
+      productId: i.productId,
+      brandId: i.brandId ?? null,
+      brandName: i.brandName ?? null,
+    }),
+  );
+  const selectedProductIds = selectedItems.map((i) => i.productId);
 
   if (!profile) {
     return {
@@ -477,6 +518,7 @@ export async function getOwnerProfileSummary(
       readyForSelfBuy: false,
       sharePath: null,
       selectedProductIds,
+      selectedItems,
     };
   }
 
@@ -526,6 +568,7 @@ export async function getOwnerProfileSummary(
     readyForSelfBuy,
     sharePath: canShare && profile.username ? `/${profile.username}` : null,
     selectedProductIds,
+    selectedItems,
   };
 }
 
@@ -787,7 +830,11 @@ export async function saveCityAndAddress(
 
   await syncPackageRecordIfReady(
     updatedProfile,
-    wishlist?.items.map((i) => i.productId) ?? [],
+    wishlist?.items.map((i) => ({
+      productId: i.productId,
+      brandId: i.brandId ?? null,
+      brandName: i.brandName ?? null,
+    })) ?? [],
     deps,
   );
 
@@ -801,7 +848,7 @@ export async function saveCityAndAddress(
 
 export async function saveWishlistSelection(
   userId: string,
-  rawProductIds: string[],
+  rawSelections: WishlistSelectionInput[],
   deps: ProfileServiceDeps = {},
 ): Promise<{ items: CityCatalogueItem[]; maxItems: number }> {
   const store = deps.store ?? createMongoProfileStore();
@@ -818,11 +865,18 @@ export async function saveWishlistSelection(
     );
   }
 
-  const uniqueIds = Array.from(
-    new Set(rawProductIds.map((id) => id.trim()).filter(Boolean)),
-  );
+  // Deduplicate by productId (keeping the latest brand selection for each product).
+  const deduped = new Map<string, { productId: string; brandId: string | null }>();
+  for (const raw of rawSelections) {
+    const productId = (typeof raw === "string" ? raw : raw.productId).trim();
+    if (!productId) continue;
+    const brandId =
+      typeof raw === "string" ? null : (raw.brandId?.trim() || null);
+    deduped.set(productId, { productId, brandId });
+  }
+  const normalizedSelections = Array.from(deduped.values());
 
-  if (uniqueIds.length > settings.itemsPerList) {
+  if (normalizedSelections.length > settings.itemsPerList) {
     throw new ProfileDomainError(
       400,
       "LIST_CAP_EXCEEDED",
@@ -837,8 +891,10 @@ export async function saveWishlistSelection(
   const allowedById = new Map(cityCatalogue.map((item) => [item.id, item]));
 
   const selectedItems: CityCatalogueItem[] = [];
-  for (const id of uniqueIds) {
-    const item = allowedById.get(id);
+  const toPersist: SelectedWishlistItem[] = [];
+
+  for (const sel of normalizedSelections) {
+    const item = allowedById.get(sel.productId);
     if (!item) {
       throw new ProfileDomainError(
         400,
@@ -846,12 +902,46 @@ export async function saveWishlistSelection(
         "One or more selected items are not available in your city.",
       );
     }
-    selectedItems.push(item);
+
+    if (item.brands.length > 0) {
+      if (!sel.brandId) {
+        throw new ProfileDomainError(
+          400,
+          "BRAND_REQUIRED",
+          `Choose a brand for "${item.name}" or remove it from your basket.`,
+        );
+      }
+      const matchedBrand = item.brands.find((b) => b.id === sel.brandId);
+      if (!matchedBrand) {
+        throw new ProfileDomainError(
+          400,
+          "BRAND_UNAVAILABLE_IN_CITY",
+          `That brand for "${item.name}" is not available in your city.`,
+        );
+      }
+      selectedItems.push({
+        ...item,
+        name: formatProductWithBrand(item.name, matchedBrand.name),
+        priceKobo: matchedBrand.priceKobo,
+      });
+      toPersist.push({
+        productId: item.id,
+        brandId: matchedBrand.id,
+        brandName: matchedBrand.name,
+      });
+    } else {
+      selectedItems.push(item);
+      toPersist.push({
+        productId: item.id,
+        brandId: null,
+        brandName: null,
+      });
+    }
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  await store.saveWishlist(userId, uniqueIds, now);
-  await syncPackageRecordIfReady(profile, uniqueIds, deps);
+  await store.saveWishlist(userId, toPersist, now);
+  await syncPackageRecordIfReady(profile, toPersist, deps);
 
   return { items: selectedItems, maxItems: settings.itemsPerList };
 }
@@ -918,7 +1008,16 @@ export async function lookupPublicListByUsername(
   const items: CityCatalogueItem[] = [];
   for (const entry of wishlist?.items ?? []) {
     const item = catalogueById.get(entry.productId);
-    if (item) {
+    if (!item) continue;
+    if (item.brands.length > 0 && entry.brandId) {
+      const brand = item.brands.find((b) => b.id === entry.brandId);
+      if (!brand) continue;
+      items.push({
+        ...item,
+        name: formatProductWithBrand(item.name, brand.name),
+        priceKobo: brand.priceKobo,
+      });
+    } else if (item.brands.length === 0) {
       items.push(item);
     }
   }
