@@ -9,9 +9,12 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
 import { PhoneInput } from "@/components/PhoneInput";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OpenCityOption } from "@/lib/location/cities";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -34,8 +37,50 @@ import {
 } from "./actions";
 import styles from "./my-list.module.css";
 
+export type ListSectionKey =
+  | "basket"
+  | "details"
+  | "link"
+  | "cycle"
+  | "delivery";
+
+const LIST_SECTIONS: Array<{
+  key: ListSectionKey;
+  label: string;
+  subtitle: string;
+}> = [
+  {
+    key: "basket",
+    label: "My Basket",
+    subtitle: "Pick the care items you want on your list.",
+  },
+  {
+    key: "details",
+    label: "Details",
+    subtitle: "Your name, private phone number, and optional page header image.",
+  },
+  {
+    key: "link",
+    label: "My Link",
+    subtitle: "Claim, copy, or update your shareable Gumdrup link.",
+  },
+  {
+    key: "cycle",
+    label: "Cycle",
+    subtitle: "Private cycle dates used to time your ship date.",
+  },
+  {
+    key: "delivery",
+    label: "Delivery",
+    subtitle: "Your city and private delivery address (never shown to givers).",
+  },
+];
+
 interface MyListWorkspaceProps {
   userEmail: string;
+  isAdmin: boolean;
+  signOutAction: () => Promise<void>;
+  initialSection?: ListSectionKey;
   initialProfile: ProfileSummaryForOwner;
   openCities: OpenCityOption[];
   initialCityCatalogue: OwnerCatalogueItem[];
@@ -46,6 +91,9 @@ interface MyListWorkspaceProps {
 
 export function MyListWorkspace({
   userEmail,
+  isAdmin,
+  signOutAction,
+  initialSection = "basket",
   initialProfile,
   openCities,
   initialCityCatalogue,
@@ -54,9 +102,21 @@ export function MyListWorkspace({
   usernameChangeLimitDays,
 }: MyListWorkspaceProps) {
   const router = useRouter();
+  const [activeSection, setActiveSection] =
+    useState<ListSectionKey>(initialSection);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setDrawerOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
 
   // Section 1: Account & username
   const [name, setName] = useState(initialProfile.name);
@@ -385,506 +445,776 @@ export function MyListWorkspace({
     }
   }
 
+  const activeMeta =
+    LIST_SECTIONS.find((s) => s.key === activeSection) ?? LIST_SECTIONS[0]!;
+
+  function selectSection(key: ListSectionKey) {
+    setActiveSection(key);
+    setDrawerOpen(false);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+  }
+
   return (
-    <div className={styles.stack}>
-      {errorMessage && (
-        <div role="alert" className={styles.bannerWarning}>
-          {errorMessage}
-        </div>
-      )}
-      {successMessage && (
-        <div role="status" className={styles.bannerSuccess}>
-          {successMessage}
-        </div>
-      )}
-
-      {/* Share Link Banner (only when open city + address + username + cycle are complete) */}
-      {profile.sharePath && !profile.waitlistedCity && (
-        <section className={styles.shareCard} aria-label="Your shareable link">
-          <div className={styles.shareText}>
-            <span className={styles.badgeSuccess}>Ready to share</span>
-            <h2 className={styles.cardTitle}>gumdrup.com{profile.sharePath}</h2>
-            <p className={styles.hint}>
-              Your public page shows only your name, {profile.zone} zone, ship
-              date ({profile.schedule?.shipDate}), and selected items. Never
-              your address, phone, or cycle dates.
-            </p>
-          </div>
-          <button
-            type="button"
-            className={styles.primaryButton}
-            onClick={handleCopyShareLink}
+    <div className={styles.workspaceShell}>
+      {/* Mobile top bar */}
+      <header className={styles.mobileBar}>
+        <button
+          type="button"
+          className={styles.menuButton}
+          aria-label="Open menu"
+          aria-expanded={drawerOpen}
+          aria-controls="my-list-sidebar"
+          onClick={() => setDrawerOpen(true)}
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            aria-hidden="true"
           >
-            {copied ? "Link copied" : "Copy share link"}
-          </button>
-        </section>
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        </button>
+
+        <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
+          <Image
+            src="/brand/logo-mark-sm.png"
+            alt="Gumdrup"
+            width={84}
+            height={37}
+            priority
+            className={styles.brandLogo}
+          />
+        </Link>
+
+        <span className={styles.sectionPill}>{activeMeta.label}</span>
+      </header>
+
+      {drawerOpen && (
+        <button
+          type="button"
+          className={styles.backdrop}
+          aria-label="Close menu"
+          onClick={() => setDrawerOpen(false)}
+        />
       )}
 
-      {/* Waitlist Notice (when unsupported city selected) */}
-      {profile.waitlistedCity && (
-        <section className={styles.waitlistCard} aria-label="City waitlist">
-          <span className={styles.badgeWarning}>City waitlist</span>
-          <h2 className={styles.cardTitle}>
-            We are not in {profile.waitlistedCity} yet
-          </h2>
-          <p className={styles.hint}>
-            We saved <strong>{userEmail}</strong> on the{" "}
-            <strong>{profile.waitlistedCity}</strong> waitlist. No share link is
-            created until your city opens. You can switch to an open city below
-            at any time.
-          </p>
-        </section>
-      )}
-
-      <div className={styles.grid}>
-        {/* 1. Account Details */}
-        <section className={styles.card} aria-labelledby="account-step">
-          <h2 id="account-step" className={styles.cardTitle}>
-            1. Your details
-          </h2>
-          <p className={styles.hint}>
-            Your phone number stays private and is used only for delivery
-            coordination.
-          </p>
-
-          <form onSubmit={handleSaveAccount} className={styles.form}>
-            <div className={styles.field}>
-              <label htmlFor="owner-name" className={styles.label}>
-                Your name
-              </label>
-              <input
-                id="owner-name"
-                type="text"
-                required
-                className={styles.input}
-                placeholder="Ada"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+      <div className={styles.layoutBody}>
+        <aside
+          id="my-list-sidebar"
+          className={
+            drawerOpen
+              ? `${styles.sidebar} ${styles.sidebarOpen}`
+              : styles.sidebar
+          }
+          aria-label="Your list sections"
+        >
+          <div className={styles.sidebarHeader}>
+            <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
+              <Image
+                src="/brand/logo-mark-sm.png"
+                alt="Gumdrup"
+                width={94}
+                height={41}
+                priority
+                className={styles.brandLogo}
               />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="owner-phone" className={styles.label}>
-                Phone number (private)
-              </label>
-              <PhoneInput
-                id="owner-phone"
-                required
-                countryCode={phoneCountry}
-                onCountryChange={setPhoneCountry}
-                value={phone}
-                onChange={setPhone}
-              />
-              <span className={styles.fieldHint}>
-                Used only to coordinate delivery of your care package — shared
-                solely with your assigned dispatcher until delivery, never shown
-                to givers. You can delete your data anytime from History.
-              </span>
-            </div>
-
+            </Link>
             <button
-              type="submit"
-              className={styles.primaryButton}
-              disabled={isPending}
+              type="button"
+              className={styles.closeButton}
+              aria-label="Close menu"
+              onClick={() => setDrawerOpen(false)}
             >
-              Save details
-            </button>
-          </form>
-        </section>
-
-        {/* 2. Username Link */}
-        <section className={styles.card} aria-labelledby="username-step">
-          <h2 id="username-step" className={styles.cardTitle}>
-            2. Claim your link
-          </h2>
-          <p className={styles.hint}>
-            Anyone who guesses your link can see your page. You can change your
-            username once every {usernameChangeLimitDays} days, and your old
-            link will redirect.
-          </p>
-
-          <form onSubmit={handleClaimUsername} className={styles.form}>
-            <div className={styles.field}>
-              <label htmlFor="owner-username" className={styles.label}>
-                Username (3–20 lowercase letters, numbers, dots, underscores)
-              </label>
-              <div className={styles.prefixInput}>
-                <span className={styles.prefix}>gumdrup.com/</span>
-                <input
-                  id="owner-username"
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={20}
-                  className={styles.input}
-                  placeholder="ada.okonkwo"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              className={styles.primaryButton}
-              disabled={isPending || username.trim().length < 3}
-            >
-              {profile.username ? "Update username" : "Claim username"}
-            </button>
-          </form>
-        </section>
-
-        {/* 3. Cycle & Ship Date */}
-        <section className={styles.card} aria-labelledby="cycle-step">
-          <h2 id="cycle-step" className={styles.cardTitle}>
-            3. Your cycle
-          </h2>
-          <p className={styles.hint}>
-            Private to you. Your gift page shows only the ship date — never your
-            period dates.
-          </p>
-
-          <form onSubmit={handleSaveCycle} className={styles.form}>
-            <div className={styles.field}>
-              <label htmlFor="last-period" className={styles.label}>
-                Last period start date
-              </label>
-              <input
-                id="last-period"
-                type="date"
-                required
-                className={styles.input}
-                value={lastPeriodStartDate}
-                onChange={(e) => setLastPeriodStartDate(e.target.value)}
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="cycle-length" className={styles.label}>
-                Usual cycle length (days)
-              </label>
-              <input
-                id="cycle-length"
-                type="number"
-                min={21}
-                max={45}
-                required
-                className={styles.input}
-                value={cycleLengthDays}
-                onChange={(e) => setCycleLengthDays(e.target.value)}
-              />
-            </div>
-
-            {profile.schedule && (
-              <div className={styles.scheduleBox}>
-                <div>
-                  <span className={styles.metaLabel}>Next ship date</span>
-                  <strong>{profile.schedule.shipDate}</strong>
-                </div>
-                <div>
-                  <span className={styles.metaLabel}>Gifting cutoff</span>
-                  <strong>{profile.schedule.giftingCutoffDate}</strong>
-                </div>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className={styles.primaryButton}
-              disabled={isPending || !lastPeriodStartDate}
-            >
-              Save cycle
-            </button>
-          </form>
-        </section>
-
-        {/* 4. City & Delivery Address */}
-        <section className={styles.card} aria-labelledby="address-step">
-          <h2 id="address-step" className={styles.cardTitle}>
-            4. City &amp; delivery address
-          </h2>
-          <p className={styles.hint}>
-            Your address is stored privately. Givers see only your delivery
-            zone.
-          </p>
-
-          <form onSubmit={handleSaveCityAddress} className={styles.form}>
-            <div className={styles.field}>
-              <label htmlFor="country-select" className={styles.label}>
-                Country
-              </label>
-              <select
-                id="country-select"
-                className={styles.input}
-                value={countryChoice}
-                onChange={(e) => {
-                  const nextCode = e.target.value;
-                  setCountryChoice(nextCode);
-                  if (nextCode === "__other__") {
-                    setCityChoice("__other__");
-                    return;
-                  }
-                  const first = openCities.find(
-                    (c) => c.countryCode === nextCode,
-                  );
-                  setCityChoice(first?.name ?? "__other__");
-                }}
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                aria-hidden="true"
               >
-                {countries.map((country) => (
-                  <option key={country.code} value={country.code}>
-                    {country.name}
-                  </option>
-                ))}
-                <option value="__other__">Another country</option>
-              </select>
+                <path d="M6 6l12 12M18 6l-12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <div className={styles.sidebarAccount}>
+            <strong className={styles.sidebarName}>
+              {profile.name || "Your list"}
+            </strong>
+            <span className={styles.sidebarEmail}>{userEmail}</span>
+          </div>
+
+          <nav className={styles.sidebarNav}>
+            <div className={styles.navGroup}>
+              <span className={styles.navGroupLabel}>My list</span>
+              {LIST_SECTIONS.map((section) => (
+                <button
+                  key={section.key}
+                  type="button"
+                  aria-current={
+                    activeSection === section.key ? "page" : undefined
+                  }
+                  className={
+                    activeSection === section.key
+                      ? `${styles.sidebarLink} ${styles.sidebarLinkActive}`
+                      : styles.sidebarLink
+                  }
+                  onClick={() => selectSection(section.key)}
+                >
+                  <span>{section.label}</span>
+                  {section.key === "basket" && (
+                    <span className={styles.sidebarCount}>
+                      {selectedIds.length}/{itemsPerListCap}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
 
-            {countryChoice !== "__other__" && (
-              <div className={styles.field}>
-                <label htmlFor="city-select" className={styles.label}>
-                  City
-                </label>
-                <select
-                  id="city-select"
-                  className={styles.input}
-                  value={cityChoice}
-                  onChange={(e) => setCityChoice(e.target.value)}
-                >
-                  {citiesForCountry.map((c) => (
-                    <option key={c.slug} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                  <option value="__other__">My city is not listed</option>
-                </select>
+            <div className={styles.navGroup}>
+              <span className={styles.navGroupLabel}>More</span>
+              <Link href="/my-list/history" className={styles.sidebarLink}>
+                History &amp; Top Carer
+              </Link>
+              {profile.sharePath && !profile.waitlistedCity && (
+                <Link href="/self-buy" className={styles.sidebarLink}>
+                  Buy it for myself
+                </Link>
+              )}
+              {isAdmin && (
+                <Link href="/admin" className={styles.sidebarLink}>
+                  Admin
+                </Link>
+              )}
+            </div>
+          </nav>
+
+          <div className={styles.sidebarFooter}>
+            <ThemeToggle variant="bg" />
+            <form action={signOutAction} className={styles.signOutForm}>
+              <button type="submit" className={styles.signOutButton}>
+                Sign out
+              </button>
+            </form>
+          </div>
+        </aside>
+
+        <main className={styles.workspaceMain}>
+          <div className={styles.intro}>
+            <h1 className={styles.pageTitle}>{activeMeta.label}</h1>
+            <p className={styles.pageSubtitle}>{activeMeta.subtitle}</p>
+          </div>
+
+          <div className={styles.stack}>
+            {errorMessage && (
+              <div role="alert" className={styles.bannerWarning}>
+                {errorMessage}
+              </div>
+            )}
+            {successMessage && (
+              <div role="status" className={styles.bannerSuccess}>
+                {successMessage}
               </div>
             )}
 
-            {cityChoice === "__other__" ? (
-              <div className={styles.field}>
-                <label htmlFor="other-city" className={styles.label}>
-                  Enter your city to join the waitlist
-                </label>
-                <input
-                  id="other-city"
-                  type="text"
-                  required
-                  className={styles.input}
-                  placeholder="Enugu, Ibadan, Kano..."
-                  value={otherCity}
-                  onChange={(e) => setOtherCity(e.target.value)}
-                />
-              </div>
-            ) : (
+            {/* SECTION: MY BASKET */}
+            {activeSection === "basket" && (
               <>
-                <div className={styles.field}>
-                  <label htmlFor="addr-area" className={styles.label}>
-                    Area / neighbourhood (used to derive your public zone)
-                  </label>
-                  <input
-                    id="addr-area"
-                    type="text"
-                    required
-                    className={styles.input}
-                    placeholder="Wuse II, Lekki, New GRA..."
-                    value={area}
-                    onChange={(e) => setArea(e.target.value)}
-                  />
-                </div>
+                {profile.waitlistedCity ? (
+                  <section
+                    className={styles.waitlistCard}
+                    aria-label="City waitlist"
+                  >
+                    <span className={styles.badgeWarning}>City waitlist</span>
+                    <h2 className={styles.cardTitle}>
+                      We are not in {profile.waitlistedCity} yet
+                    </h2>
+                    <p className={styles.hint}>
+                      Your city is currently waitlisted. Once it opens, or if
+                      you switch to an open city in Delivery, you can pick items
+                      for your basket.
+                    </p>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      onClick={() => selectSection("delivery")}
+                    >
+                      Manage delivery city
+                    </button>
+                  </section>
+                ) : !profile.city ? (
+                  <section className={styles.card}>
+                    <h2 className={styles.cardTitle}>
+                      Pick your delivery city first
+                    </h2>
+                    <p className={styles.hint}>
+                      Choose your city in Delivery so we can show the care items
+                      available near you.
+                    </p>
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      onClick={() => selectSection("delivery")}
+                    >
+                      Set delivery city
+                    </button>
+                  </section>
+                ) : (
+                  <section
+                    className={styles.card}
+                    aria-labelledby="list-builder-step"
+                  >
+                    <div className={styles.listHeader}>
+                      <div>
+                        <h2 id="list-builder-step" className={styles.cardTitle}>
+                          Items in your basket ({selectedIds.length} /{" "}
+                          {itemsPerListCap})
+                        </h2>
+                        <p className={styles.hint}>
+                          Showing items available in {profile.city}.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={isPending}
+                        onClick={handleSaveWishlist}
+                      >
+                        Save my basket
+                      </button>
+                    </div>
 
-                <div className={styles.field}>
-                  <label htmlFor="addr-street" className={styles.label}>
-                    Street address (private)
-                  </label>
-                  <input
-                    id="addr-street"
-                    type="text"
-                    required
-                    className={styles.input}
-                    placeholder="House number and street name"
-                    value={street}
-                    onChange={(e) => setStreet(e.target.value)}
-                  />
-                </div>
-
-                <div className={styles.field}>
-                  <label htmlFor="addr-landmark" className={styles.label}>
-                    Nearest landmark (optional, private)
-                  </label>
-                  <input
-                    id="addr-landmark"
-                    type="text"
-                    className={styles.input}
-                    placeholder="Near..."
-                    value={landmark}
-                    onChange={(e) => setLandmark(e.target.value)}
-                  />
-                </div>
-
-                <div className={styles.field}>
-                  <label htmlFor="addr-note" className={styles.label}>
-                    Delivery note (optional, private)
-                  </label>
-                  <input
-                    id="addr-note"
-                    type="text"
-                    className={styles.input}
-                    placeholder="Call on arrival"
-                    value={deliveryNote}
-                    onChange={(e) => setDeliveryNote(e.target.value)}
-                  />
-                </div>
+                    {initialCityCatalogue.length === 0 ? (
+                      <p className={styles.hint}>
+                        No items are enabled for {profile.city} yet.
+                      </p>
+                    ) : (
+                      <div className={styles.catalogueGrid}>
+                        {initialCityCatalogue.map((item) => {
+                          const isSelected = selectedIds.includes(item.id);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => toggleProduct(item.id)}
+                              className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
+                              aria-pressed={isSelected}
+                            >
+                              <div className={styles.productRow}>
+                                {item.photoUrl && (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={item.photoUrl}
+                                    alt={item.name}
+                                    className={styles.productThumb}
+                                  />
+                                )}
+                                <div className={styles.productBody}>
+                                  <strong className={styles.productName}>
+                                    {item.name}
+                                  </strong>
+                                  {item.description && (
+                                    <p className={styles.productDesc}>
+                                      {item.description}
+                                    </p>
+                                  )}
+                                  <span className={styles.productState}>
+                                    {isSelected ? "In your basket" : "Tap to add"}
+                                  </span>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                )}
               </>
             )}
 
-            <button
-              type="submit"
-              className={styles.primaryButton}
-              disabled={isPending}
-            >
-              {cityChoice === "__other__"
-                ? "Join city waitlist"
-                : "Save private address"}
-            </button>
-          </form>
-        </section>
-      </div>
+            {/* SECTION: DETAILS (Account Details + Header Image) */}
+            {activeSection === "details" && (
+              <>
+                <section className={styles.card} aria-labelledby="account-step">
+                  <h2 id="account-step" className={styles.cardTitle}>
+                    Your details
+                  </h2>
+                  <p className={styles.hint}>
+                    Your phone number stays private and is used only for
+                    delivery coordination.
+                  </p>
 
-      {/* 5. Header Image (optional) */}
-      <section className={styles.card} aria-labelledby="header-image-step">
-        <h2 id="header-image-step" className={styles.cardTitle}>
-          5. Header image (optional)
-        </h2>
-        <p className={styles.hint}>
-          Anyone with your link can see this image. Upload a JPG or PNG up to{" "}
-          {maxMbLabel} MB — we crop it into a wide banner and check it before it
-          goes live.
-        </p>
+                  <form onSubmit={handleSaveAccount} className={styles.form}>
+                    <div className={styles.field}>
+                      <label htmlFor="owner-name" className={styles.label}>
+                        Your name
+                      </label>
+                      <input
+                        id="owner-name"
+                        type="text"
+                        required
+                        className={styles.input}
+                        placeholder="Ada"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                      />
+                    </div>
 
-        {profile.headerImage && (
-          <div className={styles.headerPreview}>
-            {profile.headerImage.url && (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={profile.headerImage.url}
-                alt="Your header banner preview"
-                className={styles.headerBannerImg}
-              />
-            )}
-            <span
-              className={
-                profile.headerImage.moderationStatus === "approved"
-                  ? styles.badgeSuccess
-                  : styles.badgeWarning
-              }
-            >
-              {profile.headerImage.moderationStatus === "approved"
-                ? "Approved & live"
-                : profile.headerImage.moderationStatus === "pending"
-                  ? "Pending review (hidden from public page)"
-                  : "Not approved (hidden from public page)"}
-            </span>
-          </div>
-        )}
+                    <div className={styles.field}>
+                      <label htmlFor="owner-phone" className={styles.label}>
+                        Phone number (private)
+                      </label>
+                      <PhoneInput
+                        id="owner-phone"
+                        required
+                        countryCode={phoneCountry}
+                        onCountryChange={setPhoneCountry}
+                        value={phone}
+                        onChange={setPhone}
+                      />
+                      <span className={styles.fieldHint}>
+                        Used only to coordinate delivery of your care package —
+                        shared solely with your assigned dispatcher until
+                        delivery, never shown to givers. You can delete your
+                        data anytime from History.
+                      </span>
+                    </div>
 
-        <div className={styles.rowActions}>
-          <label className={styles.secondaryButton}>
-            {imageBusy
-              ? "Uploading..."
-              : profile.headerImage
-                ? "Replace header image"
-                : "Upload header image"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png"
-              className="sr-only"
-              disabled={imageBusy}
-              onChange={handleHeaderImageUpload}
-            />
-          </label>
+                    <button
+                      type="submit"
+                      className={styles.primaryButton}
+                      disabled={isPending}
+                    >
+                      Save details
+                    </button>
+                  </form>
+                </section>
 
-          {profile.headerImage && (
-            <button
-              type="button"
-              className={styles.ghostButton}
-              disabled={imageBusy}
-              onClick={handleRemoveHeaderImage}
-            >
-              Remove image
-            </button>
-          )}
-        </div>
-      </section>
+                <section
+                  className={styles.card}
+                  aria-labelledby="header-image-step"
+                >
+                  <h2 id="header-image-step" className={styles.cardTitle}>
+                    Header image (optional)
+                  </h2>
+                  <p className={styles.hint}>
+                    Anyone with your link can see this image. Upload a JPG or
+                    PNG up to {maxMbLabel} MB — we crop it into a wide banner
+                    and check it before it goes live.
+                  </p>
 
-      {/* 6. List Builder (only when in an open city) */}
-      {profile.city && !profile.waitlistedCity && (
-        <section className={styles.card} aria-labelledby="list-builder-step">
-          <div className={styles.listHeader}>
-            <div>
-              <h2 id="list-builder-step" className={styles.cardTitle}>
-                6. Pick items for your list ({selectedIds.length} /{" "}
-                {itemsPerListCap})
-              </h2>
-              <p className={styles.hint}>
-                Showing items available in {profile.city}.
-              </p>
-            </div>
-            <button
-              type="button"
-              className={styles.primaryButton}
-              disabled={isPending}
-              onClick={handleSaveWishlist}
-            >
-              Save my list
-            </button>
-          </div>
-
-          {initialCityCatalogue.length === 0 ? (
-            <p className={styles.hint}>
-              No items are enabled for {profile.city} yet.
-            </p>
-          ) : (
-            <div className={styles.catalogueGrid}>
-              {initialCityCatalogue.map((item) => {
-                const isSelected = selectedIds.includes(item.id);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => toggleProduct(item.id)}
-                    className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
-                    aria-pressed={isSelected}
-                  >
-                    <div className={styles.productRow}>
-                      {item.photoUrl && (
+                  {profile.headerImage && (
+                    <div className={styles.headerPreview}>
+                      {profile.headerImage.url && (
                         /* eslint-disable-next-line @next/next/no-img-element */
                         <img
-                          src={item.photoUrl}
-                          alt={item.name}
-                          className={styles.productThumb}
+                          src={profile.headerImage.url}
+                          alt="Your header banner preview"
+                          className={styles.headerBannerImg}
                         />
                       )}
-                      <div className={styles.productBody}>
-                        <strong className={styles.productName}>
-                          {item.name}
-                        </strong>
-                        {item.description && (
-                          <p className={styles.productDesc}>
-                            {item.description}
-                          </p>
-                        )}
-                        <span className={styles.productState}>
-                          {isSelected ? "On your list" : "Tap to add"}
-                        </span>
+                      <span
+                        className={
+                          profile.headerImage.moderationStatus === "approved"
+                            ? styles.badgeSuccess
+                            : styles.badgeWarning
+                        }
+                      >
+                        {profile.headerImage.moderationStatus === "approved"
+                          ? "Approved & live"
+                          : profile.headerImage.moderationStatus === "pending"
+                            ? "Pending review (hidden from public page)"
+                            : "Not approved (hidden from public page)"}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className={styles.rowActions}>
+                    <label className={styles.secondaryButton}>
+                      {imageBusy
+                        ? "Uploading..."
+                        : profile.headerImage
+                          ? "Replace header image"
+                          : "Upload header image"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        className="sr-only"
+                        disabled={imageBusy}
+                        onChange={handleHeaderImageUpload}
+                      />
+                    </label>
+
+                    {profile.headerImage && (
+                      <button
+                        type="button"
+                        className={styles.ghostButton}
+                        disabled={imageBusy}
+                        onClick={handleRemoveHeaderImage}
+                      >
+                        Remove image
+                      </button>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {/* SECTION: MY LINK */}
+            {activeSection === "link" && (
+              <>
+                {profile.sharePath && !profile.waitlistedCity && (
+                  <section
+                    className={styles.shareCard}
+                    aria-label="Your shareable link"
+                  >
+                    <div className={styles.shareText}>
+                      <span className={styles.badgeSuccess}>Ready to share</span>
+                      <h2 className={styles.cardTitle}>
+                        gumdrup.com{profile.sharePath}
+                      </h2>
+                      <p className={styles.hint}>
+                        Your public page shows only your name, {profile.zone}{" "}
+                        zone, ship date ({profile.schedule?.shipDate}), and
+                        selected items. Never your address, phone, or cycle
+                        dates.
+                      </p>
+                    </div>
+                    <div className={styles.rowActions}>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        onClick={handleCopyShareLink}
+                      >
+                        {copied ? "Link copied" : "Copy share link"}
+                      </button>
+                      <Link
+                        href={profile.sharePath}
+                        className={styles.secondaryButton}
+                      >
+                        Preview page
+                      </Link>
+                    </div>
+                  </section>
+                )}
+
+                <section
+                  className={styles.card}
+                  aria-labelledby="username-step"
+                >
+                  <h2 id="username-step" className={styles.cardTitle}>
+                    {profile.username
+                      ? "Update your link"
+                      : "Claim your link"}
+                  </h2>
+                  <p className={styles.hint}>
+                    Anyone who guesses your link can see your page. You can
+                    change your username once every {usernameChangeLimitDays}{" "}
+                    days, and your old link will redirect.
+                  </p>
+
+                  <form
+                    onSubmit={handleClaimUsername}
+                    className={styles.form}
+                  >
+                    <div className={styles.field}>
+                      <label htmlFor="owner-username" className={styles.label}>
+                        Username (3–20 lowercase letters, numbers, dots,
+                        underscores)
+                      </label>
+                      <div className={styles.prefixInput}>
+                        <span className={styles.prefix}>gumdrup.com/</span>
+                        <input
+                          id="owner-username"
+                          type="text"
+                          required
+                          minLength={3}
+                          maxLength={20}
+                          className={styles.input}
+                          placeholder="ada.okonkwo"
+                          value={username}
+                          onChange={(e) =>
+                            setUsername(e.target.value.toLowerCase())
+                          }
+                        />
                       </div>
                     </div>
+
+                    <button
+                      type="submit"
+                      className={styles.primaryButton}
+                      disabled={isPending || username.trim().length < 3}
+                    >
+                      {profile.username ? "Update username" : "Claim username"}
+                    </button>
+                  </form>
+                </section>
+              </>
+            )}
+
+            {/* SECTION: CYCLE */}
+            {activeSection === "cycle" && (
+              <section className={styles.card} aria-labelledby="cycle-step">
+                <h2 id="cycle-step" className={styles.cardTitle}>
+                  Your cycle
+                </h2>
+                <p className={styles.hint}>
+                  Private to you. Your gift page shows only the ship date —
+                  never your period dates.
+                </p>
+
+                <form onSubmit={handleSaveCycle} className={styles.form}>
+                  <div className={styles.field}>
+                    <label htmlFor="last-period" className={styles.label}>
+                      Last period start date
+                    </label>
+                    <input
+                      id="last-period"
+                      type="date"
+                      required
+                      className={styles.input}
+                      value={lastPeriodStartDate}
+                      onChange={(e) => setLastPeriodStartDate(e.target.value)}
+                    />
+                  </div>
+
+                  <div className={styles.field}>
+                    <label htmlFor="cycle-length" className={styles.label}>
+                      Usual cycle length (days)
+                    </label>
+                    <input
+                      id="cycle-length"
+                      type="number"
+                      min={21}
+                      max={45}
+                      required
+                      className={styles.input}
+                      value={cycleLengthDays}
+                      onChange={(e) => setCycleLengthDays(e.target.value)}
+                    />
+                  </div>
+
+                  {profile.schedule && (
+                    <div className={styles.scheduleBox}>
+                      <div>
+                        <span className={styles.metaLabel}>Next ship date</span>
+                        <strong>{profile.schedule.shipDate}</strong>
+                      </div>
+                      <div>
+                        <span className={styles.metaLabel}>Gifting cutoff</span>
+                        <strong>{profile.schedule.giftingCutoffDate}</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className={styles.primaryButton}
+                    disabled={isPending || !lastPeriodStartDate}
+                  >
+                    Save cycle
                   </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
+                </form>
+              </section>
+            )}
+
+            {/* SECTION: DELIVERY */}
+            {activeSection === "delivery" && (
+              <>
+                {profile.waitlistedCity && (
+                  <section
+                    className={styles.waitlistCard}
+                    aria-label="City waitlist"
+                  >
+                    <span className={styles.badgeWarning}>City waitlist</span>
+                    <h2 className={styles.cardTitle}>
+                      We are not in {profile.waitlistedCity} yet
+                    </h2>
+                    <p className={styles.hint}>
+                      We saved <strong>{userEmail}</strong> on the{" "}
+                      <strong>{profile.waitlistedCity}</strong> waitlist. No
+                      share link is created until your city opens. You can
+                      switch to an open city below at any time.
+                    </p>
+                  </section>
+                )}
+
+                <section
+                  className={styles.card}
+                  aria-labelledby="address-step"
+                >
+                  <h2 id="address-step" className={styles.cardTitle}>
+                    City &amp; delivery address
+                  </h2>
+                  <p className={styles.hint}>
+                    Your address is stored privately. Givers see only your
+                    delivery zone.
+                  </p>
+
+                  <form
+                    onSubmit={handleSaveCityAddress}
+                    className={styles.form}
+                  >
+                    <div className={styles.field}>
+                      <label htmlFor="country-select" className={styles.label}>
+                        Country
+                      </label>
+                      <select
+                        id="country-select"
+                        className={styles.input}
+                        value={countryChoice}
+                        onChange={(e) => {
+                          const nextCode = e.target.value;
+                          setCountryChoice(nextCode);
+                          if (nextCode === "__other__") {
+                            setCityChoice("__other__");
+                            return;
+                          }
+                          const first = openCities.find(
+                            (c) => c.countryCode === nextCode,
+                          );
+                          setCityChoice(first?.name ?? "__other__");
+                        }}
+                      >
+                        {countries.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.name}
+                          </option>
+                        ))}
+                        <option value="__other__">Another country</option>
+                      </select>
+                    </div>
+
+                    {countryChoice !== "__other__" && (
+                      <div className={styles.field}>
+                        <label htmlFor="city-select" className={styles.label}>
+                          City
+                        </label>
+                        <select
+                          id="city-select"
+                          className={styles.input}
+                          value={cityChoice}
+                          onChange={(e) => setCityChoice(e.target.value)}
+                        >
+                          {citiesForCountry.map((c) => (
+                            <option key={c.slug} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                          <option value="__other__">
+                            My city is not listed
+                          </option>
+                        </select>
+                      </div>
+                    )}
+
+                    {cityChoice === "__other__" ? (
+                      <div className={styles.field}>
+                        <label htmlFor="other-city" className={styles.label}>
+                          Enter your city to join the waitlist
+                        </label>
+                        <input
+                          id="other-city"
+                          type="text"
+                          required
+                          className={styles.input}
+                          placeholder="Enugu, Ibadan, Kano..."
+                          value={otherCity}
+                          onChange={(e) => setOtherCity(e.target.value)}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <div className={styles.field}>
+                          <label htmlFor="addr-area" className={styles.label}>
+                            Area / neighbourhood (used to derive your public
+                            zone)
+                          </label>
+                          <input
+                            id="addr-area"
+                            type="text"
+                            required
+                            className={styles.input}
+                            placeholder="Wuse II, Lekki, New GRA..."
+                            value={area}
+                            onChange={(e) => setArea(e.target.value)}
+                          />
+                        </div>
+
+                        <div className={styles.field}>
+                          <label htmlFor="addr-street" className={styles.label}>
+                            Street address (private)
+                          </label>
+                          <input
+                            id="addr-street"
+                            type="text"
+                            required
+                            className={styles.input}
+                            placeholder="House number and street name"
+                            value={street}
+                            onChange={(e) => setStreet(e.target.value)}
+                          />
+                        </div>
+
+                        <div className={styles.field}>
+                          <label
+                            htmlFor="addr-landmark"
+                            className={styles.label}
+                          >
+                            Nearest landmark (optional, private)
+                          </label>
+                          <input
+                            id="addr-landmark"
+                            type="text"
+                            className={styles.input}
+                            placeholder="Near..."
+                            value={landmark}
+                            onChange={(e) => setLandmark(e.target.value)}
+                          />
+                        </div>
+
+                        <div className={styles.field}>
+                          <label htmlFor="addr-note" className={styles.label}>
+                            Delivery note (optional, private)
+                          </label>
+                          <input
+                            id="addr-note"
+                            type="text"
+                            className={styles.input}
+                            placeholder="Call on arrival"
+                            value={deliveryNote}
+                            onChange={(e) => setDeliveryNote(e.target.value)}
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <button
+                      type="submit"
+                      className={styles.primaryButton}
+                      disabled={isPending}
+                    >
+                      {cityChoice === "__other__"
+                        ? "Join city waitlist"
+                        : "Save private address"}
+                    </button>
+                  </form>
+                </section>
+              </>
+            )}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

@@ -124,58 +124,28 @@ export default async function MyListPage({
     }),
   );
 
+  const rawTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  const initialSection =
+    rawTab === "basket" ||
+    rawTab === "details" ||
+    rawTab === "link" ||
+    rawTab === "cycle" ||
+    rawTab === "delivery"
+      ? rawTab
+      : "basket";
+
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.headerInner}>
-          <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
-            <Image
-              src="/brand/logo-mark-sm.png"
-              alt="Gumdrup"
-              width={96}
-              height={42}
-              priority
-              className={styles.brandLogo}
-            />
-          </Link>
-
-          <nav className={styles.nav} aria-label="Account navigation">
-            <Link href="/my-list/history" className={styles.ghostButton}>
-              History &amp; Top Carer
-            </Link>
-            {(actor.role === "root" || actor.role === "location_admin") && (
-              <Link href="/admin" className={styles.ghostButton}>
-                Admin
-              </Link>
-            )}
-            <form action={handleSignOut} className={styles.inlineForm}>
-              <button type="submit" className={styles.ghostButton}>
-                Sign out
-              </button>
-            </form>
-          </nav>
-        </div>
-      </header>
-
-      <main className={styles.main}>
-        <div className={styles.intro}>
-          <h1 className={styles.pageTitle}>Your Gumdrup list</h1>
-          <p className={styles.pageSubtitle}>
-            Manage your link, private cycle dates, delivery address, header
-            image, and care items.
-          </p>
-        </div>
-
-        <MyListWorkspace
-          userEmail={actor.email}
-          initialProfile={profile}
-          openCities={serializedOpenCities}
-          initialCityCatalogue={cityCatalogue}
-          itemsPerListCap={settings.itemsPerList}
-          headerImageMaxSizeBytes={settings.headerImageMaxSizeBytes}
-          usernameChangeLimitDays={settings.usernameChangeLimitDays}
-        />
-      </main>
-    </div>
+    <MyListWorkspace
+      userEmail={actor.email}
+      isAdmin={actor.role === "root" || actor.role === "location_admin"}
+      signOutAction={handleSignOut}
+      initialSection={initialSection}
+      initialProfile={profile}
+      openCities={serializedOpenCities}
+      initialCityCatalogue={cityCatalogue}
+      itemsPerListCap={settings.itemsPerList}
+      headerImageMaxSizeBytes={settings.headerImageMaxSizeBytes}
+      usernameChangeLimitDays={settings.usernameChangeLimitDays}
+    />
   );
 }

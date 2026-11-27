@@ -1,41 +1,48 @@
 /* Admin screens use body font (Onest) only.
-   Mobile-first at 360px: single column, >=44px touch targets, zero horizontal overflow.
-   Scales cleanly to a spacious desktop dashboard layout on wider screens.
-   Flat, warm tonal hierarchy — no gradients, no drop shadows, no cluttered card borders. */
+   Mobile-first at 360px: compact top bar + retractable slide-over sidebar drawer,
+   >=44px touch targets, zero horizontal overflow.
+   Scales cleanly to a persistent left sidebar on desktop (>=900px).
+   Flat tonal hierarchy — no gradients, no drop shadows, hairlines only for structural dividers. */
 
 .shell {
   --font-heading: var(--font-body);
   font-family: var(--font-body);
-  min-height: 100vh;
+  min-height: 100dvh;
   background-color: var(--color-bg);
   color: var(--color-text);
   overflow-x: clip;
 }
 
-.topbar {
+.mobileBar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   background-color: var(--color-surface);
-}
-
-.topbarInner {
-  width: 100%;
-  max-width: var(--container-wide);
-  margin: 0 auto;
-  padding: var(--space-3) var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.brandRow {
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-3);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
-  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.menuButton,
+.closeButton {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .brandLink {
-  font-size: 1.075rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--color-text);
   text-decoration: none;
@@ -51,50 +58,164 @@
 }
 
 .rolePill {
-  background-color: var(--color-success-bg);
-  color: var(--color-success-text);
-  font-size: 0.75rem;
+  background-color: var(--color-panel);
+  color: var(--color-text);
+  font-size: 0.74rem;
   font-weight: 700;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   white-space: nowrap;
 }
 
-.nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: center;
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  border: none;
+  padding: 0;
+  background-color: rgba(31, 15, 24, 0.45);
+  cursor: pointer;
 }
 
-.navLink,
-.signOutButton {
-  min-height: var(--touch-target);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill);
-  border: none;
+.layoutBody {
+  display: flex;
+  min-height: calc(100dvh - 61px);
+  width: 100%;
+}
+
+.sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 40;
+  width: 272px;
+  max-width: 84vw;
+  background-color: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow-y: auto;
+  transform: translateX(-100%);
+  transition: transform 0.2s ease;
+}
+
+.sidebarOpen {
+  transform: translateX(0);
+}
+
+.sidebarHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.sidebarAccount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
   background-color: var(--color-bg);
+}
+
+.sidebarEmail {
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  word-break: break-all;
+}
+
+.sidebarNav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  flex: 1;
+}
+
+.navGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.navGroupLabel {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.navLink {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
   color: var(--color-text);
-  font-size: 0.9rem;
+  font-size: 0.94rem;
   font-weight: 600;
   text-decoration: none;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.navLink:hover {
+  background-color: var(--color-bg);
+}
+
+.navLinkActive {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-weight: 700;
+}
+
+.navLinkActive:hover {
+  background-color: var(--color-panel);
+}
+
+.sidebarFooter {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .signOutForm {
   margin: 0;
+  flex: 1;
+}
+
+.signOutButton {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: none;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .main {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   max-width: var(--container-wide);
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-8);
 }
 
+/* Overview cards (used by /admin/page.tsx) */
 .overviewGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -114,12 +235,14 @@
 .cardTitle {
   font-size: 1.15rem;
   font-weight: 700;
+  margin: 0;
 }
 
 .cardCopy {
   color: var(--color-text-muted);
   font-size: 0.95rem;
   word-break: break-word;
+  margin: 0;
 }
 
 .metaList {
@@ -170,17 +293,6 @@
 }
 
 @media (min-width: 768px) {
-  .topbarInner {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-3) var(--space-6);
-  }
-
-  .main {
-    padding: var(--space-7) var(--space-6) var(--space-8);
-  }
-
   .overviewGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-5);
@@ -189,5 +301,39 @@
   .primaryLink {
     width: auto;
     align-self: flex-start;
+  }
+}
+
+@media (min-width: 900px) {
+  .mobileBar,
+  .backdrop,
+  .closeButton {
+    display: none;
+  }
+
+  .layoutBody {
+    min-height: 100dvh;
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    width: 252px;
+    max-width: none;
+    flex-shrink: 0;
+    transform: none;
+    transition: none;
+    z-index: 10;
+  }
+
+  .main {
+    padding: var(--space-7) var(--space-6) var(--space-8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
   }
 }
