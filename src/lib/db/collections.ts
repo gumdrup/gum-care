@@ -13,6 +13,16 @@ export const COLLECTION_NAMES = {
   catalogueProducts: "catalogue_products",
   wishlists: "wishlists",
   packages: "packages",
+  giftItems: "gift_items",
+  orders: "orders",
+  paymentEvents: "payment_events",
+  refundDues: "refund_dues",
+  reminderConsents: "reminder_consents",
+  vendors: "vendors",
+  vendorPayables: "vendor_payables",
+  addressAccessLogs: "address_access_logs",
+  packageAlerts: "package_alerts",
+  reminderDeliveries: "reminder_deliveries",
 } as const;
 
 export interface UserDocument {
@@ -32,6 +42,8 @@ export interface AdminAssignmentDocument {
   role: "location_admin";
   cities: string[];
   zones: string[];
+  /** Optional flat commission per delivered package in integer kobo. Falls back to settings default. */
+  defaultCommissionKobo?: number | null;
   active: boolean;
   invitedByEmail: string;
   createdAt: Date;
@@ -114,6 +126,15 @@ export interface RecipientProfileDocument {
   address: PrivateAddress | null;
   waitlistedCity: string | null;
   headerImage: HeaderImageRecord | null;
+  /** Private by default. When true, shows Top Carer badge on her public /[username] page. */
+  showTopCarerPublicly?: boolean;
+  /** Opt-in (off by default) for "Buy it for myself" email reminders 10 days before ship date. */
+  selfBuyReminderConsent?: {
+    optedIn: boolean;
+    textVersion: string;
+    consentedAt: Date;
+    cancelledAt: Date | null;
+  } | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -164,6 +185,17 @@ export interface WishlistDocument {
 
 export type PackageStatus = "open" | "locked" | "shipped" | "delivered";
 
+export type FulfilmentStatus =
+  | "collecting"
+  | "open"
+  | "claimed"
+  | "vendor_assigned"
+  | "vendor_paid"
+  | "packed"
+  | "out_for_delivery"
+  | "delivered"
+  | "failed";
+
 export interface PackageDocument {
   _id?: ObjectId;
   userId: string;
@@ -174,9 +206,222 @@ export interface PackageDocument {
   citySlug: string;
   zone: string;
   status: PackageStatus;
+  /** Phase 4 fulfilment workflow status. Starts as "collecting" until basket full or cutoff passes with >=1 paid item. */
+  fulfilmentStatus?: FulfilmentStatus;
+  openedAt?: Date | null;
+  claimedByEmail?: string | null;
+  claimedAt?: Date | null;
+  vendorId?: string | null;
+  vendorName?: string | null;
+  vendorAssignedAt?: Date | null;
+  vendorPaidAt?: Date | null;
+  packedAt?: Date | null;
+  outForDeliveryAt?: Date | null;
+  deliveredAt?: Date | null;
+  failedAt?: Date | null;
+  failureReason?: string | null;
+  /** Projected/earned flat commission in integer kobo. */
+  commissionKobo?: number | null;
+  /** Optional root override for this specific package (integer kobo). */
+  commissionOverrideKobo?: number | null;
+  commissionEarnedAt?: Date | null;
+  vendorCostKobo?: number | null;
   totalValueKobo: number;
+  /** Order whose payment covered this package's delivery fee (charged once per package). */
+  deliveryCoveredByOrderId?: string | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export type GiftItemStatus = "free" | "held" | "gifted";
+
+/** One lockable slot per (package, product). Locks are taken with atomic conditional updates. */
+export interface GiftItemDocument {
+  _id?: ObjectId;
+  packageId: string;
+  productId: string;
+  status: GiftItemStatus;
+  holdToken: string | null;
+  holdExpiresAt: Date | null;
+  orderId: string | null;
+  giftedAt: Date | null;
+  updatedAt: Date;
+}
+
+export type OrderStatus = "pending" | "paid" | "failed" | "needs_review";
+export type OrderLineStatus = "pending" | "gifted" | "refund_due" | "rolled";
+export type OrderPayerType = "giver" | "owner";
+
+export interface OrderLine {
+  productId: string;
+  name: string;
+  priceKobo: number;
+  serviceFeeKobo: number;
+  status: OrderLineStatus;
+  packageId: string;
+}
+
+/** Settings values the order was charged under, so later setting changes never alter it. */
+export interface OrderFeeSnapshot {
+  serviceFeeTiers: {
+    firstTierLimitKobo: number;
+    firstTierRatePercent: number;
+    aboveTierRatePercent: number;
+    roundingStepKobo: number;
+  };
+  deliveryFeeKobo: number;
+  itemsPerBasket: number;
+  holdMinutes: number;
+  paymentHoldMinutes: number;
+}
+
+export interface OrderDocument {
+  _id?: ObjectId;
+  reference: string;
+  packageId: string;
+  ownerUserId: string;
+  payerType: OrderPayerType;
+  status: OrderStatus;
+  holdToken: string;
+  giver: {
+    displayName: string | null;
+    anonymous: boolean;
+    /** Anonymous givers are excluded from Top Carer unless they explicitly opt in. */
+    topCarerOptIn?: boolean;
+    note: string | null;
+    /** Private. Used for the receipt and (only with consent) reminders. */
+    email: string;
+  };
+  lines: OrderLine[];
+  itemsSubtotalKobo: number;
+  serviceFeeKobo: number;
+  deliveryFeeKobo: number;
+  deliveryIncluded: boolean;
+  totalKobo: number;
+  snapshot: OrderFeeSnapshot;
+  reminderConsent: { given: boolean; textVersion: string; at: Date } | null;
+  provider: string;
+  providerSessionId: string | null;
+  createdAt: Date;
+  paidAt: Date | null;
+}
+
+export interface PaymentEventDocument {
+  _id?: ObjectId;
+  eventId: string;
+  reference: string;
+  type: string;
+  receivedAt: Date;
+}
+
+export type RefundDueKind =
+  | "item_unavailable"
+  | "delivery_not_needed"
+  | "amount_mismatch";
+export type RefundDueStatus = "due" | "rolled" | "refunded";
+
+export interface RefundDueDocument {
+  _id?: ObjectId;
+  orderId: string;
+  reference: string;
+  /** Empty string for non-item refunds (delivery, amount mismatch). */
+  productId: string;
+  productName: string;
+  kind: RefundDueKind;
+  amountKobo: number;
+  giverEmail: string;
+  status: RefundDueStatus;
+  note: string | null;
+  createdAt: Date;
+  resolvedAt: Date | null;
+}
+
+export interface ReminderConsentDocument {
+  _id?: ObjectId;
+  orderId: string;
+  email: string;
+  emailNormalized?: string;
+  ownerUserId: string;
+  /** Product IDs the giver paid for last time, used for one-tap "Fill basket". */
+  lastProductIds?: string[];
+  textVersion: string;
+  consentedAt: Date;
+  cancelledAt?: Date | null;
+}
+
+export type ReminderDeliveryKind = "giver" | "owner";
+
+export interface ReminderDeliveryDocument {
+  _id?: ObjectId;
+  packageId: string;
+  kind: ReminderDeliveryKind;
+  recipientEmailNormalized: string;
+  channel: string;
+  sentAt: Date;
+}
+
+export interface VendorDocument {
+  _id?: ObjectId;
+  ownerAdminEmail: string;
+  city: string;
+  citySlug: string;
+  name: string;
+  address: string;
+  phone: string;
+  /** AES-256-GCM ciphertext of VendorBankDetails. Never sent to non-root sessions. */
+  bankDetailsEncrypted: string;
+  bankName: string;
+  bankLast4: string;
+  /** Map of catalogue productId -> agreed vendor unit cost in integer kobo. */
+  itemPricesKobo: Record<string, number>;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface VendorPayableLine {
+  productId: string;
+  name: string;
+  quantity: number;
+  unitCostKobo: number;
+  lineTotalKobo: number;
+}
+
+export type VendorPayableStatus = "unpaid" | "paid";
+
+export interface VendorPayableDocument {
+  _id?: ObjectId;
+  packageId: string;
+  vendorId: string;
+  vendorName: string;
+  city: string;
+  citySlug: string;
+  ownerAdminEmail: string;
+  lines: VendorPayableLine[];
+  totalCostKobo: number;
+  status: VendorPayableStatus;
+  paymentReference: string | null;
+  paidByEmail: string | null;
+  paidAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface AddressAccessLogDocument {
+  _id?: ObjectId;
+  packageId: string;
+  adminEmail: string;
+  adminRole: "root" | "location_admin";
+  viewedAt: Date;
+}
+
+export interface PackageAlertDocument {
+  _id?: ObjectId;
+  packageId: string;
+  recipientEmail: string;
+  recipientRole: "root" | "location_admin";
+  channel: string;
+  sentAt: Date;
 }
 
 export function getCollections(db: Db): {
@@ -192,6 +437,16 @@ export function getCollections(db: Db): {
   catalogueProducts: Collection<CatalogueProductDocument>;
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
+  giftItems: Collection<GiftItemDocument>;
+  orders: Collection<OrderDocument>;
+  paymentEvents: Collection<PaymentEventDocument>;
+  refundDues: Collection<RefundDueDocument>;
+  reminderConsents: Collection<ReminderConsentDocument>;
+  vendors: Collection<VendorDocument>;
+  vendorPayables: Collection<VendorPayableDocument>;
+  addressAccessLogs: Collection<AddressAccessLogDocument>;
+  packageAlerts: Collection<PackageAlertDocument>;
+  reminderDeliveries: Collection<ReminderDeliveryDocument>;
 } {
   return {
     users: db.collection<UserDocument>(COLLECTION_NAMES.users),
@@ -220,5 +475,27 @@ export function getCollections(db: Db): {
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),
+    giftItems: db.collection<GiftItemDocument>(COLLECTION_NAMES.giftItems),
+    orders: db.collection<OrderDocument>(COLLECTION_NAMES.orders),
+    paymentEvents: db.collection<PaymentEventDocument>(
+      COLLECTION_NAMES.paymentEvents,
+    ),
+    refundDues: db.collection<RefundDueDocument>(COLLECTION_NAMES.refundDues),
+    reminderConsents: db.collection<ReminderConsentDocument>(
+      COLLECTION_NAMES.reminderConsents,
+    ),
+    vendors: db.collection<VendorDocument>(COLLECTION_NAMES.vendors),
+    vendorPayables: db.collection<VendorPayableDocument>(
+      COLLECTION_NAMES.vendorPayables,
+    ),
+    addressAccessLogs: db.collection<AddressAccessLogDocument>(
+      COLLECTION_NAMES.addressAccessLogs,
+    ),
+    packageAlerts: db.collection<PackageAlertDocument>(
+      COLLECTION_NAMES.packageAlerts,
+    ),
+    reminderDeliveries: db.collection<ReminderDeliveryDocument>(
+      COLLECTION_NAMES.reminderDeliveries,
+    ),
   };
 }

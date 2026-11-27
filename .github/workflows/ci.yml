@@ -27,10 +27,17 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Run tests
+      - name: Run full test suite (including authz matrix, redaction, secrets, and load tests)
         run: npm test
 
       - name: Build Next.js app
         run: npm run build
         env:
           AUTH_SECRET: ci-build-placeholder-secret-32-chars-min
+
+      - name: Audit client build output for leaked server secrets
+        run: |
+          if grep -rnE "(FIELD_ENCRYPTION_KEY|BACHS_API_KEY|BACHS_WEBHOOK_SECRET|MONGODB_URI|SMTP_URL|sk_live_|sk-proj-)" .next/static/; then
+            echo "BLOCKING: Server secret reference found in client bundle (.next/static)!"
+            exit 1
+          fi

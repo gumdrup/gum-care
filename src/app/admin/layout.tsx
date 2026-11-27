@@ -36,13 +36,13 @@ export default async function AdminLayout({
             <Link href="/admin" className={styles.brandLink}>
               <Image
                 src="/brand/logo-mark-sm.png"
-                alt="Gumdrup logo"
-                width={38}
-                height={22}
+                alt="Gumdrup"
+                width={88}
+                height={38}
                 priority
                 className={styles.brandLogo}
               />
-              <span>Gumdrup Admin</span>
+              <span>Admin</span>
             </Link>
             <span className={styles.rolePill}>
               {actor.role === "root" ? "Root admin" : "Location admin"}
@@ -53,10 +53,31 @@ export default async function AdminLayout({
             <Link href="/admin" className={styles.navLink}>
               Overview
             </Link>
+            <Link href="/admin/packages" className={styles.navLink}>
+              Packages
+            </Link>
+            <Link href="/admin/vendors" className={styles.navLink}>
+              Vendors
+            </Link>
+            <Link href="/admin/earnings" className={styles.navLink}>
+              Earnings
+            </Link>
             {actor.role === "root" && (
               <>
+                <Link href="/admin/payables" className={styles.navLink}>
+                  Payables
+                </Link>
+                <Link href="/admin/team" className={styles.navLink}>
+                  Team
+                </Link>
+                <Link href="/admin/cities" className={styles.navLink}>
+                  Cities
+                </Link>
                 <Link href="/admin/catalogue" className={styles.navLink}>
                   Catalogue
+                </Link>
+                <Link href="/admin/refunds" className={styles.navLink}>
+                  Refunds
                 </Link>
                 <Link href="/admin/settings" className={styles.navLink}>
                   Settings

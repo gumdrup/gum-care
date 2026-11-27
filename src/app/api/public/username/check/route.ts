@@ -1,9 +1,30 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
+import { getClientIp, publicLookupLimiter } from "@/lib/rate-limit";
 import { validateUsername } from "@/lib/username/rules";
 
 export async function GET(request: Request): Promise<NextResponse> {
+  const decision = publicLookupLimiter.check(
+    `username-check:${getClientIp(request.headers)}`,
+  );
+  if (!decision.allowed) {
+    return NextResponse.json(
+      {
+        available: false,
+        code: "RATE_LIMITED",
+        error: "Too many username checks. Please wait a moment.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(decision.retryAfterSeconds),
+          "X-Robots-Tag": "noindex, nofollow",
+        },
+      },
+    );
+  }
+
   const url = new URL(request.url);
   const raw = url.searchParams.get("username") ?? "";
   const validation = validateUsername(raw);

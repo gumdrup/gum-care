@@ -20,16 +20,15 @@ export default async function HomePage() {
     <main className={styles.main}>
       <section className={styles.hero} aria-labelledby="hero-heading">
         <header className={styles.navbar}>
-          <Link href="/" className={styles.brandLockup}>
+          <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
             <Image
               src="/brand/logo-mark-sm.png"
-              alt="Gumdrup logo"
-              width={44}
-              height={26}
+              alt="Gumdrup"
+              width={110}
+              height={48}
               priority
               className={styles.brandLogo}
             />
-            <span className={styles.brand}>Gumdrup</span>
           </Link>
 
           <nav className={styles.navActions} aria-label="Primary navigation">

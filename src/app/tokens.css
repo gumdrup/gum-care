@@ -1,7 +1,10 @@
 /*
- * Gumdrup Design Tokens — Single source of truth from the PRD Design section.
+ * Gumdrup Design Tokens — Single source of truth.
  * Never scatter raw hex color values outside this file.
- * Never use red anywhere in the UI.
+ * Rules:
+ * - Blush-white (#FFF7F8) text on brand pink (#FF77B3) primary buttons.
+ * - Never use brand pink for small text in light mode — use berry (#B8205F).
+ * - Never use red anywhere in the UI.
  */
 
 :root {
@@ -15,21 +18,23 @@
     var(--font-bodoni-moda), Georgia, serif, var(--font-currency-fallback);
   --font-body: var(--font-onest), var(--font-currency-fallback);
 
-  /* Backgrounds */
-  --color-bg: #fdf8f0;
-  --color-surface: #f7f0e2;
-  --color-border: #eadfc9;
+  /* Backgrounds & surfaces */
+  --color-bg: #fff7f8;
+  --color-surface: #ffffff;
+  --color-panel: #f9dae0;
+  --color-border: #f2c9d3;
 
-  /* Primary (dark forest text on peach buttons — never white) */
-  --color-primary: #ffc9a3;
-  --color-on-primary: #14301f;
+  /* Primary (blush-white text on brand pink buttons) */
+  --color-primary: #ff77b3;
+  --color-on-primary: #fff7f8;
 
-  /* Text */
-  --color-text: #14301f;
-  --color-text-muted: #7a7268;
-  --color-accent-link: #a64f24;
+  /* Text (plum headings/body, muted plum secondary, berry links/small accents) */
+  --color-text: #3b1230;
+  --color-text-muted: #7a5a68;
+  --color-accent-link: #b8205f;
 
-  /* Accents & semantic states (no red) */
+  /* Secondary illustration & semantic states (no red) */
+  --color-peach: #ffc9a3;
   --color-lavender: #d9cce8;
   --color-success-text: #2f6b4f;
   --color-success-bg: #e3f0e3;
@@ -61,18 +66,20 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-bg: #1c1712;
-  --color-surface: #2a231b;
-  --color-border: #3e342a;
+  --color-bg: #1f0f18;
+  --color-surface: #2d1823;
+  --color-panel: #3a1f2e;
+  --color-border: #4d2c3d;
 
-  --color-primary: #ffc9a3;
-  --color-on-primary: #14301f;
+  --color-primary: #ff77b3;
+  --color-on-primary: #fff7f8;
 
-  --color-text: #f7efe2;
-  --color-text-muted: #b8ae9e;
-  --color-accent-link: #ffc9a3;
+  --color-text: #fbeaf0;
+  --color-text-muted: #c9a7b6;
+  --color-accent-link: #ff9ec9;
 
-  --color-lavender: #4b4059;
+  --color-peach: #ffc9a3;
+  --color-lavender: #4b3856;
   --color-success-text: #b9dec8;
   --color-success-bg: #1e3328;
   --color-warning-text: #f6d88c;
@@ -83,18 +90,20 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --color-bg: #1c1712;
-    --color-surface: #2a231b;
-    --color-border: #3e342a;
+    --color-bg: #1f0f18;
+    --color-surface: #2d1823;
+    --color-panel: #3a1f2e;
+    --color-border: #4d2c3d;
 
-    --color-primary: #ffc9a3;
-    --color-on-primary: #14301f;
+    --color-primary: #ff77b3;
+    --color-on-primary: #fff7f8;
 
-    --color-text: #f7efe2;
-    --color-text-muted: #b8ae9e;
-    --color-accent-link: #ffc9a3;
+    --color-text: #fbeaf0;
+    --color-text-muted: #c9a7b6;
+    --color-accent-link: #ff9ec9;
 
-    --color-lavender: #4b4059;
+    --color-peach: #ffc9a3;
+    --color-lavender: #4b3856;
     --color-success-text: #b9dec8;
     --color-success-bg: #1e3328;
     --color-warning-text: #f6d88c;

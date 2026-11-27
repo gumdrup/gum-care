@@ -1,4 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "schedules": {
+    "open-packages": {
+      "schedule": "0 * * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/open-packages",
+      "requestMethod": "POST"
+    },
+    "due-reminders": {
+      "schedule": "0 * * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/reminders",
+      "requestMethod": "POST"
+    }
+  }
 }

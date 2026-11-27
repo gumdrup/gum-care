@@ -762,6 +762,12 @@ export function GuestOnboardingFlow({
                   value={phone}
                   onChange={setPhone}
                 />
+                <span className={styles.fieldHint}>
+                  Used only to coordinate delivery of your care package — shared
+                  solely with your assigned dispatcher until delivery, never
+                  shown to givers. You can delete your data anytime from
+                  History.
+                </span>
               </div>
 
               <div className={styles.field}>

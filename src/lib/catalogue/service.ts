@@ -146,6 +146,7 @@ function serializeProduct(
 
 export interface CatalogueStore {
   listAll(): Promise<CatalogueProductDocument[]>;
+  listSuppliedProductIdsForCity?(citySlug: string): Promise<Set<string>>;
   seedIfEmpty(
     items: Array<Omit<CatalogueProductDocument, "_id" | "createdAt" | "updatedAt">>,
     now: Date,
@@ -168,6 +169,28 @@ function createMongoCatalogueStore(): CatalogueStore {
       const db = await getDb();
       const { catalogueProducts } = getCollections(db);
       return catalogueProducts.find({}).sort({ name: 1 }).toArray();
+    },
+
+    async listSuppliedProductIdsForCity(citySlug) {
+      const db = await getDb();
+      const { vendors } = getCollections(db);
+      const cityVendors = await vendors
+        .find({ citySlug, active: true })
+        .project<{ itemPricesKobo?: Record<string, number> }>({
+          itemPricesKobo: 1,
+        })
+        .toArray();
+      const supplied = new Set<string>();
+      for (const vendor of cityVendors) {
+        for (const [productId, priceKobo] of Object.entries(
+          vendor.itemPricesKobo ?? {},
+        )) {
+          if (typeof priceKobo === "number" && Number.isInteger(priceKobo) && priceKobo > 0) {
+            supplied.add(productId);
+          }
+        }
+      }
+      return supplied;
     },
 
     async seedIfEmpty(items, now) {
@@ -259,7 +282,8 @@ export async function listCatalogueProducts(
 }
 
 /**
- * Returns only active catalogue products enabled with a valid price for her city.
+ * Returns only active catalogue products enabled with a valid price for her city
+ * AND supplied by at least one active vendor in that city (PRD Catalogue ownership).
  */
 export async function listCatalogueForCity(
   cityNameOrSlug: string,
@@ -268,11 +292,19 @@ export async function listCatalogueForCity(
   const citySlug = slugifyCityName(cityNameOrSlug);
   if (!citySlug) return [];
 
-  const all = await listCatalogueProducts(deps);
+  const store = deps.store ?? createMongoCatalogueStore();
+  const [all, suppliedIds] = await Promise.all([
+    listCatalogueProducts({ ...deps, store }),
+    store.listSuppliedProductIdsForCity
+      ? store.listSuppliedProductIdsForCity(citySlug)
+      : Promise.resolve(null),
+  ]);
+
   const items: CityCatalogueItem[] = [];
 
   for (const product of all) {
     if (!product.active) continue;
+    if (suppliedIds !== null && !suppliedIds.has(product.id)) continue;
     const priceKobo = product.cityPricesKobo[citySlug];
     if (typeof priceKobo === "number" && Number.isInteger(priceKobo) && priceKobo > 0) {
       items.push({

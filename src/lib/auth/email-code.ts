@@ -183,13 +183,13 @@ export function createSmtpEmailCodeSender(): EmailCodeSender {
       ].join("\n");
 
       const html = `
-        <div style="font-family: Onest, Arial, sans-serif; background: #FDF8F0; color: #14301F; padding: 24px; border-radius: 16px; max-width: 460px;">
-          <h1 style="margin: 0 0 12px; font-size: 20px; color: #14301F;">Sign in to Gumdrup</h1>
-          <p style="margin: 0 0 16px; color: #14301F; line-height: 1.5;">Use this 6-digit code to sign in:</p>
-          <div style="background: #F7F0E2; border-radius: 12px; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #14301F;">
+        <div style="font-family: Onest, Arial, sans-serif; background: #FFF7F8; color: #3B1230; padding: 24px; border-radius: 16px; max-width: 460px;">
+          <h1 style="margin: 0 0 12px; font-size: 20px; color: #3B1230;">Sign in to Gumdrup</h1>
+          <p style="margin: 0 0 16px; color: #3B1230; line-height: 1.5;">Use this 6-digit code to sign in:</p>
+          <div style="background: #F9DAE0; border-radius: 12px; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #3B1230;">
             ${code}
           </div>
-          <p style="margin: 16px 0 0; font-size: 13px; color: #7A7268; line-height: 1.5;">
+          <p style="margin: 16px 0 0; font-size: 13px; color: #7A5A68; line-height: 1.5;">
             This code expires in ${expiresMinutes} minutes. If you did not request it, you can safely ignore this message.
           </p>
         </div>

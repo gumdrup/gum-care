@@ -35,6 +35,16 @@ async function createAllIndexes(db: Db): Promise<void> {
     catalogueProducts,
     wishlists,
     packages,
+    giftItems,
+    orders,
+    paymentEvents,
+    refundDues,
+    reminderConsents,
+    vendors,
+    vendorPayables,
+    addressAccessLogs,
+    packageAlerts,
+    reminderDeliveries,
   } = getCollections(db);
 
   await Promise.all([
@@ -125,6 +135,92 @@ async function createAllIndexes(db: Db): Promise<void> {
     packages.createIndex(
       { citySlug: 1, status: 1 },
       { name: "packages_city_status" },
+    ),
+    // One lock slot per product per package: the atomic hold/gift updates rely on this.
+    giftItems.createIndex(
+      { packageId: 1, productId: 1 },
+      { unique: true, name: "gift_items_package_product_unique" },
+    ),
+    giftItems.createIndex(
+      { holdToken: 1, packageId: 1 },
+      { name: "gift_items_hold_token" },
+    ),
+    // Unique payment reference makes the payment webhook idempotent.
+    orders.createIndex(
+      { reference: 1 },
+      { unique: true, name: "orders_reference_unique" },
+    ),
+    orders.createIndex(
+      { ownerUserId: 1, createdAt: -1 },
+      { name: "orders_owner_created" },
+    ),
+    paymentEvents.createIndex(
+      { eventId: 1 },
+      { unique: true, name: "payment_events_event_id_unique" },
+    ),
+    paymentEvents.createIndex(
+      { reference: 1 },
+      { name: "payment_events_reference" },
+    ),
+    refundDues.createIndex(
+      { orderId: 1, kind: 1, productId: 1 },
+      { unique: true, name: "refund_dues_order_kind_product_unique" },
+    ),
+    refundDues.createIndex(
+      { status: 1, createdAt: -1 },
+      { name: "refund_dues_status_created" },
+    ),
+    reminderConsents.createIndex(
+      { orderId: 1 },
+      { unique: true, name: "reminder_consents_order_unique" },
+    ),
+    packages.createIndex(
+      { fulfilmentStatus: 1, citySlug: 1 },
+      { name: "packages_fulfilment_city" },
+    ),
+    packages.createIndex(
+      { claimedByEmail: 1, fulfilmentStatus: 1 },
+      { name: "packages_claimed_fulfilment" },
+    ),
+    vendors.createIndex(
+      { ownerAdminEmail: 1, citySlug: 1 },
+      { name: "vendors_owner_city" },
+    ),
+    vendors.createIndex(
+      { citySlug: 1, active: 1 },
+      { name: "vendors_city_active" },
+    ),
+    vendorPayables.createIndex(
+      { packageId: 1 },
+      { unique: true, name: "vendor_payables_package_unique" },
+    ),
+    vendorPayables.createIndex(
+      { vendorId: 1, status: 1 },
+      { name: "vendor_payables_vendor_status" },
+    ),
+    vendorPayables.createIndex(
+      { status: 1, createdAt: -1 },
+      { name: "vendor_payables_status_created" },
+    ),
+    addressAccessLogs.createIndex(
+      { packageId: 1, viewedAt: -1 },
+      { name: "address_access_logs_package_viewed" },
+    ),
+    addressAccessLogs.createIndex(
+      { adminEmail: 1, viewedAt: -1 },
+      { name: "address_access_logs_admin_viewed" },
+    ),
+    packageAlerts.createIndex(
+      { packageId: 1, recipientEmail: 1 },
+      { unique: true, name: "package_alerts_package_recipient_unique" },
+    ),
+    reminderConsents.createIndex(
+      { ownerUserId: 1, emailNormalized: 1 },
+      { name: "reminder_consents_owner_email" },
+    ),
+    reminderDeliveries.createIndex(
+      { packageId: 1, kind: 1, recipientEmailNormalized: 1 },
+      { unique: true, name: "reminder_deliveries_pkg_kind_recipient_unique" },
     ),
   ]);
 }

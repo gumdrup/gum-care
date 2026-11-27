@@ -2,9 +2,9 @@ import type { NextResponse } from "next/server";
 import { handleGetPublicList } from "./handlers";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ username: string }> },
 ): Promise<NextResponse> {
   const { username } = await context.params;
-  return handleGetPublicList(username);
+  return handleGetPublicList(username, { request });
 }

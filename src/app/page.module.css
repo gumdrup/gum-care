@@ -1,6 +1,6 @@
 .main {
   --cream: var(--color-bg);
-  --sand: var(--color-surface);
+  --sand: var(--color-panel);
   --peach: var(--color-primary);
   --on-peach: var(--color-on-primary);
   --forest: var(--color-text);
@@ -8,14 +8,14 @@
   --lavender: var(--color-lavender);
   --sage: var(--color-success-text);
   --body-text: var(--color-text-muted);
-  --card-bg: #fffdf8;
-  --track-bg: #f3e6d6;
-  --wave-back: #f7f0e2;
-  --wave-front: #f3e6d6;
-  --pill-bg: #14301f;
-  --pill-text: #fdf8f0;
-  --highlight-bg: var(--peach);
-  --secondary-hover: #efe5d2;
+  --card-bg: var(--color-surface);
+  --track-bg: var(--color-panel);
+  --wave-back: var(--color-panel);
+  --wave-front: var(--color-border);
+  --pill-bg: #3b1230;
+  --pill-text: #fff7f8;
+  --highlight-bg: var(--color-panel);
+  --secondary-hover: var(--color-border);
 
   min-height: 100vh;
   background: var(--cream);
@@ -25,11 +25,11 @@
 :global(:root[data-theme="dark"]) .main {
   --card-bg: var(--color-surface);
   --track-bg: var(--color-border);
-  --wave-back: #261f18;
-  --wave-front: #2e261d;
+  --wave-back: #281420;
+  --wave-front: #341b29;
   --pill-bg: var(--color-surface);
   --pill-text: var(--color-text);
-  --highlight-bg: rgba(255, 201, 163, 0.28);
+  --highlight-bg: rgba(255, 119, 179, 0.28);
   --secondary-hover: var(--color-border);
 }
 
@@ -37,11 +37,11 @@
   :global(:root:not([data-theme="light"])) .main {
     --card-bg: var(--color-surface);
     --track-bg: var(--color-border);
-    --wave-back: #261f18;
-    --wave-front: #2e261d;
+    --wave-back: #281420;
+    --wave-front: #341b29;
     --pill-bg: var(--color-surface);
     --pill-text: var(--color-text);
-    --highlight-bg: rgba(255, 201, 163, 0.28);
+    --highlight-bg: rgba(255, 119, 179, 0.28);
     --secondary-hover: var(--color-border);
   }
 }
@@ -209,7 +209,7 @@
   background: var(--peach);
   color: var(--on-peach);
   font-size: 18px;
-  box-shadow: 0 10px 24px rgba(255, 150, 90, 0.35);
+  box-shadow: 0 10px 24px rgba(255, 119, 179, 0.34);
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease;
@@ -217,7 +217,7 @@
 
 .heroCta:hover {
   transform: translateY(-2px);
-  box-shadow: 0 14px 28px rgba(255, 150, 90, 0.42);
+  box-shadow: 0 14px 28px rgba(255, 119, 179, 0.44);
 }
 
 .heroSecondaryCta {
@@ -319,7 +319,7 @@
   overflow: hidden;
   border-radius: 999px 999px 36px 36px;
   background: var(--sand);
-  box-shadow: 0 32px 60px rgba(20, 48, 31, 0.2);
+  box-shadow: 0 32px 60px rgba(59, 18, 48, 0.18);
 }
 
 .archImage {
@@ -359,7 +359,7 @@
   top: 56%;
   width: 3%;
   aspect-ratio: 1 / 1;
-  background: var(--peach);
+  background: var(--color-peach);
 }
 
 /* ---------- Floating cards ---------- */
@@ -370,7 +370,7 @@
   box-sizing: border-box;
   background: var(--card-bg);
   border-radius: 20px;
-  box-shadow: 0 14px 34px rgba(20, 48, 31, 0.16);
+  box-shadow: 0 14px 34px rgba(59, 18, 48, 0.14);
   animation: drift 6s ease-in-out infinite;
 }
 
@@ -439,7 +439,7 @@
   width: 66%;
   height: 100%;
   border-radius: 999px;
-  background: var(--sage);
+  background: var(--color-primary);
 }
 
 .pill {

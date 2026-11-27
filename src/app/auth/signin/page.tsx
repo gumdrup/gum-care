@@ -41,9 +41,9 @@ export default async function SignInPage({
             <div className={styles.brandLockup}>
               <Image
                 src="/brand/logo-mark-md.png"
-                alt="Gumdrup logo"
-                width={72}
-                height={51}
+                alt="Gumdrup"
+                width={148}
+                height={64}
                 priority
                 className={styles.brandLogo}
               />

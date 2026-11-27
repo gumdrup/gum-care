@@ -8,6 +8,7 @@ import {
 describe("settings validation schema", () => {
   it("accepts all PRD default settings", () => {
     expect(() => appSettingsSchema.parse(DEFAULT_SETTINGS)).not.toThrow();
+    expect(DEFAULT_SETTINGS.reminderLeadTimeDays).toBe(10);
   });
 
   it("rejects service fee rates over 100% or below 0%", () => {

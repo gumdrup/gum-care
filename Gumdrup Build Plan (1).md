@@ -6,15 +6,15 @@ Nov 26, 2026 · @Sainte Justice
 
 Build Gumdrup in seven steps, Phase 0 to Phase 6, and give a coding agent one phase at a time with the [Gumdrup PRD](https://claude.ai/artifact/WZo2fJM5sPdSPEUFFd8oiw) open beside it. Requirement IDs (R1 to R16) refer to the PRD.
 
-| Phase | Goal | Done when |
-| --- | --- | --- |
-| 0 | Validate by hand, no code | At least 3 of 10 lists get a paid gift |
-| 1 | Foundations: auth, roles, settings, deploy | Root signs in, edits a setting, and the app is live |
-| 2 | Her side: username, city, address, list, header image | A woman creates a list and shares her link |
-| 3 | Giver side: gift page, cart, holds, fees, bachs.io | A stranger pays and the item locks |
-| 4 | Fulfilment and admin: claim, vendors, payables, commission | A package goes from paid to delivered |
-| 5 | Records, reminders, Top Carer | Her history and the giver reminders work |
-| 6 | Hardening and launch | Checks pass and Abuja soft launch starts |
+| Phase | Goal                                                       | Done when                                           |
+| ----- | ---------------------------------------------------------- | --------------------------------------------------- |
+| 0     | Validate by hand, no code                                  | At least 3 of 10 lists get a paid gift              |
+| 1     | Foundations: auth, roles, settings, deploy                 | Root signs in, edits a setting, and the app is live |
+| 2     | Her side: username, city, address, list, header image      | A woman creates a list and shares her link          |
+| 3     | Giver side: gift page, cart, holds, fees, bachs.io         | A stranger pays and the item locks                  |
+| 4     | Fulfilment and admin: claim, vendors, payables, commission | A package goes from paid to delivered               |
+| 5     | Records, reminders, Top Carer                              | Her history and the giver reminders work            |
+| 6     | Hardening and launch                                       | Checks pass and Abuja soft launch starts            |
 
 **Rules every agent follows, in every phase**
 
@@ -29,7 +29,7 @@ Build Gumdrup in seven steps, Phase 0 to Phase 6, and give a coding agent one ph
 - If a requirement conflicts with another, or an outside API is unknown (bachs.io especially), stop and report it. Do not guess.
 - Each phase ends with tests for its acceptance criteria and a short note in the README on what was built and how to run it.
 
-* Follow the PRD's Design section for fonts, colours and spacing. Define them once as CSS variables or theme tokens, never as scattered hex values, and put dark text on peach buttons.
+* Follow the PRD's Design section for fonts, colours and spacing. Define them once as CSS variables or theme tokens, never as scattered hex values, and put dark plum text on pink buttons, never white.
 
 - Build every admin screen mobile first: one column, touch targets of at least 44px, no sideways scrolling, tables as stacked cards on small screens. Check them at 360px width.
 
@@ -42,7 +42,7 @@ Prove that partners and friends pay before you build anything. No app code is wr
 1. Pick 10 women in Abuja and give each a list from the prototype with 4 items (chocolate, heat patches, tea, pads).
 2. Take payments through bachs.io pay links, if it offers them. Otherwise take bank transfers and record each one.
 3. Fulfil every order by hand with one vendor and one rider.
-4. Send the giver a WhatsApp reminder by hand 5 days before her next ship date.
+4. Send the giver a WhatsApp reminder by hand 10 days before her next ship date.
 
 **Measure**
 
@@ -50,6 +50,8 @@ Prove that partners and friends pay before you build anything. No app code is wr
 - Gifts from people outside her closest circle
 - Givers who pay a second time after a reminder
 - On-time delivery, and margin per package
+
+* Women who pay for their own pack when reminded
 
 **Go or no-go:** at least 3 of 10 lists get a paid gift. Below that, change the framing before building.
 
@@ -100,7 +102,7 @@ A woman signs up, claims a username, sets her cycle and address, builds a list, 
 - City and address step. A city continues only if it is open in the cities collection (seeded with Abuja, Lagos and Port Harcourt, never hard-coded). Any other city shows the waitlist screen (email and city) and creates no share link. Store each waitlist entry with its city.
 - Address stored privately. Derive a zone and expose only the zone to public pages.
 - Catalogue: root adds products with name, photo and a price per city. Seed 4 items. Her list shows only items enabled for her city.
-- List builder with the items-per-list cap from settings, and one shareable link.
+- List builder with the items-per-list cap from settings, and one shareable link. Show no prices in the builder: she picks what she wants, not what it costs.
 - Header image: JPG or PNG up to the size in settings, cropped to a wide banner with `sharp`, stored in R2, checked with OpenAI's moderation API. If moderation fails or errors, keep the image pending and do not show it. She can replace or remove it.
 
 **Acceptance criteria**
@@ -202,8 +204,10 @@ She sees her history, givers get reminded, and her most consistent giver is reco
 - History view for her: past packages newest first, with ship date, items inside and who gave each one (or Someone kind).
 - Top Carer: the named giver with gifts in the most cycles over her last 6 cycles, ties to the most recent giver. It counts cycles, not naira. Anonymous givers are not ranked unless they opt in. Private to her by default, with a switch for a public badge on her list.
 - Giver streak, for example "You have cared for Ada 3 cycles in a row", shown to the giver.
-- Reminders: one hourly Vercel schedule (a static schedule in vercel.json; Schedules replace Cron Jobs) finds reminders due about 5 days before a ship date and sends them automatically, with no admin step. Each message has two buttons: Fill basket, which opens her page with the items the giver gave last time ready to add in one tap, and Cancel reminders, which opens a confirmation page. The confirmation page makes the change on a button press, not on opening the link, so link scanners cannot cancel by accident. Confirming deletes the giver's contact details and every pending reminder for them. Send by email through SMTP only in this version. The Fill basket link carries a signed token that holds the giver's email, so checkout opens with the email already filled in. WhatsApp is out of scope for now.
+- Reminders: one hourly Vercel schedule (a static schedule in vercel.json; Schedules replace Cron Jobs) finds reminders due about 10 days before a ship date (5 days before the gifting cutoff) and sends them automatically, with no admin step. Each message has two buttons: Fill basket, which opens her page with the items the giver gave last time ready to add in one tap, and Cancel reminders, which opens a confirmation page. The confirmation page makes the change on a button press, not on opening the link, so link scanners cannot cancel by accident. Confirming deletes the giver's contact details and every pending reminder for them. Send by email through SMTP only in this version. The Fill basket link carries a signed token that holds the giver's email, so checkout opens with the email already filled in. WhatsApp is out of scope for now.
 - Deletion: she can delete her list and data. Gift and payment records stay for accounting with her details removed.
+
+* Buy it for myself (PRD section of that name): a woman can opt in, off by default, to an email about 10 days before her ship date with a payment link. The link opens checkout with her list items that nobody has paid for yet, all ticked and editable, through the same checkout, holds, fees, delivery-once rule and cutoff as a giver. Skip the email if the package is full. Mark her purchases "From you" in history and leave them out of Top Carer. No stored card and no automatic charge. Reuse the reminder schedule, signed-token links and cancel flow.
 
 **Acceptance criteria**
 
@@ -211,6 +215,8 @@ She sees her history, givers get reminded, and her most consistent giver is reco
 - Top Carer tests: tie handling, anonymous givers excluded, 6-cycle window.
 - A reminder is sent at the right time with both buttons, and never to a giver who cancelled. Opening the cancel link without pressing confirm changes nothing. Confirming deletes the contact and all pending reminders.
 - After deletion, no personal data remains for her, and past orders keep only what accounting needs.
+
+* A woman who opted in gets one email with a payment link, and no email if the package is full or she cancelled. Her checkout lists only unpaid items, an item a friend pays for first disappears from it, and her paid items ship in the same package. Her purchases are not counted in Top Carer.
 
 **Agent instructions**
 

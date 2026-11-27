@@ -10,12 +10,11 @@ export default function ForbiddenPage() {
         <div className={styles.brandLockup}>
           <Image
             src="/brand/logo-mark-sm.png"
-            alt="Gumdrup logo"
-            width={48}
-            height={28}
+            alt="Gumdrup"
+            width={100}
+            height={44}
             className={styles.brandLogo}
           />
-          <span className={styles.brand}>Gumdrup</span>
         </div>
         <ThemeToggle variant="surface" />
       </div>

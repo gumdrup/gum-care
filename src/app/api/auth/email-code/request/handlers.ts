@@ -9,6 +9,11 @@ import {
   isExistingAccountOrAdmin,
   ONBOARDING_COOKIE_NAME,
 } from "@/lib/auth/signup-gate";
+import {
+  getClientIp,
+  signInLimiter,
+  type RateLimiter,
+} from "@/lib/rate-limit";
 
 const requestBodySchema = z.object({
   email: emailSchema,
@@ -17,6 +22,7 @@ const requestBodySchema = z.object({
 
 export interface RequestEmailCodeDeps extends EmailCodeDeps {
   checkExistingAccount?: (email: string) => Promise<boolean>;
+  limiter?: RateLimiter;
 }
 
 function hasOnboardingCookie(request: Request): boolean {
@@ -30,6 +36,21 @@ export async function handleRequestEmailCode(
   request: Request,
   deps: RequestEmailCodeDeps = {},
 ): Promise<NextResponse> {
+  const limiter = deps.limiter ?? signInLimiter;
+  const ipDecision = limiter.check(`signin:${getClientIp(request.headers)}`);
+  if (!ipDecision.allowed) {
+    return NextResponse.json(
+      {
+        error: "Too many sign-in attempts. Please wait a minute and try again.",
+        code: "RATE_LIMITED",
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(ipDecision.retryAfterSeconds) },
+      },
+    );
+  }
+
   try {
     const rawBody: unknown = await request.json();
     const { email, intent } = requestBodySchema.parse(rawBody);

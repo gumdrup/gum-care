@@ -17,11 +17,11 @@ The single job is to turn "I should do something for her" into a paid, delivered
 
 The idea passes as a gifting product, on the condition that the first test shows partners and friends actually pay.
 
-| Check | Result | Note |
-| --- | --- | --- |
-| Blocker | Pass with conditions | No wallet or stored balance: givers pay per item as orders. Web only avoids app store rules. Wine is out of the first test (age checks, delivery licensing). |
-| Wedge | Open | The likely first payer is a partner, not her. The share link is the product. Confirm in the test. |
-| 48-hour test | Ready | 10 women, 4 items, bachs.io pay links, orders fulfilled by hand in Abuja. |
+| Check        | Result               | Note                                                                                                                                                         |
+| ------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Blocker      | Pass with conditions | No wallet or stored balance: givers pay per item as orders. Web only avoids app store rules. Wine is out of the first test (age checks, delivery licensing). |
+| Wedge        | Open                 | The likely first payer is a partner, not her. The share link is the product. Confirm in the test.                                                            |
+| 48-hour test | Ready                | 10 women, 4 items, bachs.io pay links, orders fulfilled by hand in Abuja.                                                                                    |
 
 **Pass bar:** at least 3 of 10 lists receive a paid gift, and at least some gifts come from outside her closest circle. Fewer than 3 means the framing is wrong, not the build.
 
@@ -47,42 +47,42 @@ There are two users: the woman who owns the list, and the giver who pays for ite
 
 **Repeat loop**
 
-1. About 5 days before her next ship date, the giver gets a reminder with a link straight to her list.
+1. About 10 days before her next ship date (5 days before the gifting cutoff), the giver gets a reminder with a link straight to her list.
 2. She does not need to repost anything. Her list carries over to the next cycle.
 3. After she logs her real period start, the next cycle's dates update.
 
 ## Requirements
 
-| ID | Requirement | Detail |
-| --- | --- | --- |
-| R1 | Account | Name and phone number. No password in the test; sign in by one-time code. |
-| R2 | Cycle | Last period date and cycle length. Predicted start = last date + cycle length. Ship date = predicted start minus 3 days, moved to the nearest delivery day. |
-| R3 | Address and zone | Full address collected once and stored privately. Zone derived from it and shown on the gift page. |
-| R4 | Catalogue | Four items for the test: chocolate, heat patches, ginger and lemon tea, pads. |
-| R5 | List and link | One list and one share link per woman. The list carries over each cycle until she edits it. |
-| R6 | Gifting | Giver chooses name or anonymous, adds an optional note, pays through bachs.io. Item locks on payment. |
-| R7 | Cutoff | Gifting for a package closes 5 days before the ship date. The page states this. A gift paid after the cutoff goes into her next package automatically. |
-| R8 | Delivery fee | Set by zone. Charged once per package. Added at checkout only if no earlier gift for this package has covered it. Later givers see "Delivery already covered". |
-| R9 | Partial packages | The package ships with whatever has been paid for. Nothing waits on a full list. |
-| R10 | Reminders | Optional and giver-only. Sent automatically about 5 days before her next ship date, with two buttons: Fill basket (opens her page with last time's items ready to add) and Cancel reminders (opens a confirmation page; pressing confirm deletes the giver's contact details and all pending reminders). Email only in this version. The Fill basket link carries a signed token, so her page opens with the giver's email already filled in at checkout. WhatsApp is out of scope for now. |
-| R11 | History | Every package, delivery and gift is recorded and shown to her. See Records and Top Carer. |
-| R12 | Refunds | Handled by hand to the giver, through bachs.io, only when an item cannot be delivered. No self-serve flow yet. |
-| R13 | Header image | She can upload one header image (JPG or PNG, up to 2 MB, cropped to a wide banner) shown at the top of her gift page. Without one, the page shows a plain colour banner. She can change or remove it at any time. Images pass an automated moderation check (OpenAI's moderation API) before they go live. |
-| R14 | Unsupported cities | Sign-up is open to anyone. At the address step, a city not on root's open-cities list (Abuja, Lagos and Port Harcourt to start) gets a waitlist screen (email and city) and no share link. Root has a Cities screen showing each city's status and waitlist count, and can open or close a city there with no redeploy. She is notified when her city opens. Givers can be in any location; only her delivery zone is checked. |
-| R15 | Cart and holds | A giver can add several items to a cart and pay once. Adding an item holds it for 10 minutes; starting payment extends the hold to about 15. Others see it as Being gifted right now. A hold ends on removal, expiry or failed payment. Taking a hold is one atomic update that succeeds only if the item is free or its hold has expired. The hold is tied to a cookie, so no account is needed. Checkout shows one payment, a service fee line summing each item, and delivery once if not yet covered. If a payment lands after its hold expired and someone else took the item, that item is refunded automatically to the giver, or rolled to her next package if the giver chooses. |
-| R16 | Username link | She claims a username and her page lives at gumdrup.com/username. Format: 3 to 20 characters, lowercase letters, numbers, dots and underscores, unique case-insensitively. A reserved list (admin, login, api, settings, checkout, help and others) cannot be claimed, and claims pass a basic offensive-name filter. She can change it once every 30 days, and the old link redirects. Pages carry a noindex tag, lookups are rate-limited against bulk scanning, and signup tells her that anyone who guesses her link can see her page. |
+| ID  | Requirement        | Detail                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Account            | Name and phone number. No password in the test; sign in by one-time code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| R2  | Cycle              | Last period date and cycle length. Predicted start = last date + cycle length. Ship date = predicted start minus 3 days, moved to the nearest delivery day.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| R3  | Address and zone   | Full address collected once and stored privately. Zone derived from it and shown on the gift page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| R4  | Catalogue          | Four items for the test: chocolate, heat patches, ginger and lemon tea, pads.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| R5  | List and link      | One list and one share link per woman. The list carries over each cycle until she edits it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| R6  | Gifting            | Giver chooses name or anonymous, adds an optional note, pays through bachs.io. Item locks on payment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| R7  | Cutoff             | Gifting for a package closes 5 days before the ship date. The page states this. A gift paid after the cutoff goes into her next package automatically.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| R8  | Delivery fee       | Set by zone. Charged once per package. Added at checkout only if no earlier gift for this package has covered it. Later givers see "Delivery already covered".                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| R9  | Partial packages   | The package ships with whatever has been paid for. Nothing waits on a full list.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| R10 | Reminders          | Optional and giver-only. Sent automatically about 10 days before her next ship date, so there are 5 days left before the cutoff, with two buttons: Fill basket (opens her page with last time's items ready to add) and Cancel reminders (opens a confirmation page; pressing confirm deletes the giver's contact details and all pending reminders). Email only in this version. The Fill basket link carries a signed token, so her page opens with the giver's email already filled in at checkout. WhatsApp is out of scope for now.                                                                                                                                                  |
+| R11 | History            | Every package, delivery and gift is recorded and shown to her. See Records and Top Carer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| R12 | Refunds            | Handled by hand to the giver, through bachs.io, only when an item cannot be delivered. No self-serve flow yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| R13 | Header image       | She can upload one header image (JPG or PNG, up to 2 MB, cropped to a wide banner) shown at the top of her gift page. Without one, the page shows a plain colour banner. She can change or remove it at any time. Images pass an automated moderation check (OpenAI's moderation API) before they go live.                                                                                                                                                                                                                                                                                                                                                                                |
+| R14 | Unsupported cities | Sign-up is open to anyone. At the address step, a city not on root's open-cities list (Abuja, Lagos and Port Harcourt to start) gets a waitlist screen (email and city) and no share link. Root has a Cities screen showing each city's status and waitlist count, and can open or close a city there with no redeploy. She is notified when her city opens. Givers can be in any location; only her delivery zone is checked.                                                                                                                                                                                                                                                            |
+| R15 | Cart and holds     | A giver can add several items to a cart and pay once. Adding an item holds it for 10 minutes; starting payment extends the hold to about 15. Others see it as Being gifted right now. A hold ends on removal, expiry or failed payment. Taking a hold is one atomic update that succeeds only if the item is free or its hold has expired. The hold is tied to a cookie, so no account is needed. Checkout shows one payment, a service fee line summing each item, and delivery once if not yet covered. If a payment lands after its hold expired and someone else took the item, that item is refunded automatically to the giver, or rolled to her next package if the giver chooses. |
+| R16 | Username link      | She claims a username and her page lives at gumdrup.com/username. Format: 3 to 20 characters, lowercase letters, numbers, dots and underscores, unique case-insensitively. A reserved list (admin, login, api, settings, checkout, help and others) cannot be claimed, and claims pass a basic offensive-name filter. She can change it once every 30 days, and the old link redirects. Pages carry a noindex tag, lookups are rate-limited against bulk scanning, and signup tells her that anyone who guesses her link can see her page.                                                                                                                                                |
 
 ## Pricing
 
 Item cards show the item price. Checkout adds a service fee and, when needed, a delivery fee, each on its own line, before the giver pays.
 
-| Part | Rule | Visible to |
-| --- | --- | --- |
-| Item price | The vendor's price, shown on the item card. | Givers; her while she builds the list |
-| Delivery fee | Set by zone at cost plus a small flat buffer, no percentage markup. Charged once per package. | Givers |
-| Payment fees | bachs.io fees come out of the margin. Confirm current rates and whether they are returned on refunds. | Internal |
-| Gift amount after payment | She sees the item and the giver (or "Someone kind"), not the amount. | Giver only |
-| Service fee | Tiered and set by root: 30% on the first ₦5,000 of each item's price and 25% on the part above ₦5,000, rounded to the nearest ₦50. Calculated per item and shown as one line at checkout. A Why? control (tap to open) explains: it covers packaging and the running of Gumdrup so her package arrives on time. | Givers |
+| Part                      | Rule                                                                                                                                                                                                                                                                                                            | Visible to                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Item price                | The vendor's price, shown on the item card.                                                                                                                                                                                                                                                                     | Givers; her while she builds the list |
+| Delivery fee              | Set by zone at cost plus a small flat buffer, no percentage markup. Charged once per package.                                                                                                                                                                                                                   | Givers                                |
+| Payment fees              | bachs.io fees come out of the margin. Confirm current rates and whether they are returned on refunds.                                                                                                                                                                                                           | Internal                              |
+| Gift amount after payment | She sees the item and the giver (or "Someone kind"), not the amount.                                                                                                                                                                                                                                            | Giver only                            |
+| Service fee               | Tiered and set by root: 30% on the first ₦5,000 of each item's price and 25% on the part above ₦5,000, rounded to the nearest ₦50. Calculated per item and shown as one line at checkout. A Why? control (tap to open) explains: it covers packaging and the running of Gumdrup so her package arrives on time. | Givers                                |
 
 Compare item prices against Instagram hamper shops in each city before fixing the markup. Givers will.
 
@@ -90,12 +90,12 @@ Compare item prices against Instagram hamper shops in each city before fixing th
 
 Every package, gift and delivery is stored permanently so she can see her history and the product can recognise her most consistent giver.
 
-| Record | Fields |
-| --- | --- |
-| Package | Cycle, ship date, zone, status (open, locked, shipped, delivered), total value |
-| Gift | Item, price paid, giver, anonymous flag, note, paid at, package |
-| Delivery | Package, vendor, delivered at, status, delivery fee |
-| Giver | Name, contact, reminder consent, anonymous or named |
+| Record   | Fields                                                                         |
+| -------- | ------------------------------------------------------------------------------ |
+| Package  | Cycle, ship date, zone, status (open, locked, shipped, delivered), total value |
+| Gift     | Item, price paid, giver, anonymous flag, note, paid at, package                |
+| Delivery | Package, vendor, delivered at, status, delivery fee                            |
+| Giver    | Name, contact, reminder consent, anonymous or named                            |
 
 **Her history view.** A list of past packages, newest first. Each shows the ship date, the items inside, and who gave each one.
 
@@ -156,27 +156,27 @@ Purchase and delivery are the bottleneck, so the first version keeps them as sma
 
 ## Tech stack
 
-| Layer | Choice | Note |
-| --- | --- | --- |
-| App | Next.js with TypeScript | Server-rendered gift page with a generated share preview image (her header image and name) for Instagram and WhatsApp links. |
-| Auth | Google sign-in and email codes over SMTP | Send through a transactional SMTP provider, not a personal mailbox, so codes reach inboxes. |
-| Database | MongoDB Atlas | A package stores its gifts together. Unique index on the payment reference makes the bachs.io webhook idempotent. |
-| Item locking | Atomic conditional update | Mark an item gifted only if it is not already, so two givers cannot buy the same item. |
-| Storage | Cloudflare R2 | Header images resized and compressed with sharp, moderated, then stored. |
-| Moderation | OpenAI moderation API | Automated check on every header image before it goes live. |
-| Payments | bachs.io | Server-side checkout plus webhook. Confirm webhook and refund support. |
-| Reminders | Scheduled job | One hourly Vercel schedule finds reminders due about 5 days before a ship date and sends them by email. Her ship date can move when she logs her real period, so the job reads the database on each run and does not create a schedule per giver. |
-| Admin | One private page | Paid items grouped by vendor and delivery day, with CSV export. |
+| Layer        | Choice                                   | Note                                                                                                                                                                                                                                               |
+| ------------ | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App          | Next.js with TypeScript                  | Server-rendered gift page with a generated share preview image (her header image and name) for Instagram and WhatsApp links.                                                                                                                       |
+| Auth         | Google sign-in and email codes over SMTP | Send through a transactional SMTP provider, not a personal mailbox, so codes reach inboxes.                                                                                                                                                        |
+| Database     | MongoDB Atlas                            | A package stores its gifts together. Unique index on the payment reference makes the bachs.io webhook idempotent.                                                                                                                                  |
+| Item locking | Atomic conditional update                | Mark an item gifted only if it is not already, so two givers cannot buy the same item.                                                                                                                                                             |
+| Storage      | Cloudflare R2                            | Header images resized and compressed with sharp, moderated, then stored.                                                                                                                                                                           |
+| Moderation   | OpenAI moderation API                    | Automated check on every header image before it goes live.                                                                                                                                                                                         |
+| Payments     | bachs.io                                 | Server-side checkout plus webhook. Confirm webhook and refund support.                                                                                                                                                                             |
+| Reminders    | Scheduled job                            | One hourly Vercel schedule finds reminders due about 10 days before a ship date and sends them by email. Her ship date can move when she logs her real period, so the job reads the database on each run and does not create a schedule per giver. |
+| Admin        | One private page                         | Paid items grouped by vendor and delivery day, with CSV export.                                                                                                                                                                                    |
 
 ## Admin and purchase flow
 
 Three roles run fulfilment. Each sees only what its job needs.
 
-| Role | How they get in | What they see | What they can do |
-| --- | --- | --- | --- |
-| Root admin | Email set in the server environment file (ROOT\_ADMIN\_EMAILS), Google sign-in only | Everything, including vendor bank details, all payables and margins | Add and remove admins, assign locations, set commissions, pay vendors, handle refunds |
-| Location admin | Invited by root by email, Google sign-in only | Open packages in the cities or zones root has assigned to them (one or several) only. Admins cannot pick or change their own cities; root assigns them when adding the admin and can change them at any time. A package an admin has already claimed stays visible to them until it is Delivered, even if the city is later removed from them. Items, note text, delivery address and the recipient's phone, after they claim a package. Never givers' names, her cycle or any other location. | Claim a package, assign it to a vendor, update its status, manage their own vendors, see their own earnings |
-| Vendor | Not a user. Added by a location admin as a record | Nothing in the app. Receives an order message. | Packs and delivers |
+| Role           | How they get in                                                                   | What they see                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | What they can do                                                                                            |
+| -------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Root admin     | Email set in the server environment file (ROOT_ADMIN_EMAILS), Google sign-in only | Everything, including vendor bank details, all payables and margins                                                                                                                                                                                                                                                                                                                                                                                                                            | Add and remove admins, assign locations, set commissions, pay vendors, handle refunds                       |
+| Location admin | Invited by root by email, Google sign-in only                                     | Open packages in the cities or zones root has assigned to them (one or several) only. Admins cannot pick or change their own cities; root assigns them when adding the admin and can change them at any time. A package an admin has already claimed stays visible to them until it is Delivered, even if the city is later removed from them. Items, note text, delivery address and the recipient's phone, after they claim a package. Never givers' names, her cycle or any other location. | Claim a package, assign it to a vendor, update its status, manage their own vendors, see their own earnings |
+| Vendor         | Not a user. Added by a location admin as a record                                 | Nothing in the app. Receives an order message.                                                                                                                                                                                                                                                                                                                                                                                                                                                 | Packs and delivers                                                                                          |
 
 **Purchase flow**
 
@@ -222,22 +222,22 @@ Three roles run fulfilment. Each sees only what its job needs.
 
 Root edits these from the admin screen. Nothing here needs a redeploy.
 
-| Setting | Starting value | Applies to |
-| --- | --- | --- |
-| Service fee tiers | 30% on the first ₦5,000 of an item, 25% above | New checkouts |
-| Delivery fee per zone | ₦2,500 | New checkouts |
-| Items per basket | 6 | New lists and checkouts |
-| Baskets per cycle | 1 | New checkouts |
-| Items per list | 8 | New list edits |
-| Hold length, and extension at payment | 10 min, 15 min | New holds |
-| Gifting cutoff before ship date | 5 days | Next cycle calculation |
-| Ship date before predicted period | 3 days | Next cycle calculation |
-| Reminder lead time | 5 days before ship date | New reminders |
-| Default admin commission | Flat ₦800 per delivered package, or a percentage of the service fee | Newly delivered packages |
-| Header image limit | 2 MB | New uploads |
-| Username change limit | Once every 30 days | New changes |
-| Email root on new open packages | On | New alerts |
-| Open cities | Abuja, Lagos, Port Harcourt | New sign-ups at the address step |
+| Setting                               | Starting value                                                      | Applies to                       |
+| ------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
+| Service fee tiers                     | 30% on the first ₦5,000 of an item, 25% above                       | New checkouts                    |
+| Delivery fee per zone                 | ₦2,500                                                              | New checkouts                    |
+| Items per basket                      | 6                                                                   | New lists and checkouts          |
+| Baskets per cycle                     | 1                                                                   | New checkouts                    |
+| Items per list                        | 8                                                                   | New list edits                   |
+| Hold length, and extension at payment | 10 min, 15 min                                                      | New holds                        |
+| Gifting cutoff before ship date       | 5 days                                                              | Next cycle calculation           |
+| Ship date before predicted period     | 3 days                                                              | Next cycle calculation           |
+| Reminder lead time                    | 10 days before ship date                                            | New reminders                    |
+| Default admin commission              | Flat ₦800 per delivered package, or a percentage of the service fee | Newly delivered packages         |
+| Header image limit                    | 2 MB                                                                | New uploads                      |
+| Username change limit                 | Once every 30 days                                                  | New changes                      |
+| Email root on new open packages       | On                                                                  | New alerts                       |
+| Open cities                           | Abuja, Lagos, Port Harcourt                                         | New sign-ups at the address step |
 
 **How it works**
 
@@ -247,15 +247,26 @@ Root edits these from the admin screen. Nothing here needs a redeploy.
 - Each order stores the service fee, delivery fee and basket cap it was charged under, so a later setting change never alters a past order.
 - Baskets per cycle stays at 1 until the test shows lists filling up. If it does, several boxes would ship in one delivery, with about 6 items per box.
 
+## Buy it for myself (opt-in)
+
+A woman can opt in to be reminded to buy her own pack. It is off by default. It is not a subscription charge: nothing is taken automatically and no card is stored. Each cycle she gets an email with a payment link, and she decides whether to pay.
+
+- **When:** she gets the email on the same schedule as giver reminders, about 10 days before her ship date. It is skipped if the package is already full.
+- **What the link opens:** a checkout with the items from her list that nobody has paid for yet, all ticked. She can untick any. Prices show anywhere she can pay: this checkout, and her own public page when she views it as a buyer. They are hidden only while she builds her list, and in her history.
+- **Same rules as any gift:** item holds, service fee, delivery charged once per package (skipped if a giver already covered it), the cutoff, and the package ships with whatever has been paid. If a friend pays for an item first, it drops out of her checkout.
+- **Her history:** her own purchases show as "From you". They do not count towards Top Carer.
+- **Opt-out:** every email has a Cancel reminders button with the same confirmation-page rule as giver reminders. Her opt-in is stored with a consent record.
+- **Tone:** the email says her pack is waiting and offers to fill the gaps herself. It never says "treat yourself".
+
 ## Design
 
 Gumdrup should feel warm and soft, like a gift from someone who cares, not like a pharmacy. The prototype is the visual reference.
 
-- **Fonts:** Fredoka for headings, the brand and big numbers; Manrope for everything else (admin screens use Manrope only). Self-host both with next/font, Latin subset, only the weights used. Check that the ₦ sign renders in both and set a fallback if not.
-- **Backgrounds:** cream #FDF8F0, sand cards #F7F0E2, lines #EADFC9.
-- **Primary:** peach #FFC9A3 for buttons, progress and selected borders, always with dark forest text #14301F on top, never white.
-- **Text:** forest #14301F for headings and body, muted #7A7268 for secondary text, terracotta #A64F24 for small accent text and links (peach is too light for text).
-- **Accents:** lavender #D9CCE8 in banner gradients; sage #2F6B4F on #E3F0E3 for Gifted; honey #8A5A00 on #FBECCB for held.
+- **Fonts:** Fredoka for headings, the brand and big numbers; Manrope for everything else (admin screens use Manrope only). Self-host both with next/font, Latin subset, only the weights used. Check that the ₦ sign renders in both and set a fallback if not. The wordmark is always the logo image, never typed text, and never gets a drop shadow.
+- **Backgrounds:** blush-white #FFF7F8 for pages, white cards, soft blush #F9DAE0 (the logo's own background) for sections and panels, lines #F2C9D3.
+- **Primary:** brand pink #FF77B3 (the logo colour) for buttons, progress and selected borders, always with dark plum text #3B1230 on top, never white (white on this pink is only 2.5:1).
+- **Text:** plum #3B1230 for headings and body, muted #7A5A68 for secondary text, berry #B8205F for small accent text and links (the brand pink is too light for text).
+- **Accents:** peach #FFC9A3 and lavender #D9CCE8 as soft secondary colours in gradients and illustrations; sage #2F6B4F on #E3F0E3 for Gifted; honey #8A5A00 on #FBECCB for held.
 - **Never use red.** No state or error should suggest blood.
-- **Dark mode:** background #1C1712, cards #2A231B, text #F7EFE2, peach stays as the accent.
+- **Dark mode:** background #1F0F18, cards #2D1823, text #FBEAF0, the brand pink stays as the accent.
 - **Shape:** large rounded corners, generous spacing, one column on phones, touch targets of at least 44px.

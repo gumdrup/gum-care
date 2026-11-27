@@ -187,7 +187,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   giftingCutoffDaysBeforeShip: 5,
   shipDateDaysBeforePeriod: 3,
-  reminderLeadTimeDays: 5,
+  reminderLeadTimeDays: 10,
   defaultAdminCommission: {
     mode: "flat",
     flatAmountKobo: 80_000, // ₦800

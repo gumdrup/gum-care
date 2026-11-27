@@ -1,0 +1,1090 @@
+import crypto from "node:crypto";
+import { z } from "zod";
+import { calculateCycleSchedule, type CycleSchedule } from "@/lib/cycle/calculator";
+import {
+  listCatalogueForCity,
+  type CatalogueServiceDeps,
+  type CityCatalogueItem,
+} from "@/lib/catalogue/service";
+import type {
+  GiftItemDocument,
+  OrderDocument,
+  OrderFeeSnapshot,
+  OrderLine,
+  OrderPayerType,
+  PackageDocument,
+  RecipientProfileDocument,
+  RefundDueDocument,
+} from "@/lib/db/collections";
+import {
+  computeCheckoutTotals,
+  type CheckoutTotals,
+  type PricedItem,
+} from "@/lib/pricing/fees";
+import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
+import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
+import type { AppSettings } from "@/lib/settings/schema";
+import { normalizeUsername } from "@/lib/username/rules";
+import {
+  createMongoGiftStore,
+  packageIdOf,
+  type GiftStore,
+} from "./store";
+
+export const REMINDER_CONSENT_TEXT_VERSION = "2026-11-v1";
+
+export class GiftingError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "GiftingError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface GiftingDeps {
+  store?: GiftStore;
+  settingsDeps?: SettingsServiceDeps;
+  catalogueDeps?: CatalogueServiceDeps;
+  provider?: PaymentProvider;
+  now?: () => Date;
+  randomId?: () => string;
+  /** Optional hook invoked when a package's basket fills up and becomes Open. */
+  onPackageFull?: (packageId: string) => Promise<void>;
+}
+
+function clock(deps: GiftingDeps): Date {
+  return (deps.now ?? (() => new Date()))();
+}
+
+function storeOf(deps: GiftingDeps): GiftStore {
+  return deps.store ?? createMongoGiftStore();
+}
+
+function newId(deps: GiftingDeps): string {
+  return (deps.randomId ?? (() => crypto.randomBytes(16).toString("hex")))();
+}
+
+/** Today's calendar date in Nigeria (UTC+1), as YYYY-MM-DD. Gifting closes at the end of the cutoff day. */
+export function lagosDate(now: Date): string {
+  return new Date(now.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function addMinutes(date: Date, minutes: number): Date {
+  return new Date(date.getTime() + minutes * 60 * 1000);
+}
+
+type ReadyProfile = RecipientProfileDocument & {
+  username: string;
+  city: string;
+  citySlug: string;
+  zone: string;
+  lastPeriodStartDate: string;
+  cycleLengthDays: number;
+};
+
+function isReady(profile: RecipientProfileDocument): profile is ReadyProfile {
+  return Boolean(
+    profile.username &&
+      profile.city &&
+      profile.citySlug &&
+      profile.zone &&
+      !profile.waitlistedCity &&
+      profile.lastPeriodStartDate &&
+      profile.cycleLengthDays,
+  );
+}
+
+/**
+ * Finds the package a gift made today goes into. If this cycle's gifting cutoff has passed,
+ * the gift goes into her NEXT package automatically.
+ */
+export function resolveTargetSchedule(params: {
+  profile: ReadyProfile;
+  settings: AppSettings;
+  now: Date;
+  /** Only accept a package whose cycle starts after this date (used to roll to "the next one"). */
+  afterCycleStart?: string;
+}): { schedule: CycleSchedule; rolledForward: boolean } {
+  const today = lagosDate(params.now);
+  let last = params.profile.lastPeriodStartDate;
+
+  for (let i = 0; i < 60; i += 1) {
+    const schedule = calculateCycleSchedule({
+      lastPeriodStartDate: last,
+      cycleLengthDays: params.profile.cycleLengthDays,
+      shipDateDaysBeforePeriod: params.settings.shipDateDaysBeforePeriod,
+      giftingCutoffDaysBeforeShip: params.settings.giftingCutoffDaysBeforeShip,
+    });
+    const afterOk = params.afterCycleStart
+      ? schedule.predictedPeriodStart > params.afterCycleStart
+      : true;
+    if (today <= schedule.giftingCutoffDate && afterOk) {
+      return { schedule, rolledForward: i > 0 };
+    }
+    last = schedule.predictedPeriodStart;
+  }
+
+  throw new GiftingError(503, "NO_PACKAGE", "Gifting is not available for this list right now.");
+}
+
+interface GiftContext {
+  profile: ReadyProfile;
+  settings: AppSettings;
+  pkg: PackageDocument;
+  packageId: string;
+  schedule: CycleSchedule;
+  rolledForward: boolean;
+  /** Items on her list that can be bought in her city, keyed by product id. */
+  catalogue: Map<string, CityCatalogueItem>;
+  listedProductIds: string[];
+}
+
+type ContextResult =
+  | { kind: "ok"; ctx: GiftContext }
+  | { kind: "redirect"; targetUsername: string }
+  | { kind: "not_found" };
+
+async function loadContext(username: string, deps: GiftingDeps): Promise<ContextResult> {
+  const store = storeOf(deps);
+  const normalized = normalizeUsername(username);
+  if (!normalized) return { kind: "not_found" };
+
+  const profile = await store.findProfileByUsername(normalized);
+  if (!profile) {
+    const redirected = await store.findRedirect(normalized);
+    return redirected
+      ? { kind: "redirect", targetUsername: redirected }
+      : { kind: "not_found" };
+  }
+  if (!isReady(profile)) return { kind: "not_found" };
+
+  const now = clock(deps);
+  const settings = await getSettings(deps.settingsDeps);
+  const { schedule, rolledForward } = resolveTargetSchedule({ profile, settings, now });
+
+  const pkg = await store.upsertPackage({
+    userId: profile.userId,
+    cycleStartDate: schedule.predictedPeriodStart,
+    shipDate: schedule.shipDate,
+    giftingCutoffDate: schedule.giftingCutoffDate,
+    city: profile.city,
+    citySlug: profile.citySlug,
+    zone: profile.zone,
+    now,
+  });
+
+  const [wishlist, cityCatalogue] = await Promise.all([
+    store.findWishlist(profile.userId),
+    listCatalogueForCity(profile.citySlug, deps.catalogueDeps),
+  ]);
+  const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
+  const listedProductIds = (wishlist?.items ?? [])
+    .map((entry) => entry.productId)
+    .filter((id) => byId.has(id));
+
+  const catalogue = new Map<string, CityCatalogueItem>();
+  for (const id of listedProductIds) {
+    const item = byId.get(id);
+    if (item) catalogue.set(id, item);
+  }
+
+  await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
+
+  return {
+    kind: "ok",
+    ctx: {
+      profile,
+      settings,
+      pkg,
+      packageId: packageIdOf(pkg),
+      schedule,
+      rolledForward,
+      catalogue,
+      listedProductIds,
+    },
+  };
+}
+
+function activeHoldsFor(
+  items: GiftItemDocument[],
+  token: string | null,
+  now: Date,
+): GiftItemDocument[] {
+  if (!token) return [];
+  return items.filter(
+    (item) =>
+      item.status === "held" &&
+      item.holdToken === token &&
+      item.holdExpiresAt !== null &&
+      item.holdExpiresAt.getTime() > now.getTime(),
+  );
+}
+
+export type GiftItemState = "available" | "in_your_cart" | "being_gifted" | "gifted";
+
+export interface GiftPageItem {
+  id: string;
+  name: string;
+  description: string;
+  photoUrl: string;
+  priceKobo: number;
+  state: GiftItemState;
+}
+
+export interface CartSummary {
+  productIds: string[];
+  lines: Array<{ productId: string; name: string; priceKobo: number; serviceFeeKobo: number }>;
+  itemsSubtotalKobo: number;
+  serviceFeeKobo: number;
+  deliveryFeeKobo: number;
+  deliveryIncluded: boolean;
+  totalKobo: number;
+  maxItems: number;
+}
+
+/** Everything here is safe for a stranger to see. No address, phone, email, or cycle dates. */
+export interface GiftPageData {
+  username: string;
+  displayName: string;
+  city: string;
+  zone: string;
+  headerImageUrl: string | null;
+  shipDate: string;
+  giftingCutoffDate: string;
+  /** True when this cycle's gifting has closed and gifts now go to her next package. */
+  nextPackageNotice: boolean;
+  deliveryCovered: boolean;
+  holdMinutes: number;
+  items: GiftPageItem[];
+  cart: CartSummary;
+}
+
+function buildCart(params: {
+  ctx: GiftContext;
+  items: GiftItemDocument[];
+  token: string | null;
+  now: Date;
+}): { cart: CartSummary; totals: CheckoutTotals } {
+  const { ctx, items, token, now } = params;
+  const held = activeHoldsFor(items, token, now).filter((h) =>
+    ctx.catalogue.has(h.productId),
+  );
+
+  const priced: PricedItem[] = held.flatMap((h) => {
+    const entry = ctx.catalogue.get(h.productId);
+    return entry
+      ? [{ productId: entry.id, name: entry.name, priceKobo: entry.priceKobo }]
+      : [];
+  });
+
+  const totals = computeCheckoutTotals({
+    items: priced,
+    tiers: ctx.settings.serviceFeeTiers,
+    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
+    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
+  });
+
+  return {
+    totals,
+    cart: {
+      productIds: totals.lines.map((l) => l.productId),
+      lines: totals.lines.map((l) => ({
+        productId: l.productId,
+        name: l.name,
+        priceKobo: l.priceKobo,
+        serviceFeeKobo: l.serviceFeeKobo,
+      })),
+      itemsSubtotalKobo: totals.itemsSubtotalKobo,
+      serviceFeeKobo: totals.serviceFeeKobo,
+      deliveryFeeKobo: totals.deliveryFeeKobo,
+      deliveryIncluded: totals.deliveryIncluded,
+      totalKobo: totals.totalKobo,
+      maxItems: ctx.settings.itemsPerBasket,
+    },
+  };
+}
+
+async function buildPageData(
+  ctx: GiftContext,
+  token: string | null,
+  deps: GiftingDeps,
+): Promise<GiftPageData> {
+  const store = storeOf(deps);
+  const now = clock(deps);
+  const items = await store.listItems(ctx.packageId);
+  const byProduct = new Map(items.map((i) => [i.productId, i]));
+
+  const pageItems: GiftPageItem[] = ctx.listedProductIds.flatMap((id) => {
+    const entry = ctx.catalogue.get(id);
+    if (!entry) return [];
+    const slot = byProduct.get(id);
+
+    let state: GiftItemState = "available";
+    if (slot?.status === "gifted") {
+      state = "gifted";
+    } else if (
+      slot?.status === "held" &&
+      slot.holdExpiresAt &&
+      slot.holdExpiresAt.getTime() > now.getTime()
+    ) {
+      // Expiry is checked on read: an expired hold counts as free.
+      state = slot.holdToken !== null && slot.holdToken === token ? "in_your_cart" : "being_gifted";
+    }
+
+    return [
+      {
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        photoUrl: entry.photoUrl,
+        priceKobo: entry.priceKobo,
+        state,
+      },
+    ];
+  });
+
+  const approvedHeader =
+    ctx.profile.headerImage && ctx.profile.headerImage.moderationStatus === "approved"
+      ? ctx.profile.headerImage.url
+      : null;
+
+  return {
+    username: ctx.profile.username,
+    displayName: ctx.profile.name,
+    city: ctx.profile.city,
+    zone: ctx.profile.zone,
+    headerImageUrl: approvedHeader,
+    shipDate: ctx.schedule.shipDate,
+    giftingCutoffDate: ctx.schedule.giftingCutoffDate,
+    nextPackageNotice: ctx.rolledForward,
+    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
+    holdMinutes: ctx.settings.holdDurations.initialMinutes,
+    items: pageItems,
+    cart: buildCart({ ctx, items, token, now }).cart,
+  };
+}
+
+export type GiftPageResult =
+  | { kind: "found"; data: GiftPageData }
+  | { kind: "redirect"; targetUsername: string }
+  | { kind: "not_found" };
+
+export async function getGiftPage(
+  username: string,
+  token: string | null,
+  deps: GiftingDeps = {},
+): Promise<GiftPageResult> {
+  const result = await loadContext(username, deps);
+  if (result.kind !== "ok") return result;
+  return { kind: "found", data: await buildPageData(result.ctx, token, deps) };
+}
+
+/** Lightweight data for the share preview. Name and approved banner only. */
+export async function getGiftShareMeta(
+  username: string,
+  deps: GiftingDeps = {},
+): Promise<{ displayName: string; headerImageUrl: string | null } | null> {
+  const store = storeOf(deps);
+  const profile = await store.findProfileByUsername(normalizeUsername(username));
+  if (!profile || !isReady(profile)) return null;
+  return {
+    displayName: profile.name,
+    headerImageUrl:
+      profile.headerImage?.moderationStatus === "approved" ? profile.headerImage.url : null,
+  };
+}
+
+async function requireContext(username: string, deps: GiftingDeps): Promise<GiftContext> {
+  const result = await loadContext(username, deps);
+  if (result.kind !== "ok") {
+    throw new GiftingError(404, "LIST_NOT_FOUND", "That list could not be found.");
+  }
+  return result.ctx;
+}
+
+/** Adds an item to the cart. The hold is ONE atomic conditional update: exactly one giver can win. */
+export async function holdItem(
+  username: string,
+  token: string,
+  productId: string,
+  deps: GiftingDeps = {},
+): Promise<GiftPageData> {
+  const ctx = await requireContext(username, deps);
+  const store = storeOf(deps);
+  const now = clock(deps);
+
+  if (!ctx.catalogue.has(productId)) {
+    throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
+  }
+
+  const items = await store.listItems(ctx.packageId);
+  const mine = activeHoldsFor(items, token, now);
+  const alreadyMine = mine.some((m) => m.productId === productId);
+  if (!alreadyMine && mine.length >= ctx.settings.itemsPerBasket) {
+    throw new GiftingError(
+      409,
+      "CART_FULL",
+      `You can gift up to ${ctx.settings.itemsPerBasket} items at once.`,
+    );
+  }
+
+  const won = await store.claimHold({
+    packageId: ctx.packageId,
+    productId,
+    token,
+    now,
+    expiresAt: addMinutes(now, ctx.settings.holdDurations.initialMinutes),
+  });
+  if (!won) {
+    throw new GiftingError(409, "ITEM_UNAVAILABLE", "Someone else is gifting that item right now.");
+  }
+
+  return buildPageData(ctx, token, deps);
+}
+
+export async function releaseItem(
+  username: string,
+  token: string,
+  productId: string,
+  deps: GiftingDeps = {},
+): Promise<GiftPageData> {
+  const ctx = await requireContext(username, deps);
+  await storeOf(deps).releaseHold(ctx.packageId, productId, token);
+  return buildPageData(ctx, token, deps);
+}
+
+export const checkoutInputSchema = z
+  .object({
+    anonymous: z.boolean(),
+    topCarerOptIn: z.boolean().default(false),
+    giverName: z.string().trim().max(60, "Name is too long.").optional(),
+    note: z.string().trim().max(280, "Notes can be up to 280 characters.").optional(),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .email("Enter a valid email address.")
+      .max(254, "Email address is too long."),
+    remindNextCycle: z.boolean().default(false),
+  })
+  .superRefine((value, ctx) => {
+    if (!value.anonymous && !value.giverName) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["giverName"],
+        message: "Enter your name, or choose to give anonymously.",
+      });
+    }
+  });
+
+export type CheckoutInput = z.infer<typeof checkoutInputSchema>;
+
+export interface ItemsCheckoutRequest {
+  username: string;
+  productIds: string[];
+  payerType: OrderPayerType;
+  email: string;
+  anonymous?: boolean;
+  topCarerOptIn?: boolean;
+  giverName?: string | null;
+  note?: string | null;
+  remindNextCycle?: boolean;
+  /** Hold token used to claim or extend item holds during payment. */
+  holdToken?: string;
+  /** When true (giver cart flow), every item must already be actively held by holdToken. */
+  requireExistingHold?: boolean;
+  returnOrigin: string;
+}
+
+const checkoutEmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Enter a valid email address.")
+  .max(254, "Email address is too long.");
+
+/**
+ * Shared checkout builder that accepts any set of unpaid items on a list.
+ * Used both for public giver carts (payerType: "giver") and for Phase 5 owner
+ * self-purchases (payerType: "owner") through the exact same pricing, hold,
+ * order snapshot, payment provider, and webhook settlement flow.
+ */
+export async function createCheckoutForItems(
+  request: ItemsCheckoutRequest,
+  deps: GiftingDeps = {},
+): Promise<{ reference: string; checkoutUrl: string }> {
+  const email = checkoutEmailSchema.parse(request.email);
+  const ctx = await requireContext(request.username, deps);
+  const store = storeOf(deps);
+  const now = clock(deps);
+
+  const uniqueProductIds = Array.from(new Set(request.productIds.filter(Boolean)));
+  if (uniqueProductIds.length === 0) {
+    throw new GiftingError(
+      400,
+      "EMPTY_CART",
+      "Your cart is empty or your hold has expired. Add an item again.",
+    );
+  }
+
+  for (const productId of uniqueProductIds) {
+    if (!ctx.catalogue.has(productId)) {
+      throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
+    }
+  }
+
+  const holdToken = request.holdToken ?? `checkout_${newId(deps)}`;
+  const paymentExpiresAt = addMinutes(
+    now,
+    ctx.settings.holdDurations.paymentExtensionMinutes,
+  );
+  const items = await store.listItems(ctx.packageId);
+
+  if (request.requireExistingHold) {
+    const activeIds = new Set(activeHoldsFor(items, holdToken, now).map((i) => i.productId));
+    const allHeld = uniqueProductIds.every((id) => activeIds.has(id));
+    if (!allHeld) {
+      throw new GiftingError(
+        400,
+        "EMPTY_CART",
+        "Your cart is empty or your hold has expired. Add an item again.",
+      );
+    }
+    await store.extendHolds({
+      packageId: ctx.packageId,
+      token: holdToken,
+      now,
+      expiresAt: paymentExpiresAt,
+    });
+  } else {
+    const claimed: string[] = [];
+    for (const productId of uniqueProductIds) {
+      const won = await store.claimHold({
+        packageId: ctx.packageId,
+        productId,
+        token: holdToken,
+        now,
+        expiresAt: paymentExpiresAt,
+      });
+      if (!won) {
+        for (const heldId of claimed) {
+          await store.releaseHold(ctx.packageId, heldId, holdToken);
+        }
+        throw new GiftingError(
+          409,
+          "ITEM_UNAVAILABLE",
+          "One or more selected items are already taken or being gifted right now.",
+        );
+      }
+      claimed.push(productId);
+    }
+  }
+
+  const priced: PricedItem[] = uniqueProductIds.flatMap((id) => {
+    const entry = ctx.catalogue.get(id);
+    return entry
+      ? [{ productId: entry.id, name: entry.name, priceKobo: entry.priceKobo }]
+      : [];
+  });
+
+  const totals = computeCheckoutTotals({
+    items: priced,
+    tiers: ctx.settings.serviceFeeTiers,
+    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
+    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
+  });
+
+  const snapshot: OrderFeeSnapshot = {
+    serviceFeeTiers: { ...ctx.settings.serviceFeeTiers },
+    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
+    itemsPerBasket: ctx.settings.itemsPerBasket,
+    holdMinutes: ctx.settings.holdDurations.initialMinutes,
+    paymentHoldMinutes: ctx.settings.holdDurations.paymentExtensionMinutes,
+  };
+
+  const reference = newId(deps);
+  const lines: OrderLine[] = totals.lines.map((l) => ({
+    productId: l.productId,
+    name: l.name,
+    priceKobo: l.priceKobo,
+    serviceFeeKobo: l.serviceFeeKobo,
+    status: "pending",
+    packageId: ctx.packageId,
+  }));
+
+  const isOwner = request.payerType === "owner";
+  const anonymous = isOwner ? false : Boolean(request.anonymous);
+  const displayName = isOwner
+    ? ctx.profile.name
+    : anonymous
+      ? null
+      : (request.giverName?.trim() || null);
+  const note = request.note?.trim() ? request.note.trim() : null;
+  const remindNextCycle = !isOwner && Boolean(request.remindNextCycle);
+
+  const provider = deps.provider ?? getPaymentProvider();
+  const order: OrderDocument = {
+    reference,
+    packageId: ctx.packageId,
+    ownerUserId: ctx.profile.userId,
+    payerType: request.payerType,
+    status: "pending",
+    holdToken,
+    giver: {
+      displayName,
+      anonymous,
+      topCarerOptIn: !isOwner && anonymous ? Boolean(request.topCarerOptIn) : false,
+      note,
+      email,
+    },
+    lines,
+    itemsSubtotalKobo: totals.itemsSubtotalKobo,
+    serviceFeeKobo: totals.serviceFeeKobo,
+    deliveryFeeKobo: totals.deliveryFeeKobo,
+    deliveryIncluded: totals.deliveryIncluded,
+    totalKobo: totals.totalKobo,
+    snapshot,
+    reminderConsent: remindNextCycle
+      ? { given: true, textVersion: REMINDER_CONSENT_TEXT_VERSION, at: now }
+      : null,
+    provider: provider.name,
+    providerSessionId: null,
+    createdAt: now,
+    paidAt: null,
+  };
+  await store.insertOrder(order);
+
+  try {
+    const session = await provider.createCheckout({
+      reference,
+      amountKobo: order.totalKobo,
+      currency: "NGN",
+      email,
+      description: `Gumdrup gift for ${ctx.profile.name}`,
+      returnUrl: `${request.returnOrigin.replace(/\/+$/, "")}/order/${reference}`,
+      metadata: {
+        reference,
+        packageId: ctx.packageId,
+        payerType: request.payerType,
+      },
+    });
+    await store.setOrderSession(reference, session.providerSessionId);
+    return { reference, checkoutUrl: session.checkoutUrl };
+  } catch (error) {
+    // The provider could not start payment: end the hold and the order.
+    await store.markOrderFailed(reference);
+    await store.releaseAllHolds(ctx.packageId, holdToken);
+    throw new GiftingError(
+      502,
+      "PAYMENT_UNAVAILABLE",
+      error instanceof Error && error.name === "ProviderNotConfirmedError"
+        ? "Payments are not switched on yet. Please try again soon."
+        : "We could not start the payment. Please try again.",
+    );
+  }
+}
+
+export async function createCheckout(
+  username: string,
+  token: string,
+  rawInput: unknown,
+  options: { returnOrigin: string },
+  deps: GiftingDeps = {},
+): Promise<{ reference: string; checkoutUrl: string }> {
+  const input = checkoutInputSchema.parse(rawInput);
+  const ctx = await requireContext(username, deps);
+  const store = storeOf(deps);
+  const now = clock(deps);
+
+  const items = await store.listItems(ctx.packageId);
+  const heldProductIds = activeHoldsFor(items, token, now)
+    .filter((h) => ctx.catalogue.has(h.productId))
+    .map((h) => h.productId);
+
+  return createCheckoutForItems(
+    {
+      username,
+      productIds: heldProductIds,
+      payerType: "giver",
+      email: input.email,
+      anonymous: input.anonymous,
+      topCarerOptIn: input.topCarerOptIn,
+      giverName: input.giverName ?? null,
+      note: input.note ?? null,
+      remindNextCycle: input.remindNextCycle,
+      holdToken: token,
+      requireExistingHold: true,
+      returnOrigin: options.returnOrigin,
+    },
+    deps,
+  );
+}
+
+async function recordRefundDue(
+  deps: GiftingDeps,
+  order: OrderDocument,
+  due: Pick<RefundDueDocument, "productId" | "productName" | "kind" | "amountKobo">,
+): Promise<void> {
+  await storeOf(deps).insertRefundDue({
+    orderId: order._id ? order._id.toHexString() : order.reference,
+    reference: order.reference,
+    productId: due.productId,
+    productName: due.productName,
+    kind: due.kind,
+    amountKobo: due.amountKobo,
+    giverEmail: order.giver.email,
+    status: "due",
+    note: null,
+    createdAt: clock(deps),
+    resolvedAt: null,
+  });
+}
+
+function orderIdOf(order: OrderDocument): string {
+  return order._id ? order._id.toHexString() : order.reference;
+}
+
+/**
+ * Turns a paid order into gifted items. Safe to run more than once for the same order:
+ * lines already settled are skipped, markGifted/claimDelivery are idempotent per order,
+ * and refund dues are unique per (order, kind, product).
+ */
+async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise<OrderDocument> {
+  const store = storeOf(deps);
+  const now = clock(deps);
+  const pending = order.lines.filter((l) => l.status === "pending");
+  if (pending.length === 0) return order;
+
+  // A payment that lands after the cutoff goes into her next package automatically.
+  let targetPackageId = order.packageId;
+  const original = await store.findPackageById(order.packageId);
+  if (original && lagosDate(now) > original.giftingCutoffDate) {
+    const profile = await store.findProfileByUserId(order.ownerUserId);
+    if (profile && isReady(profile)) {
+      const settings = await getSettings(deps.settingsDeps);
+      const { schedule } = resolveTargetSchedule({ profile, settings, now });
+      const next = await store.upsertPackage({
+        userId: profile.userId,
+        cycleStartDate: schedule.predictedPeriodStart,
+        shipDate: schedule.shipDate,
+        giftingCutoffDate: schedule.giftingCutoffDate,
+        city: profile.city,
+        citySlug: profile.citySlug,
+        zone: profile.zone,
+        now,
+      });
+      targetPackageId = packageIdOf(next);
+    }
+  }
+
+  const orderId = orderIdOf(order);
+  const updatedLines: OrderLine[] = [];
+  let giftedCount = 0;
+
+  for (const line of order.lines) {
+    if (line.status !== "pending") {
+      updatedLines.push(line);
+      continue;
+    }
+
+    await store.ensureItems(targetPackageId, [line.productId], now);
+    const won = await store.markGifted({
+      packageId: targetPackageId,
+      productId: line.productId,
+      token: order.holdToken,
+      orderId,
+      now,
+    });
+
+    if (targetPackageId !== order.packageId) {
+      await store.releaseHold(order.packageId, line.productId, order.holdToken);
+    }
+
+    if (won) {
+      giftedCount += 1;
+      updatedLines.push({ ...line, status: "gifted", packageId: targetPackageId });
+    } else {
+      // Late payment: the hold expired and someone else took the item. Refund this line.
+      await store.releaseHold(order.packageId, line.productId, order.holdToken);
+      updatedLines.push({ ...line, status: "refund_due", packageId: targetPackageId });
+      await recordRefundDue(deps, order, {
+        productId: line.productId,
+        productName: line.name,
+        kind: "item_unavailable",
+        amountKobo: line.priceKobo + line.serviceFeeKobo,
+      });
+    }
+  }
+
+  if (order.deliveryIncluded && order.deliveryFeeKobo > 0) {
+    const covered =
+      giftedCount > 0 && (await store.claimDelivery(targetPackageId, orderId, now));
+    if (!covered) {
+      // Delivery was already covered by another giver, or nothing from this order ships.
+      await recordRefundDue(deps, order, {
+        productId: "",
+        productName: "Delivery fee",
+        kind: "delivery_not_needed",
+        amountKobo: order.deliveryFeeKobo,
+      });
+    }
+  }
+
+  await store.updateOrderLines(order.reference, {
+    lines: updatedLines,
+    packageId: targetPackageId,
+  });
+
+  if (order.reminderConsent?.given) {
+    await store.insertReminderConsent({
+      orderId,
+      email: order.giver.email,
+      emailNormalized: order.giver.email.trim().toLowerCase(),
+      ownerUserId: order.ownerUserId,
+      lastProductIds: order.lines.map((l) => l.productId),
+      textVersion: order.reminderConsent.textVersion,
+      consentedAt: order.reminderConsent.at,
+      cancelledAt: null,
+    });
+  }
+
+  if (giftedCount > 0 && !deps.store) {
+    void import("@/lib/observability/telemetry").then(({ trackPrdMetric }) =>
+      trackPrdMetric("gift_paid", order.ownerUserId, {
+        payerType: order.payerType ?? "giver",
+        anonymous: order.giver.anonymous,
+        itemCount: giftedCount,
+        deliveryIncluded: order.deliveryIncluded,
+      }),
+    );
+  }
+
+  // When the basket reaches its cap, transition the package to Open and notify city admins.
+  if (giftedCount > 0) {
+    const pkgItems = await store.listItems(targetPackageId);
+    const totalGifted = pkgItems.filter((item) => item.status === "gifted").length;
+    if (totalGifted >= order.snapshot.itemsPerBasket) {
+      if (deps.onPackageFull) {
+        await deps.onPackageFull(targetPackageId);
+      } else if (!deps.store) {
+        try {
+          const { openPackageAndNotify } = await import("@/lib/fulfilment/alerts");
+          await openPackageAndNotify(targetPackageId);
+        } catch {
+          // Never fail payment settlement if SMTP alert delivery errors transiently.
+        }
+      }
+    }
+  }
+
+  return { ...order, lines: updatedLines, packageId: targetPackageId };
+}
+
+export interface WebhookOutcome {
+  status: 200 | 400 | 401;
+  body: Record<string, unknown>;
+}
+
+export async function handlePaymentWebhook(
+  rawBody: string,
+  headers: { get(name: string): string | null },
+  deps: GiftingDeps = {},
+): Promise<WebhookOutcome> {
+  const provider = deps.provider ?? getPaymentProvider();
+  const verified = provider.verifyWebhook(rawBody, headers);
+  if (!verified.ok) {
+    return { status: 401, body: { error: "Invalid webhook signature." } };
+  }
+
+  const event = verified.event;
+  const store = storeOf(deps);
+  const now = clock(deps);
+
+  const firstDelivery = await store.recordPaymentEvent({
+    eventId: event.eventId,
+    reference: event.reference,
+    type: event.type,
+    receivedAt: now,
+  });
+
+  const order = await store.findOrderByReference(event.reference);
+  if (!order) {
+    // Unknown reference: acknowledge so the provider stops retrying, but change nothing.
+    return { status: 200, body: { ok: true, ignored: "unknown_reference" } };
+  }
+
+  if (event.type === "payment.failed") {
+    const failed = await store.markOrderFailed(event.reference);
+    if (failed) {
+      await store.releaseAllHolds(order.packageId, order.holdToken);
+    }
+    return { status: 200, body: { ok: true, duplicate: !firstDelivery } };
+  }
+
+  if (event.amountKobo !== order.totalKobo) {
+    // Never trust a payment whose amount differs from what we asked for.
+    await store.markOrderNeedsReview(order.reference);
+    await recordRefundDue(deps, order, {
+      productId: "",
+      productName: "Payment amount mismatch",
+      kind: "amount_mismatch",
+      amountKobo: event.amountKobo,
+    });
+    return { status: 200, body: { ok: true, flagged: "amount_mismatch" } };
+  }
+
+  // pending -> paid is atomic, but settling is also idempotent, so a repeated or
+  // concurrent webhook can never double-mark an item or double-charge.
+  const paid = (await store.markOrderPaid(order.reference, now)) ?? order;
+  if (paid.status === "pending" || paid.status === "failed" || paid.status === "needs_review") {
+    return { status: 200, body: { ok: true, ignored: `order_${paid.status}` } };
+  }
+
+  await settlePaidOrder(paid, deps);
+  return { status: 200, body: { ok: true, duplicate: !firstDelivery } };
+}
+
+export interface OrderView {
+  reference: string;
+  payerType: OrderPayerType;
+  status: OrderDocument["status"];
+  ownerDisplayName: string;
+  ownerUsername: string | null;
+  lines: Array<{
+    productId: string;
+    name: string;
+    priceKobo: number;
+    serviceFeeKobo: number;
+    status: OrderLine["status"];
+  }>;
+  itemsSubtotalKobo: number;
+  serviceFeeKobo: number;
+  deliveryFeeKobo: number;
+  totalKobo: number;
+  refundDues: Array<{
+    id: string;
+    productId: string;
+    productName: string;
+    kind: RefundDueDocument["kind"];
+    amountKobo: number;
+    status: RefundDueDocument["status"];
+  }>;
+}
+
+export async function getOrderView(
+  reference: string,
+  deps: GiftingDeps = {},
+): Promise<OrderView | null> {
+  const store = storeOf(deps);
+  const order = await store.findOrderByReference(reference);
+  if (!order) return null;
+  const [profile, dues] = await Promise.all([
+    store.findProfileByUserId(order.ownerUserId),
+    store.listRefundDuesForOrder(orderIdOf(order)),
+  ]);
+
+  return {
+    reference: order.reference,
+    payerType: order.payerType ?? "giver",
+    status: order.status,
+    ownerDisplayName: profile?.name ?? "her",
+    ownerUsername: profile?.username ?? null,
+    lines: order.lines.map((l) => ({
+      productId: l.productId,
+      name: l.name,
+      priceKobo: l.priceKobo,
+      serviceFeeKobo: l.serviceFeeKobo,
+      status: l.status,
+    })),
+    itemsSubtotalKobo: order.itemsSubtotalKobo,
+    serviceFeeKobo: order.serviceFeeKobo,
+    deliveryFeeKobo: order.deliveryFeeKobo,
+    totalKobo: order.totalKobo,
+    refundDues: dues.map((d) => ({
+      id: d._id ? d._id.toHexString() : "",
+      productId: d.productId,
+      productName: d.productName,
+      kind: d.kind,
+      amountKobo: d.amountKobo,
+      status: d.status,
+    })),
+  };
+}
+
+/** The giver chooses to move an unavailable item into her NEXT package instead of being refunded. */
+export async function rollRefundDueToNextPackage(
+  reference: string,
+  refundDueId: string,
+  deps: GiftingDeps = {},
+): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
+  const store = storeOf(deps);
+  const now = clock(deps);
+
+  const order = await store.findOrderByReference(reference);
+  const due = await store.findRefundDue(refundDueId);
+  if (!order || !due || due.reference !== order.reference) {
+    return { ok: false, code: "NOT_FOUND", message: "That refund could not be found." };
+  }
+  if (due.status !== "due" || due.kind !== "item_unavailable" || !due.productId) {
+    return { ok: false, code: "NOT_ROLLABLE", message: "This line cannot be moved to the next package." };
+  }
+
+  const profile = await store.findProfileByUserId(order.ownerUserId);
+  const line = order.lines.find((l) => l.productId === due.productId);
+  const conflicted = await store.findPackageById(line?.packageId ?? order.packageId);
+  if (!profile || !isReady(profile) || !line || !conflicted) {
+    return { ok: false, code: "NOT_FOUND", message: "That list could not be found." };
+  }
+
+  const settings = await getSettings(deps.settingsDeps);
+  const { schedule } = resolveTargetSchedule({
+    profile,
+    settings,
+    now,
+    afterCycleStart: conflicted.cycleStartDate,
+  });
+  const next = await store.upsertPackage({
+    userId: profile.userId,
+    cycleStartDate: schedule.predictedPeriodStart,
+    shipDate: schedule.shipDate,
+    giftingCutoffDate: schedule.giftingCutoffDate,
+    city: profile.city,
+    citySlug: profile.citySlug,
+    zone: profile.zone,
+    now,
+  });
+  const nextId = packageIdOf(next);
+
+  await store.ensureItems(nextId, [due.productId], now);
+  const won = await store.markGifted({
+    packageId: nextId,
+    productId: due.productId,
+    token: null,
+    orderId: orderIdOf(order),
+    now,
+  });
+  if (!won) {
+    return {
+      ok: false,
+      code: "UNAVAILABLE_NEXT",
+      message: "That item is already taken in her next package too. It stays on the refund list.",
+    };
+  }
+
+  const resolved = await store.resolveRefundDue(refundDueId, "rolled", now, "Rolled to next package");
+  if (!resolved) {
+    return { ok: false, code: "NOT_ROLLABLE", message: "This line was already handled." };
+  }
+
+  await store.updateOrderLines(order.reference, {
+    lines: order.lines.map((l) =>
+      l.productId === due.productId ? { ...l, status: "rolled", packageId: nextId } : l,
+    ),
+    packageId: order.packageId,
+  });
+  return { ok: true };
+}

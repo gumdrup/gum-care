@@ -50,26 +50,44 @@ export default async function AdminOverviewPage() {
         </ul>
       </section>
 
+      <section className={styles.card} aria-labelledby="fulfilment-card-title">
+        <h2 id="fulfilment-card-title" className={styles.cardTitle}>
+          Fulfilment workspace
+        </h2>
+        <p className={styles.cardCopy}>
+          Claim open packages in your assigned cities, assign a vendor, send
+          WhatsApp orders, and track delivery status and commission.
+        </p>
+        <Link href="/admin/packages" className={styles.primaryLink}>
+          Open packages queue
+        </Link>
+      </section>
+
       <section className={styles.card} aria-labelledby="settings-card-title">
         <h2 id="settings-card-title" className={styles.cardTitle}>
-          Configurable settings
+          {actor.role === "root" ? "Root operations" : "Vendors & earnings"}
         </h2>
         {actor.role === "root" ? (
           <>
             <p className={styles.cardCopy}>
-              Edit service fee tiers, delivery fees, basket caps, hold windows,
-              lead times, commission defaults, and open cities with no redeploy.
-              Every change is validated and recorded in the audit log.
+              Manage vendor payables with decrypted bank details, invite location
+              admins, open or close cities, and tune global settings with no
+              redeploy.
             </p>
-            <Link href="/admin/settings" className={styles.primaryLink}>
-              Manage settings
+            <Link href="/admin/payables" className={styles.primaryLink}>
+              Open vendor payables
             </Link>
           </>
         ) : (
-          <p className={styles.cardCopy}>
-            Only root admins can view or edit global settings. Fulfilment queues
-            and vendor management arrive in Phase 4.
-          </p>
+          <>
+            <p className={styles.cardCopy}>
+              Add your local vendors with encrypted bank details and check your
+              earned and pending commission across delivered packages.
+            </p>
+            <Link href="/admin/earnings" className={styles.primaryLink}>
+              View your earnings
+            </Link>
+          </>
         )}
       </section>
     </div>

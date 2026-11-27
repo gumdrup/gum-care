@@ -66,16 +66,15 @@ export default async function MyListPage({
       <div className={styles.page}>
         <header className={styles.header}>
           <div className={styles.headerInner}>
-            <Link href="/" className={styles.brandLockup}>
+            <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
               <Image
                 src="/brand/logo-mark-sm.png"
-                alt="Gumdrup logo"
-                width={40}
-                height={24}
+                alt="Gumdrup"
+                width={96}
+                height={42}
                 priority
                 className={styles.brandLogo}
               />
-              <span className={styles.brand}>Gumdrup</span>
             </Link>
 
             <nav className={styles.nav} aria-label="Account navigation">
@@ -129,19 +128,21 @@ export default async function MyListPage({
     <div className={styles.page}>
       <header className={styles.header}>
         <div className={styles.headerInner}>
-          <Link href="/" className={styles.brandLockup}>
+          <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
             <Image
               src="/brand/logo-mark-sm.png"
-              alt="Gumdrup logo"
-              width={40}
-              height={24}
+              alt="Gumdrup"
+              width={96}
+              height={42}
               priority
               className={styles.brandLogo}
             />
-            <span className={styles.brand}>Gumdrup</span>
           </Link>
 
           <nav className={styles.nav} aria-label="Account navigation">
+            <Link href="/my-list/history" className={styles.ghostButton}>
+              History &amp; Top Carer
+            </Link>
             {(actor.role === "root" || actor.role === "location_admin") && (
               <Link href="/admin" className={styles.ghostButton}>
                 Admin
