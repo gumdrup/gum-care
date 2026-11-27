@@ -431,11 +431,13 @@ export function MyListWorkspace({
   }
 
   async function handleCopyShareLink() {
-    if (!profile.sharePath) return;
+    const targetPath =
+      profile.sharePath ?? (profile.username ? `/${profile.username}` : null);
+    if (!targetPath) return;
     const fullUrl =
       typeof window !== "undefined"
-        ? `${window.location.origin}${profile.sharePath}`
-        : `https://gumdrup.com${profile.sharePath}`;
+        ? `${window.location.origin}${targetPath}`
+        : `https://gumdrup.com${targetPath}`;
     try {
       await navigator.clipboard.writeText(fullUrl);
       setCopied(true);
@@ -873,22 +875,51 @@ export function MyListWorkspace({
             {/* SECTION: MY LINK */}
             {activeSection === "link" && (
               <>
-                {profile.sharePath && !profile.waitlistedCity && (
+                {profile.username && (
                   <section
                     className={styles.shareCard}
                     aria-label="Your shareable link"
                   >
                     <div className={styles.shareText}>
-                      <span className={styles.badgeSuccess}>Ready to share</span>
-                      <h2 className={styles.cardTitle}>
-                        gumdrup.com{profile.sharePath}
-                      </h2>
-                      <p className={styles.hint}>
-                        Your public page shows only your name, {profile.zone}{" "}
-                        zone, ship date ({profile.schedule?.shipDate}), and
-                        selected items. Never your address, phone, or cycle
-                        dates.
-                      </p>
+                      {profile.sharePath && !profile.waitlistedCity ? (
+                        <>
+                          <span className={styles.badgeSuccess}>
+                            Ready to share
+                          </span>
+                          <h2 className={styles.cardTitle}>
+                            gumdrup.com/{profile.username}
+                          </h2>
+                          <p className={styles.hint}>
+                            Your public page shows only your name, {profile.zone}{" "}
+                            zone, ship date ({profile.schedule?.shipDate}), and
+                            selected items. Never your address, phone, or cycle
+                            dates.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <span className={styles.badgeWarning}>
+                            {profile.waitlistedCity
+                              ? `Waitlisted (${profile.waitlistedCity})`
+                              : "Finish setup to go live"}
+                          </span>
+                          <h2 className={styles.cardTitle}>
+                            gumdrup.com/{profile.username}
+                          </h2>
+                          <p className={styles.hint}>
+                            {profile.waitlistedCity
+                              ? "Your link is reserved. It will go live as soon as your city opens."
+                              : `Your link is reserved. Complete ${[
+                                  !profile.schedule ? "Cycle dates" : null,
+                                  !profile.address || !profile.city
+                                    ? "Delivery address"
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" and ")} so givers can view and gift your list.`}
+                          </p>
+                        </>
+                      )}
                     </div>
                     <div className={styles.rowActions}>
                       <button
@@ -896,14 +927,32 @@ export function MyListWorkspace({
                         className={styles.primaryButton}
                         onClick={handleCopyShareLink}
                       >
-                        {copied ? "Link copied" : "Copy share link"}
+                        {copied ? "Link copied" : "Copy link"}
                       </button>
-                      <Link
-                        href={profile.sharePath}
-                        className={styles.secondaryButton}
-                      >
-                        Preview page
-                      </Link>
+                      {profile.sharePath && !profile.waitlistedCity ? (
+                        <Link
+                          href={profile.sharePath}
+                          className={styles.secondaryButton}
+                        >
+                          Preview page
+                        </Link>
+                      ) : (
+                        !profile.waitlistedCity && (
+                          <button
+                            type="button"
+                            className={styles.secondaryButton}
+                            onClick={() =>
+                              selectSection(
+                                !profile.schedule ? "cycle" : "delivery",
+                              )
+                            }
+                          >
+                            {!profile.schedule
+                              ? "Set cycle dates"
+                              : "Set delivery address"}
+                          </button>
+                        )
+                      )}
                     </div>
                   </section>
                 )}
