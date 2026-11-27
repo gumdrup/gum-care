@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
+import { GoogleLogo } from "@/components/GoogleLogo";
 import styles from "./signin.module.css";
 
 interface SignInFormProps {
@@ -139,7 +140,10 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
           onClick={handleGoogleSignIn}
           disabled={busy !== null}
         >
-          {busy === "google" ? "Opening Google..." : "Continue with Google"}
+          <GoogleLogo />
+          <span>
+            {busy === "google" ? "Opening Google..." : "Continue with Google"}
+          </span>
         </button>
       </div>
 

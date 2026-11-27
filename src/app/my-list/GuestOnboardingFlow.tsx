@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
+import { GoogleLogo } from "@/components/GoogleLogo";
 import { PhoneInput } from "@/components/PhoneInput";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
@@ -948,7 +949,10 @@ export function GuestOnboardingFlow({
               disabled={busy}
               onClick={handleGoogleSignup}
             >
-              {busy ? "Opening Google..." : "Continue with Google"}
+              <GoogleLogo />
+              <span>
+                {busy ? "Opening Google..." : "Continue with Google"}
+              </span>
             </button>
           </div>
 
