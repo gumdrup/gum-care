@@ -174,14 +174,10 @@ export function PackageDetailClient({
           ))}
         </ul>
 
-        {pkg.notes.length > 0 && (
+        {pkg.packagingOptionName && (
           <div className={styles.innerBox}>
-            <strong className={styles.label}>Gift card notes</strong>
-            {pkg.notes.map((note, idx) => (
-              <p key={idx} className={styles.muted}>
-                &ldquo;{note}&rdquo;
-              </p>
-            ))}
+            <strong className={styles.label}>Selected packaging</strong>
+            <p className={styles.muted}>{pkg.packagingOptionName}</p>
           </div>
         )}
       </section>

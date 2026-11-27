@@ -199,9 +199,6 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
                   >
                     <div>
                       <strong>{item.name}</strong>
-                      {item.note && (
-                        <p className={styles.note}>&ldquo;{item.note}&rdquo;</p>
-                      )}
                     </div>
                     <span className={styles.giverTag}>{item.giverLabel}</span>
                   </li>

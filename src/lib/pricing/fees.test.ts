@@ -71,10 +71,57 @@ describe("computeCheckoutTotals", () => {
       tiers,
       deliveryFeeKobo: 250_000,
       deliveryCovered: false,
+      packagingFeeKobo: 200_000,
+      packagingCovered: false,
     });
 
     expect(totals.totalKobo).toBe(0);
     expect(totals.deliveryFeeKobo).toBe(0);
     expect(totals.deliveryIncluded).toBe(false);
+    expect(totals.packagingFeeKobo).toBe(0);
+    expect(totals.packagingIncluded).toBe(false);
+  });
+
+  it("includes selected packaging fee once for the first contributor and zero for subsequent contributors", () => {
+    const first = computeCheckoutTotals({
+      items: [{ productId: "p1", name: "Organic Pads", priceKobo: 500_000 }],
+      tiers,
+      deliveryFeeKobo: 250_000,
+      deliveryCovered: false,
+      packagingFeeKobo: 200_000,
+      packagingCovered: false,
+    });
+    // ₦5,000 product + ₦1,500 service fee (30%) + ₦2,500 delivery + ₦2,000 packaging = ₦11,000
+    expect(first.packagingIncluded).toBe(true);
+    expect(first.packagingFeeKobo).toBe(200_000);
+    expect(first.deliveryIncluded).toBe(true);
+    expect(first.totalKobo).toBe(500_000 + 150_000 + 250_000 + 200_000);
+
+    const subsequent = computeCheckoutTotals({
+      items: [{ productId: "p2", name: "Herbal Tea", priceKobo: 500_000 }],
+      tiers,
+      deliveryFeeKobo: 250_000,
+      deliveryCovered: true,
+      packagingFeeKobo: 350_000,
+      packagingCovered: true,
+    });
+    expect(subsequent.packagingIncluded).toBe(false);
+    expect(subsequent.packagingFeeKobo).toBe(0);
+    expect(subsequent.deliveryIncluded).toBe(false);
+    expect(subsequent.deliveryFeeKobo).toBe(0);
+    expect(subsequent.totalKobo).toBe(500_000 + 150_000);
+  });
+
+  it("rejects negative packaging fees", () => {
+    expect(() =>
+      computeCheckoutTotals({
+        items: [{ productId: "p1", name: "Organic Pads", priceKobo: 500_000 }],
+        tiers,
+        deliveryFeeKobo: 250_000,
+        deliveryCovered: false,
+        packagingFeeKobo: -50_000,
+        packagingCovered: false,
+      }),
+    ).toThrow(RangeError);
   });
 });

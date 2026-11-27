@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { PackagingSelector } from "@/components/PackagingSelector";
 import { formatKobo } from "@/lib/money";
 import { computeCheckoutTotals } from "@/lib/pricing/fees";
 import type { SelfBuyCheckoutView } from "@/lib/records/service";
@@ -16,6 +17,9 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     view.unpaidItems.map((item) => item.productId),
   );
+  const [selectedPackagingId, setSelectedPackagingId] = useState<string | null>(
+    () => view.packagingOptions[0]?.id ?? null,
+  );
   const [showWhy, setShowWhy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +31,15 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
         : [...prev, productId],
     );
   }
+
+  const activePackagingOption = useMemo(() => {
+    if (view.packagingCovered || view.packagingOptions.length === 0) return null;
+    return (
+      view.packagingOptions.find((o) => o.id === selectedPackagingId) ??
+      view.packagingOptions[0] ??
+      null
+    );
+  }, [selectedPackagingId, view.packagingCovered, view.packagingOptions]);
 
   const totals = useMemo(() => {
     const selected = view.unpaidItems
@@ -41,8 +54,14 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
       tiers: view.serviceFeeTiers,
       deliveryFeeKobo: view.deliveryFeeKobo,
       deliveryCovered: view.deliveryCovered,
+      packagingFeeKobo: activePackagingOption?.priceKobo ?? 0,
+      packagingCovered: view.packagingCovered || activePackagingOption === null,
     });
-  }, [selectedIds, view]);
+  }, [activePackagingOption, selectedIds, view]);
+
+  const isFirstContributor =
+    selectedIds.length > 0 &&
+    (totals.deliveryIncluded || totals.packagingIncluded);
 
   async function handlePay() {
     if (selectedIds.length === 0) {
@@ -58,6 +77,7 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
         body: JSON.stringify({
           token: signedToken ?? undefined,
           productIds: selectedIds,
+          packagingOptionId: activePackagingOption?.id,
         }),
       });
       const payload = await response.json();
@@ -128,9 +148,25 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
             })}
           </div>
 
+          {!view.packagingCovered && view.packagingOptions.length > 0 && (
+            <PackagingSelector
+              options={view.packagingOptions}
+              selectedId={activePackagingOption?.id ?? null}
+              onSelect={setSelectedPackagingId}
+              title="Choose your packaging"
+            />
+          )}
+
+          {view.packagingCovered && view.selectedPackaging && (
+            <p className={styles.bannerOk}>
+              Packaging ({view.selectedPackaging.name}) and delivery are already
+              covered for this basket.
+            </p>
+          )}
+
           <dl className={styles.totals}>
             <div className={styles.totalRow}>
-              <dt>Items</dt>
+              <dt>Products</dt>
               <dd>{formatKobo(totals.itemsSubtotalKobo)}</dd>
             </div>
             <div className={styles.totalRow}>
@@ -149,23 +185,36 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
             </div>
             {showWhy && (
               <div className={styles.whyBox}>
-                It covers packaging and the running of Gumdrup so your package
-                arrives on time.
+                It covers sourcing, quality checks, and running Gumdrup so your
+                care basket arrives on time.
               </div>
             )}
-            <div className={styles.totalRow}>
-              <dt>Delivery</dt>
-              <dd>
-                {totals.deliveryIncluded
-                  ? formatKobo(totals.deliveryFeeKobo)
-                  : "Delivery already covered"}
-              </dd>
-            </div>
+            {totals.packagingIncluded && activePackagingOption && (
+              <div className={styles.totalRow}>
+                <dt>Packaging ({activePackagingOption.name})</dt>
+                <dd>{formatKobo(totals.packagingFeeKobo)}</dd>
+              </div>
+            )}
+            {totals.deliveryIncluded && (
+              <div className={styles.totalRow}>
+                <dt>Delivery</dt>
+                <dd>{formatKobo(totals.deliveryFeeKobo)}</dd>
+              </div>
+            )}
             <div className={`${styles.totalRow} ${styles.grandTotal}`}>
               <dt>Total</dt>
               <dd>{formatKobo(totals.totalKobo)}</dd>
             </div>
           </dl>
+
+          {isFirstContributor && (
+            <p className={styles.firstContributorNote} role="note">
+              You&apos;re the first to contribute! Your checkout also covers the
+              packaging and delivery of this care basket, so it can be sent even
+              if nobody else contributes. Future contributors will only pay for
+              the items they choose.
+            </p>
+          )}
 
           {error && (
             <p className={styles.bannerWarn} role="alert">

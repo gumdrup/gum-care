@@ -210,21 +210,29 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
               <dd className={styles.mono}>{order.reference}</dd>
             </div>
             <div className={styles.totalRow}>
-              <dt>Items</dt>
+              <dt>Products</dt>
               <dd>{formatKobo(order.itemsSubtotalKobo)}</dd>
             </div>
             <div className={styles.totalRow}>
               <dt>Service fee</dt>
               <dd>{formatKobo(order.serviceFeeKobo)}</dd>
             </div>
-            <div className={styles.totalRow}>
-              <dt>Delivery</dt>
-              <dd>
-                {order.deliveryFeeKobo > 0
-                  ? formatKobo(order.deliveryFeeKobo)
-                  : "Already covered"}
-              </dd>
-            </div>
+            {order.packagingIncluded && (
+              <div className={styles.totalRow}>
+                <dt>
+                  {order.packagingOptionName
+                    ? `Packaging (${order.packagingOptionName})`
+                    : "Packaging"}
+                </dt>
+                <dd>{formatKobo(order.packagingFeeKobo)}</dd>
+              </div>
+            )}
+            {order.deliveryFeeKobo > 0 && (
+              <div className={styles.totalRow}>
+                <dt>Delivery</dt>
+                <dd>{formatKobo(order.deliveryFeeKobo)}</dd>
+              </div>
+            )}
             <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
               <dt>Total</dt>
               <dd>{formatKobo(order.totalKobo)}</dd>

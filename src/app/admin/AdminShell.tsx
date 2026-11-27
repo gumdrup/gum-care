@@ -32,6 +32,7 @@ const ROOT_OPERATIONS_NAV: NavItem[] = [
   { href: "/admin/team", label: "Team" },
   { href: "/admin/cities", label: "Cities" },
   { href: "/admin/catalogue", label: "Catalogue" },
+  { href: "/admin/packaging", label: "Packaging" },
   { href: "/admin/refunds", label: "Refunds" },
   { href: "/admin/settings", label: "Settings" },
 ];

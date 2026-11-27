@@ -52,6 +52,16 @@ export interface GiftStore {
   findPackageById(id: string): Promise<PackageDocument | null>;
   /** Sets deliveryCoveredByOrderId only if no OTHER order has covered it. Idempotent per order. */
   claimDelivery(packageId: string, orderId: string, now: Date): Promise<boolean>;
+  /** Sets packagingCoveredByOrderId and selected packaging snapshot only if no OTHER order has covered it. Idempotent per order. */
+  claimPackaging?(params: {
+    packageId: string;
+    orderId: string;
+    packagingOptionId: string;
+    packagingOptionName: string;
+    packagingPriceKobo: number;
+    packagingImageUrl: string;
+    now: Date;
+  }): Promise<boolean>;
 
   ensureItems(packageId: string, productIds: string[], now: Date): Promise<void>;
   listItems(packageId: string): Promise<GiftItemDocument[]>;
@@ -168,6 +178,11 @@ export function createMongoGiftStore(): GiftStore {
             fulfilmentStatus: "collecting",
             totalValueKobo: 0,
             deliveryCoveredByOrderId: null,
+            packagingCoveredByOrderId: null,
+            packagingOptionId: null,
+            packagingOptionName: null,
+            packagingPriceKobo: null,
+            packagingImageUrl: null,
             createdAt: input.now,
           },
         },
@@ -198,6 +213,41 @@ export function createMongoGiftStore(): GiftStore {
           ],
         },
         { $set: { deliveryCoveredByOrderId: orderId, updatedAt: now } },
+      );
+      return result !== null;
+    },
+
+    async claimPackaging({
+      packageId,
+      orderId,
+      packagingOptionId,
+      packagingOptionName,
+      packagingPriceKobo,
+      packagingImageUrl,
+      now,
+    }) {
+      if (!ObjectId.isValid(packageId)) return false;
+      const db = await getDb();
+      const { packages } = getCollections(db);
+      const result = await packages.findOneAndUpdate(
+        {
+          _id: new ObjectId(packageId),
+          $or: [
+            { packagingCoveredByOrderId: null },
+            { packagingCoveredByOrderId: { $exists: false } },
+            { packagingCoveredByOrderId: orderId },
+          ],
+        },
+        {
+          $set: {
+            packagingCoveredByOrderId: orderId,
+            packagingOptionId,
+            packagingOptionName,
+            packagingPriceKobo,
+            packagingImageUrl,
+            updatedAt: now,
+          },
+        },
       );
       return result !== null;
     },

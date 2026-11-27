@@ -127,6 +127,31 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
         pkg.updatedAt = ts;
         return true;
       },
+      async claimPackaging({
+        packageId,
+        orderId,
+        packagingOptionId,
+        packagingOptionName,
+        packagingPriceKobo,
+        packagingImageUrl,
+        now: ts,
+      }) {
+        const pkg = packages.find((p) => p._id?.toHexString() === packageId);
+        if (!pkg) return false;
+        if (
+          pkg.packagingCoveredByOrderId &&
+          pkg.packagingCoveredByOrderId !== orderId
+        ) {
+          return false;
+        }
+        pkg.packagingCoveredByOrderId = orderId;
+        pkg.packagingOptionId = packagingOptionId;
+        pkg.packagingOptionName = packagingOptionName;
+        pkg.packagingPriceKobo = packagingPriceKobo;
+        pkg.packagingImageUrl = packagingImageUrl;
+        pkg.updatedAt = ts;
+        return true;
+      },
       async ensureItems(packageId, ids, ts) {
         for (const productId of ids) {
           if (!giftItems.some((i) => i.packageId === packageId && i.productId === productId)) {
@@ -415,6 +440,11 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
       (d) => d.kind === "delivery_not_needed",
     );
     expect(deliveryRefunds).toHaveLength(3);
+    const packagingRefunds = refundDues.filter(
+      (d) => d.kind === "packaging_not_needed",
+    );
+    expect(packagingRefunds).toHaveLength(3);
+    expect(packages[0]?.packagingCoveredByOrderId).toBeTruthy();
     expect(
       refundDues.filter((d) => d.kind === "item_unavailable"),
     ).toHaveLength(0);

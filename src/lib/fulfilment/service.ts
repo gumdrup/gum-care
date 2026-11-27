@@ -300,8 +300,10 @@ export interface PackageDetailDto {
   effectiveCommissionKobo: number | null;
   commissionOverrideKobo: number | null;
   failureReason: string | null;
+  packagingOptionName: string | null;
+  packagingImageUrl: string | null;
   items: PackageOrderLineSummary[];
-  /** Giver note texts only (never giver names or emails to location admins). */
+  /** Legacy field kept empty now that customizable notes are removed. */
   notes: string[];
   /** Only populated after claiming and before Delivered (or for root). */
   deliveryAccess: {
@@ -398,6 +400,7 @@ export function buildVendorWhatsAppOrderUrl(params: {
   vendorName: string;
   packageId: string;
   shipDate: string;
+  packagingOptionName?: string | null;
   items: PackageOrderLineSummary[];
   notes: string[];
   recipientName: string | null;
@@ -420,6 +423,9 @@ export function buildVendorWhatsAppOrderUrl(params: {
   const textParts = [
     `Hello ${params.vendorName}, new Gumdrup care order (#${params.packageId.slice(-6).toUpperCase()}):`,
     "",
+    params.packagingOptionName
+      ? `Packaging: ${params.packagingOptionName}`
+      : null,
     "Items:",
     ...itemLines,
     "",
@@ -427,9 +433,6 @@ export function buildVendorWhatsAppOrderUrl(params: {
     params.recipientName ? `Recipient: ${params.recipientName}` : null,
     params.recipientPhone ? `Recipient phone: ${params.recipientPhone}` : null,
     addressParts.length > 0 ? `Delivery address: ${addressParts.join(", ")}` : null,
-    params.notes.length > 0
-      ? `Gift card notes:\n${params.notes.map((n) => `"${n}"`).join("\n")}`
-      : null,
   ].filter((part): part is string => part !== null);
 
   return `https://wa.me/${digits}?text=${encodeURIComponent(textParts.join("\n"))}`;
@@ -544,8 +547,9 @@ export async function getFulfilmentPackageDetail(
           vendorName: vendor.name,
           packageId,
           shipDate: pkg.shipDate,
+          packagingOptionName: pkg.packagingOptionName ?? null,
           items: agg.items,
-          notes: agg.notes,
+          notes: [],
           recipientName,
           recipientPhone,
           address,
@@ -575,8 +579,10 @@ export async function getFulfilmentPackageDetail(
         ? pkg.commissionOverrideKobo
         : null,
     failureReason: pkg.failureReason ?? null,
+    packagingOptionName: pkg.packagingOptionName ?? null,
+    packagingImageUrl: pkg.packagingImageUrl ?? null,
     items: agg.items,
-    notes: agg.notes,
+    notes: [],
     deliveryAccess: {
       visible: canViewAddress,
       recipientName,

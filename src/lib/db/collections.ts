@@ -12,6 +12,7 @@ export const COLLECTION_NAMES = {
   cityWaitlist: "city_waitlist",
   catalogueProducts: "catalogue_products",
   brandSuggestions: "brand_suggestions",
+  packagingOptions: "packaging_options",
   wishlists: "wishlists",
   packages: "packages",
   giftItems: "gift_items",
@@ -202,6 +203,21 @@ export interface BrandSuggestionDocument {
   resolvedAt: Date | null;
 }
 
+export interface PackagingOptionDocument {
+  _id?: ObjectId;
+  slug: string;
+  name: string;
+  description: string;
+  /** Integer kobo price (>= 0). */
+  priceKobo: number;
+  /** Static image path (/images/packaging/...) or uploaded R2 public URL. */
+  imageUrl: string;
+  active: boolean;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface WishlistItemRecord {
   productId: string;
   brandId?: string | null;
@@ -262,6 +278,13 @@ export interface PackageDocument {
   totalValueKobo: number;
   /** Order whose payment covered this package's delivery fee (charged once per package). */
   deliveryCoveredByOrderId?: string | null;
+  /** Order whose payment covered this package's packaging fee (charged once per package). */
+  packagingCoveredByOrderId?: string | null;
+  /** Locked packaging selection once the first contributor's payment settles. */
+  packagingOptionId?: string | null;
+  packagingOptionName?: string | null;
+  packagingPriceKobo?: number | null;
+  packagingImageUrl?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -305,6 +328,9 @@ export interface OrderFeeSnapshot {
     roundingStepKobo: number;
   };
   deliveryFeeKobo: number;
+  packagingFeeKobo?: number;
+  packagingOptionId?: string | null;
+  packagingOptionName?: string | null;
   itemsPerBasket: number;
   holdMinutes: number;
   paymentHoldMinutes: number;
@@ -332,6 +358,11 @@ export interface OrderDocument {
   serviceFeeKobo: number;
   deliveryFeeKobo: number;
   deliveryIncluded: boolean;
+  packagingFeeKobo?: number;
+  packagingIncluded?: boolean;
+  packagingOptionId?: string | null;
+  packagingOptionName?: string | null;
+  packagingImageUrl?: string | null;
   totalKobo: number;
   snapshot: OrderFeeSnapshot;
   reminderConsent: { given: boolean; textVersion: string; at: Date } | null;
@@ -352,6 +383,7 @@ export interface PaymentEventDocument {
 export type RefundDueKind =
   | "item_unavailable"
   | "delivery_not_needed"
+  | "packaging_not_needed"
   | "amount_mismatch";
 export type RefundDueStatus = "due" | "rolled" | "refunded";
 
@@ -471,6 +503,7 @@ export function getCollections(db: Db): {
   cityWaitlist: Collection<CityWaitlistDocument>;
   catalogueProducts: Collection<CatalogueProductDocument>;
   brandSuggestions: Collection<BrandSuggestionDocument>;
+  packagingOptions: Collection<PackagingOptionDocument>;
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
@@ -511,6 +544,9 @@ export function getCollections(db: Db): {
     ),
     brandSuggestions: db.collection<BrandSuggestionDocument>(
       COLLECTION_NAMES.brandSuggestions,
+    ),
+    packagingOptions: db.collection<PackagingOptionDocument>(
+      COLLECTION_NAMES.packagingOptions,
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),

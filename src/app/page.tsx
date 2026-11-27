@@ -63,9 +63,9 @@ const LANDING_FAQS: FaqItem[] = [
       "We still pack and deliver every item that was paid for before your gifting cutoff. You can top up any remaining items yourself on Buy it for myself—or skip them completely.",
   },
   {
-    question: "How do delivery fees work if multiple people gift me items?",
+    question: "How do packaging and delivery fees work if multiple people gift me items?",
     answer:
-      "Delivery is only charged once per care package. Once the first giver covers delivery for that cycle's pack, every other friend who adds an item to the same package pays zero delivery fee.",
+      "Packaging and delivery are only charged once per care basket. The first contributor picks the gift packaging and covers delivery for that cycle's pack, and every other friend who adds an item to the same basket pays zero packaging or delivery fee.",
   },
   {
     question: "What if someone gifts late, or I want to delete my data?",
@@ -279,7 +279,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/care-pack-still-life.webp"
-            alt="An open kraft Gumdrup care package on a sunlit linen table with cotton pads, a peach knit hot water bottle, dark chocolate, herbal tea, heating patches, and a handwritten note"
+            alt="An open kraft Gumdrup care package on a sunlit linen table with cotton pads, a peach knit hot water bottle, dark chocolate, herbal tea, and heating patches"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -494,7 +494,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/gifting-moment.webp"
-            alt="A smiling young woman in cream knit loungewear on a sunlit sofa opening her Gumdrup care package and reading a handwritten blush-pink gift note"
+            alt="A smiling young woman in cream knit loungewear on a sunlit sofa opening her Gumdrup care package"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -512,8 +512,8 @@ export default async function HomePage() {
             <TinyHeart className={styles.motifPink} />
             <p className={styles.editorialBody}>
               No guessing brands or forgetting dates. Ask for her Gumdrup link,
-              pick one item or fill the whole pack, and tuck in a note—or stay
-              anonymous.
+              pick one item or fill the whole pack, choose the gift packaging,
+              or stay anonymous.
             </p>
 
             <ul className={styles.editorialPoints}>
@@ -555,8 +555,8 @@ export default async function HomePage() {
             <div className={styles.privacyCol}>
               <h3 className={styles.privacyHeading}>No price tags</h3>
               <p className={styles.columnText}>
-                Your list builder and care history show who showed up and their
-                notes—never naira amounts.
+                Your list builder and care history show who showed up for
+                you—never naira amounts.
               </p>
             </div>
             <div className={styles.privacyCol}>

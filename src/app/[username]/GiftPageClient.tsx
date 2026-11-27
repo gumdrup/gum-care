@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { PackagingSelector } from "@/components/PackagingSelector";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { GiftPageData } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
@@ -43,9 +44,14 @@ export function GiftPageClient({
   const [anonymous, setAnonymous] = useState(false);
   const [topCarerOptIn, setTopCarerOptIn] = useState(false);
   const [giverName, setGiverName] = useState("");
-  const [note, setNote] = useState("");
   const [email, setEmail] = useState(prefillEmail ?? "");
   const [remindNextCycle, setRemindNextCycle] = useState(false);
+  const [selectedPackagingId, setSelectedPackagingId] = useState<string | null>(
+    () =>
+      initialData.cart.defaultPackagingOptionId ??
+      initialData.packagingOptions[0]?.id ??
+      null,
+  );
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -169,6 +175,19 @@ export function GiftPageClient({
       return;
     }
 
+    const needsPackagingChoice =
+      !data.packagingCovered && data.packagingOptions.length > 0;
+    const effectivePackagingOption = needsPackagingChoice
+      ? data.packagingOptions.find((o) => o.id === selectedPackagingId) ??
+        data.packagingOptions[0] ??
+        null
+      : null;
+
+    if (needsPackagingChoice && !effectivePackagingOption) {
+      setFormError("Choose a packaging option before paying.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const response = await fetch(
@@ -180,7 +199,7 @@ export function GiftPageClient({
             anonymous,
             topCarerOptIn: anonymous ? topCarerOptIn : false,
             giverName: anonymous ? undefined : giverName.trim(),
-            note: note.trim() || undefined,
+            packagingOptionId: effectivePackagingOption?.id,
             email: email.trim(),
             remindNextCycle,
           }),
@@ -206,6 +225,26 @@ export function GiftPageClient({
   const cartCount = data.cart.lines.length;
   const allGifted =
     data.items.length > 0 && data.items.every((item) => item.state === "gifted");
+
+  const activePackagingOption =
+    !data.packagingCovered && data.packagingOptions.length > 0
+      ? data.packagingOptions.find((o) => o.id === selectedPackagingId) ??
+        data.packagingOptions[0] ??
+        null
+      : null;
+  const displayPackagingFeeKobo =
+    cartCount > 0 && !data.packagingCovered && activePackagingOption
+      ? activePackagingOption.priceKobo
+      : 0;
+  const isFirstContributor =
+    cartCount > 0 &&
+    (data.cart.deliveryIncluded ||
+      (!data.packagingCovered && activePackagingOption !== null));
+  const displayTotalKobo =
+    data.cart.itemsSubtotalKobo +
+    data.cart.serviceFeeKobo +
+    data.cart.deliveryFeeKobo +
+    displayPackagingFeeKobo;
 
   return (
     <div className={styles.page}>
@@ -245,7 +284,11 @@ export function GiftPageClient({
                 {data.city} · {data.zone}
               </span>
               {data.deliveryCovered && (
-                <span className={styles.coveredPill}>Delivery already covered</span>
+                <span className={styles.coveredPill}>
+                  {data.selectedPackaging
+                    ? `Packaging (${data.selectedPackaging.name}) & delivery covered`
+                    : "Packaging & delivery already covered"}
+                </span>
               )}
               {topCarerBadge && (
                 <span className={styles.coveredPill}>
@@ -421,8 +464,9 @@ export function GiftPageClient({
                 </p>
                 {data.deliveryCovered && (
                   <p className={styles.coveredNote}>
-                    Delivery is already covered for this box — you&apos;ll only pay for
-                    the items you pick and the service fee.
+                    {data.selectedPackaging
+                      ? `${data.selectedPackaging.name} packaging and delivery are already covered for this basket — you'll only pay for the items you choose and the service fee.`
+                      : "Packaging and delivery are already covered for this basket — you'll only pay for the items you choose and the service fee."}
                   </p>
                 )}
               </div>
@@ -453,9 +497,24 @@ export function GiftPageClient({
                   ))}
                 </ul>
 
+                {!data.packagingCovered && data.packagingOptions.length > 0 && (
+                  <PackagingSelector
+                    options={data.packagingOptions}
+                    selectedId={activePackagingOption?.id ?? null}
+                    onSelect={setSelectedPackagingId}
+                  />
+                )}
+
+                {data.packagingCovered && data.selectedPackaging && (
+                  <p className={styles.coveredNote}>
+                    Packaging ({data.selectedPackaging.name}) and delivery are
+                    already covered for this basket.
+                  </p>
+                )}
+
                 <dl className={styles.totals}>
                   <div className={styles.totalRow}>
-                    <dt>Items</dt>
+                    <dt>Products</dt>
                     <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
                   </div>
 
@@ -476,29 +535,39 @@ export function GiftPageClient({
 
                   {showFeeWhy && (
                     <div className={styles.whyBox}>
-                      It covers packaging and the running of Gumdrup so her package
-                      arrives on time.
+                      It covers sourcing, quality checks, and running Gumdrup so
+                      her care basket arrives on time.
                     </div>
                   )}
 
-                  <div className={styles.totalRow}>
-                    <dt>Delivery</dt>
-                    <dd>
-                      {data.cart.deliveryIncluded ? (
-                        formatKobo(data.cart.deliveryFeeKobo)
-                      ) : (
-                        <span className={styles.coveredText}>
-                          Delivery already covered
-                        </span>
-                      )}
-                    </dd>
-                  </div>
+                  {!data.packagingCovered && activePackagingOption && (
+                    <div className={styles.totalRow}>
+                      <dt>Packaging ({activePackagingOption.name})</dt>
+                      <dd>{formatKobo(displayPackagingFeeKobo)}</dd>
+                    </div>
+                  )}
+
+                  {data.cart.deliveryIncluded && (
+                    <div className={styles.totalRow}>
+                      <dt>Delivery</dt>
+                      <dd>{formatKobo(data.cart.deliveryFeeKobo)}</dd>
+                    </div>
+                  )}
 
                   <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
                     <dt>Total</dt>
-                    <dd>{formatKobo(data.cart.totalKobo)}</dd>
+                    <dd>{formatKobo(displayTotalKobo)}</dd>
                   </div>
                 </dl>
+
+                {isFirstContributor && (
+                  <p className={styles.firstContributorNote} role="note">
+                    You&apos;re the first to contribute! Your checkout also
+                    covers the packaging and delivery of this care basket, so it
+                    can be sent to her even if nobody else contributes. Future
+                    contributors will only pay for the items they choose.
+                  </p>
+                )}
 
                 <form className={styles.checkoutForm} onSubmit={handleCheckout} noValidate>
                   <fieldset className={styles.fieldset}>
@@ -557,22 +626,6 @@ export function GiftPageClient({
                   )}
 
                   <div className={styles.field}>
-                    <label htmlFor="giver-note" className={styles.label}>
-                      Note for {data.displayName}{" "}
-                      <span className={styles.optionalTag}>(optional)</span>
-                    </label>
-                    <textarea
-                      id="giver-note"
-                      rows={3}
-                      maxLength={280}
-                      placeholder="Write a short kind note to go with her gift"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className={styles.textarea}
-                    />
-                  </div>
-
-                  <div className={styles.field}>
                     <label htmlFor="giver-email" className={styles.label}>
                       Your email
                     </label>
@@ -617,7 +670,7 @@ export function GiftPageClient({
                   >
                     {submitting
                       ? "Starting payment…"
-                      : `Pay ${formatKobo(data.cart.totalKobo)}`}
+                      : `Pay ${formatKobo(displayTotalKobo)}`}
                   </button>
                 </form>
               </>

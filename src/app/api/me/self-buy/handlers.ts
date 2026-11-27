@@ -31,6 +31,7 @@ const selfBuyCheckoutSchema = z.object({
   productIds: z
     .array(z.string().trim().min(1))
     .min(1, "Select at least one unpaid item to pay for."),
+  packagingOptionId: z.string().trim().max(100).optional(),
 });
 
 function resolveOrigin(request: Request): string {
@@ -130,6 +131,7 @@ export async function handlePostSelfBuyCheckout(
         productIds: parsed.data.productIds,
         payerType: "owner",
         email: ownerEmail,
+        packagingOptionId: parsed.data.packagingOptionId ?? null,
         returnOrigin: resolveOrigin(request),
       },
       deps.gifting,

@@ -44,16 +44,27 @@ export interface CheckoutTotals {
   serviceFeeKobo: number;
   deliveryFeeKobo: number;
   deliveryIncluded: boolean;
+  packagingFeeKobo: number;
+  packagingIncluded: boolean;
   totalKobo: number;
 }
 
-/** Every checkout amount is computed here, on the server, from settings. Never from the browser. */
+/** Every checkout amount is computed here, on the server, from settings and packaging options. Never from the browser. */
 export function computeCheckoutTotals(params: {
   items: PricedItem[];
   tiers: ServiceFeeTiers;
   deliveryFeeKobo: number;
   deliveryCovered: boolean;
+  packagingFeeKobo?: number;
+  packagingCovered?: boolean;
 }): CheckoutTotals {
+  const rawPackagingFeeKobo = params.packagingFeeKobo ?? 0;
+  if (!Number.isInteger(rawPackagingFeeKobo) || rawPackagingFeeKobo < 0) {
+    throw new RangeError(
+      "Packaging fee must be a non-negative integer number of kobo.",
+    );
+  }
+
   const lines: PricedLine[] = params.items.map((item) => ({
     ...item,
     serviceFeeKobo: computeServiceFeeKobo(item.priceKobo, params.tiers),
@@ -64,12 +75,20 @@ export function computeCheckoutTotals(params: {
   const deliveryIncluded = !params.deliveryCovered && lines.length > 0;
   const deliveryFeeKobo = deliveryIncluded ? params.deliveryFeeKobo : 0;
 
+  const packagingCovered =
+    params.packagingCovered ?? (params.packagingFeeKobo === undefined);
+  const packagingIncluded = !packagingCovered && lines.length > 0;
+  const packagingFeeKobo = packagingIncluded ? rawPackagingFeeKobo : 0;
+
   return {
     lines,
     itemsSubtotalKobo,
     serviceFeeKobo,
     deliveryFeeKobo,
     deliveryIncluded,
-    totalKobo: itemsSubtotalKobo + serviceFeeKobo + deliveryFeeKobo,
+    packagingFeeKobo,
+    packagingIncluded,
+    totalKobo:
+      itemsSubtotalKobo + serviceFeeKobo + deliveryFeeKobo + packagingFeeKobo,
   };
 }

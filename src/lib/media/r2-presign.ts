@@ -114,10 +114,25 @@ export async function createCatalogueImageUploadUrl(
   rawInput: unknown,
   deps: { signer?: PresignSigner; randomId?: () => string } = {},
 ): Promise<SignedUploadResult> {
+  return createPrefixedImageUploadUrl("catalogue", rawInput, deps);
+}
+
+export async function createPackagingImageUploadUrl(
+  rawInput: unknown,
+  deps: { signer?: PresignSigner; randomId?: () => string } = {},
+): Promise<SignedUploadResult> {
+  return createPrefixedImageUploadUrl("packaging", rawInput, deps);
+}
+
+async function createPrefixedImageUploadUrl(
+  prefix: "catalogue" | "packaging",
+  rawInput: unknown,
+  deps: { signer?: PresignSigner; randomId?: () => string } = {},
+): Promise<SignedUploadResult> {
   const parsed = catalogueUploadRequestSchema.parse(rawInput);
   const ext = MIME_TO_EXT[parsed.contentType];
   const id = (deps.randomId ?? (() => crypto.randomBytes(12).toString("hex")))();
-  const key = `catalogue/${id}.${ext}`;
+  const key = `${prefix}/${id}.${ext}`;
 
   const signer = deps.signer ?? createR2PresignSigner();
   const signed = await signer.signPutObject({

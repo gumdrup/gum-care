@@ -17,6 +17,12 @@ import {
   isProfileReadyForDelivery,
 } from "@/lib/profile/service";
 import { computeCheckoutTotals } from "@/lib/pricing/fees";
+import {
+  listActivePackagingOptions,
+  STARTER_PACKAGING_SEED,
+  type ActivePackagingOptionDto,
+  type PackagingServiceDeps,
+} from "@/lib/packaging/service";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
   computeGiverStreak,
@@ -78,6 +84,14 @@ export interface SelfBuyCheckoutView {
   nextPackageNotice: boolean;
   deliveryCovered: boolean;
   deliveryFeeKobo: number;
+  packagingCovered: boolean;
+  selectedPackaging: {
+    id: string | null;
+    name: string;
+    priceKobo: number;
+    imageUrl: string | null;
+  } | null;
+  packagingOptions: ActivePackagingOptionDto[];
   serviceFeeTiers: {
     firstTierLimitKobo: number;
     firstTierRatePercent: number;
@@ -91,6 +105,8 @@ export interface SelfBuyCheckoutView {
     serviceFeeKobo: number;
     deliveryFeeKobo: number;
     deliveryIncluded: boolean;
+    packagingFeeKobo: number;
+    packagingIncluded: boolean;
     totalKobo: number;
   };
 }
@@ -264,6 +280,7 @@ export interface RecordsServiceDeps {
   store?: RecordsStore;
   settingsDeps?: SettingsServiceDeps;
   catalogueDeps?: CatalogueServiceDeps;
+  packagingDeps?: PackagingServiceDeps;
   now?: () => Date;
 }
 
@@ -495,6 +512,26 @@ export async function getSelfBuyCheckoutView(
   }
 
   const deliveryCovered = Boolean(pkg.deliveryCoveredByOrderId);
+  const packagingCovered = Boolean(
+    pkg.packagingCoveredByOrderId || pkg.deliveryCoveredByOrderId,
+  );
+  const packagingOptions: ActivePackagingOptionDto[] = packagingCovered
+    ? []
+    : deps.packagingDeps
+      ? await listActivePackagingOptions(deps.packagingDeps)
+      : deps.store
+        ? STARTER_PACKAGING_SEED.map((item) => ({
+            id: item.slug,
+            slug: item.slug,
+            name: item.name,
+            description: item.description,
+            priceKobo: item.priceKobo,
+            imageUrl: item.imageUrl,
+            sortOrder: item.sortOrder,
+          }))
+        : await listActivePackagingOptions();
+
+  const defaultPackaging = !packagingCovered ? (packagingOptions[0] ?? null) : null;
   const totals = computeCheckoutTotals({
     items: unpaidItems.map((i) => ({
       productId: i.productId,
@@ -504,7 +541,19 @@ export async function getSelfBuyCheckoutView(
     tiers: settings.serviceFeeTiers,
     deliveryFeeKobo: settings.deliveryFeePerZoneKobo,
     deliveryCovered,
+    packagingFeeKobo: defaultPackaging?.priceKobo ?? 0,
+    packagingCovered: packagingCovered || defaultPackaging === null,
   });
+
+  const selectedPackaging =
+    packagingCovered && pkg.packagingOptionName
+      ? {
+          id: pkg.packagingOptionId ?? null,
+          name: pkg.packagingOptionName,
+          priceKobo: pkg.packagingPriceKobo ?? 0,
+          imageUrl: pkg.packagingImageUrl ?? null,
+        }
+      : null;
 
   return {
     username: readyProfile.username ?? "",
@@ -517,6 +566,9 @@ export async function getSelfBuyCheckoutView(
     nextPackageNotice: rolledForward,
     deliveryCovered,
     deliveryFeeKobo: settings.deliveryFeePerZoneKobo,
+    packagingCovered,
+    selectedPackaging,
+    packagingOptions,
     serviceFeeTiers: { ...settings.serviceFeeTiers },
     unpaidItems,
     defaultTotals: {
@@ -524,6 +576,8 @@ export async function getSelfBuyCheckoutView(
       serviceFeeKobo: totals.serviceFeeKobo,
       deliveryFeeKobo: totals.deliveryFeeKobo,
       deliveryIncluded: totals.deliveryIncluded,
+      packagingFeeKobo: totals.packagingFeeKobo,
+      packagingIncluded: totals.packagingIncluded,
       totalKobo: totals.totalKobo,
     },
   };

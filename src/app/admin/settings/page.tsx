@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { forbidden, redirect } from "next/navigation";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
 import {
@@ -43,7 +44,9 @@ export default async function AdminSettingsPage() {
         <p className={styles.pageSubtitle}>
           Changes take effect across the app within about 60 seconds without a
           redeploy. Every change is validated on the server and written to the
-          audit log.
+          audit log. To manage customer packaging types, images, and per-option
+          prices, open{" "}
+          <Link href="/admin/packaging">Packaging management</Link>.
         </p>
       </header>
 
