@@ -35,7 +35,7 @@
 .brand {
   font-family: var(--font-heading);
   font-size: 1.45rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text);
 }
 
@@ -117,7 +117,7 @@
 
 .cardTitle {
   font-size: 1.25rem;
-  font-weight: 600;
+  font-weight: 500;
   word-break: break-word;
 }
 
@@ -141,7 +141,7 @@
 
 .label {
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .input {
@@ -186,7 +186,7 @@
 .metaLabel {
   display: block;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -199,7 +199,7 @@
   padding: var(--space-2) var(--space-5);
   border-radius: var(--radius-pill);
   border: none;
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.925rem;
   text-decoration: none;
   display: inline-flex;
@@ -257,7 +257,7 @@
 .badgeWarning {
   align-self: flex-start;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
 }
@@ -277,7 +277,7 @@
   color: var(--color-warning-text);
   border-radius: var(--radius-md);
   padding: var(--space-4);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .bannerSuccess {
@@ -285,7 +285,7 @@
   color: var(--color-success-text);
   border-radius: var(--radius-md);
   padding: var(--space-4);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .listHeader {
@@ -350,11 +350,11 @@
 
 .productName {
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .productPrice {
-  font-weight: 700;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -366,7 +366,7 @@
 .productState {
   margin-top: auto;
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-accent-link);
 }
 
@@ -446,7 +446,7 @@
   background-color: var(--color-panel);
   color: var(--color-text);
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 500;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   white-space: nowrap;
@@ -509,7 +509,7 @@
 
 .sidebarName {
   font-size: 0.94rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .sidebarEmail {
@@ -533,7 +533,7 @@
 
 .navGroupLabel {
   font-size: 0.74rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--color-text-muted);
@@ -550,7 +550,7 @@
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: 0.94rem;
-  font-weight: 600;
+  font-weight: 500;
   text-decoration: none;
   text-align: left;
   display: flex;
@@ -568,7 +568,7 @@
 .sidebarLinkActive {
   background-color: var(--color-panel);
   color: var(--color-accent-link);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .sidebarLinkActive:hover {
@@ -577,7 +577,7 @@
 
 .sidebarCount {
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 500;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   background-color: var(--color-bg);
@@ -608,7 +608,7 @@
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -668,7 +668,7 @@
 
 .fundingTitle {
   font-size: 0.98rem;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--color-text);
 }
 

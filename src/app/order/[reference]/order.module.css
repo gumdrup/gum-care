@@ -27,7 +27,7 @@
 .brandName {
   font-family: var(--font-heading);
   font-size: 1.35rem;
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 
@@ -54,7 +54,7 @@
   padding: 6px 12px;
   border-radius: var(--radius-pill);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pillSuccess {
@@ -173,14 +173,14 @@
 }
 
 .lineName {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 0.95rem;
 }
 
 .statusOk,
 .statusPending {
   font-size: 0.82rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .statusOk {
@@ -192,7 +192,7 @@
 }
 
 .linePrice {
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -230,7 +230,7 @@
 .grandTotalRow dt,
 .grandTotalRow dd {
   color: var(--color-text);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .actionStack {
@@ -251,7 +251,7 @@
   border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: 0.94rem;
-  font-weight: 600;
+  font-weight: 500;
   padding: 0 var(--space-5);
   cursor: pointer;
   text-decoration: none;
@@ -295,7 +295,7 @@
 .textLink {
   color: var(--color-accent-link);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: 500;
   min-height: var(--touch-target);
   display: inline-flex;
   align-items: center;

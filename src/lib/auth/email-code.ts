@@ -186,7 +186,7 @@ export function createSmtpEmailCodeSender(): EmailCodeSender {
         <div style="font-family: Onest, Arial, sans-serif; background: #FFF7F8; color: #3B1230; padding: 24px; border-radius: 16px; max-width: 460px;">
           <h1 style="margin: 0 0 12px; font-size: 20px; color: #3B1230;">Sign in to Gumdrup</h1>
           <p style="margin: 0 0 16px; color: #3B1230; line-height: 1.5;">Use this 6-digit code to sign in:</p>
-          <div style="background: #F9DAE0; border-radius: 12px; padding: 16px; text-align: center; font-size: 28px; font-weight: 700; letter-spacing: 6px; color: #3B1230;">
+          <div style="background: #F9DAE0; border-radius: 12px; padding: 16px; text-align: center; font-size: 28px; font-weight: 500; letter-spacing: 6px; color: #3B1230;">
             ${code}
           </div>
           <p style="margin: 16px 0 0; font-size: 13px; color: #7A5A68; line-height: 1.5;">
@@ -252,7 +252,11 @@ export type VerifyEmailCodeResult =
   | { ok: true; email: string }
   | {
       ok: false;
-      reason: "INVALID_INPUT" | "NOT_FOUND_OR_EXPIRED" | "TOO_MANY_ATTEMPTS" | "INVALID_CODE";
+      reason:
+        | "INVALID_INPUT"
+        | "NOT_FOUND_OR_EXPIRED"
+        | "TOO_MANY_ATTEMPTS"
+        | "INVALID_CODE";
     };
 
 export async function verifyEmailSignInCode(
@@ -288,7 +292,11 @@ export async function verifyEmailSignInCode(
     return { ok: false, reason: "INVALID_CODE" };
   }
 
-  const consumed = await store.consumeCodeAtomically(record.id, candidateHash, now);
+  const consumed = await store.consumeCodeAtomically(
+    record.id,
+    candidateHash,
+    now,
+  );
   if (!consumed) {
     return { ok: false, reason: "NOT_FOUND_OR_EXPIRED" };
   }

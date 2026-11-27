@@ -54,14 +54,14 @@ export function createSmtpReminderChannel(): ReminderChannel {
 
       const html = `
         <div style="font-family: system-ui, -apple-system, sans-serif; max-width: 520px; margin: 0 auto; color: #3b1230; background: #fff7f8; padding: 28px; border-radius: 18px;">
-          <p style="margin: 0 0 12px; font-weight: 700; color: #b8205f;">Gumdrup</p>
+          <p style="margin: 0 0 12px; font-weight: 500; color: #b8205f;">Gumdrup</p>
           <h1 style="margin: 0 0 12px; font-size: 22px; color: #3b1230;">${payload.recipientDisplayName}&apos;s next care box ships soon</h1>
           <p style="margin: 0 0 14px; line-height: 1.5; color: #7a5a68;">
             Her package ships around <strong style="color: #3b1230;">${payload.shipDate}</strong>. Gifting closes on <strong style="color: #3b1230;">${payload.giftingCutoffDate}</strong>.
           </p>
-          ${payload.streakMessage ? `<p style="margin: 0 0 16px; padding: 10px 14px; background: #e3f0e3; color: #2f6b4f; border-radius: 12px; font-weight: 600;">${payload.streakMessage}</p>` : ""}
+          ${payload.streakMessage ? `<p style="margin: 0 0 16px; padding: 10px 14px; background: #e3f0e3; color: #2f6b4f; border-radius: 12px; font-weight: 500;">${payload.streakMessage}</p>` : ""}
           <p style="margin: 0 0 18px;">
-            <a href="${payload.fillBasketUrl}" style="display: inline-block; background: #ff77b3; color: #fff7f8; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 999px;">
+            <a href="${payload.fillBasketUrl}" style="display: inline-block; background: #ff77b3; color: #fff7f8; text-decoration: none; font-weight: 500; padding: 12px 22px; border-radius: 18px;">
               Fill basket
             </a>
           </p>
@@ -105,13 +105,13 @@ export function createSmtpReminderChannel(): ReminderChannel {
 
       const html = `
         <div style="font-family: system-ui, -apple-system, sans-serif; max-width: 520px; margin: 0 auto; color: #3b1230; background: #fff7f8; padding: 28px; border-radius: 18px;">
-          <p style="margin: 0 0 12px; font-weight: 700; color: #b8205f;">Gumdrup</p>
+          <p style="margin: 0 0 12px; font-weight: 500; color: #b8205f;">Gumdrup</p>
           <h1 style="margin: 0 0 12px; font-size: 22px; color: #3b1230;">Your next care pack is waiting</h1>
           <p style="margin: 0 0 14px; line-height: 1.5; color: #7a5a68;">
             Your box ships around <strong style="color: #3b1230;">${payload.shipDate}</strong> with <strong style="color: #3b1230;">${itemLabel}</strong> still open. You can fill the gaps yourself before <strong style="color: #3b1230;">${payload.giftingCutoffDate}</strong> — nothing is ever charged automatically.
           </p>
           <p style="margin: 0 0 18px;">
-            <a href="${payload.selfBuyUrl}" style="display: inline-block; background: #ff77b3; color: #fff7f8; text-decoration: none; font-weight: 700; padding: 12px 22px; border-radius: 999px;">
+            <a href="${payload.selfBuyUrl}" style="display: inline-block; background: #ff77b3; color: #fff7f8; text-decoration: none; font-weight: 500; padding: 12px 22px; border-radius: 18px;">
               Review and fill the gaps
             </a>
           </p>

@@ -15,7 +15,7 @@
   margin: 0;
   font-family: var(--font-body);
   font-size: 1.55rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .subtitle {
@@ -39,7 +39,7 @@
   border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -97,11 +97,11 @@
 
 .amount {
   font-size: 1.05rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .cardTitle {
-  font-weight: 600;
+  font-weight: 500;
   font-size: 1rem;
 }
 
@@ -126,7 +126,7 @@
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .statusDue {
@@ -167,7 +167,7 @@
   color: var(--color-on-primary);
   font-family: var(--font-body);
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -210,7 +210,7 @@
     text-align: left;
     padding: var(--space-3);
     font-size: 0.8rem;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--color-text-muted);
     border-bottom: 1px solid var(--color-border);
   }
@@ -226,7 +226,7 @@
   }
 
   .cellStrong {
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .cellMuted {

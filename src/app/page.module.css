@@ -80,7 +80,7 @@
 .brand {
   font-family:
     var(--font-display), Fredoka, "Helvetica Neue", Arial, sans-serif;
-  font-weight: 700;
+  font-weight: 500;
   font-size: 28px;
   letter-spacing: -0.01em;
 }
@@ -105,9 +105,9 @@
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  border-radius: 999px;
+  border-radius: 18px;
   font: inherit;
-  font-weight: 700;
+  font-weight: 500;
   font-size: 16px;
   color: var(--forest);
   text-decoration: none;
@@ -159,17 +159,17 @@
   gap: 8px;
   margin: 0;
   padding: 8px 16px 8px 12px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: #efe7f6;
   color: var(--sage);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .heroTitle {
   margin: 20px 0 0;
   font-family: var(--font-heading);
-  font-weight: 600;
+  font-weight: 500;
   font-size: clamp(42px, 5.4vw, 72px);
   line-height: 1.04;
   letter-spacing: -0.015em;
@@ -401,7 +401,7 @@
 
 .cardStrong {
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--forest);
 }
 
@@ -423,7 +423,7 @@
 }
 
 .progressCount {
-  font-weight: 700;
+  font-weight: 500;
   color: var(--sage);
 }
 
@@ -431,14 +431,14 @@
   height: 10px;
   margin: 10px 0;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--track-bg);
 }
 
 .progressFill {
   width: 66%;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--color-primary);
 }
 
@@ -451,11 +451,11 @@
   align-items: center;
   gap: 8px;
   padding: 10px 18px 10px 12px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--pill-bg);
   color: var(--pill-text);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
   animation: drift 6s ease-in-out infinite;
 }
 
@@ -506,10 +506,10 @@
 
 .sessionBadge {
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: 18px;
   background: var(--lavender);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   text-transform: capitalize;
 }
 
@@ -599,5 +599,684 @@
   .sessionStrip {
     margin-left: 20px;
     margin-right: 20px;
+  }
+}
+
+/* ==========================================================================
+   Below-the-fold Landing Sections (Flat Tonal Surfaces, Mobile-First)
+   ========================================================================== */
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.containerNarrow {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.section {
+  padding: 64px 0;
+}
+
+.sectionTight {
+  padding: 24px 0 64px;
+}
+
+.bandPanel {
+  padding: 64px 0;
+  background-color: var(--color-panel);
+}
+
+.sectionIntro {
+  max-width: 660px;
+  margin-bottom: 36px;
+}
+
+.sectionIntroCentered {
+  max-width: 640px;
+  margin: 0 auto 36px;
+  text-align: center;
+}
+
+.sectionTag,
+.sectionTagLight {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--color-accent-link);
+}
+
+.sectionTag {
+  background-color: var(--color-panel);
+}
+
+.sectionTagLight {
+  background-color: var(--color-surface);
+}
+
+.sectionTitle {
+  margin: 14px 0 0;
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: clamp(28px, 3.6vw, 44px);
+  line-height: 1.12;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  text-wrap: balance;
+}
+
+.sectionLead {
+  margin: 14px 0 0;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.sectionCta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 28px;
+  margin-top: 24px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-weight: 500;
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.cardHeading {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: 1.3rem;
+  line-height: 1.22;
+  color: var(--color-text);
+}
+
+.cardText {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.cardText code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+}
+
+/* ---------- 1. How it works ---------- */
+
+.stepsGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.stepCard {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.stepNumber {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--color-text);
+}
+
+.stepTonePink {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+}
+
+.stepTonePeach {
+  background-color: var(--color-peach);
+  color: #3b1230;
+}
+
+.stepToneLavender {
+  background-color: var(--color-lavender);
+  color: #3b1230;
+}
+
+/* ---------- 2. Editorial split & live catalogue ---------- */
+
+.editorialSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-items: center;
+}
+
+.editorialMedia {
+  width: 100%;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background-color: var(--color-surface);
+}
+
+.editorialImage {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+}
+
+.editorialBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.catalogueGrid {
+  margin-top: 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.catalogueCard {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.catalogueThumb,
+.catalogueThumbFallback {
+  width: 68px;
+  height: 68px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.catalogueThumb {
+  object-fit: cover;
+  background-color: var(--color-bg);
+}
+
+.catalogueThumbFallback {
+  display: grid;
+  place-items: center;
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+}
+
+.catalogueMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.catalogueName {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.catalogueDesc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+/* ---------- 3. Three ways to use Gumdrup ---------- */
+
+.modesGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.modeCard {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 28px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.modeCardFeatured {
+  background-color: var(--color-panel);
+}
+
+.modePill,
+.modePillFeatured {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.modePill {
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+}
+
+.modePillFeatured {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* ---------- 4. Privacy promise ---------- */
+
+.privacyGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.privacyCard {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.privacyIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+  display: grid;
+  place-items: center;
+}
+
+/* ---------- 5. For partners, friends & family ---------- */
+
+.giverHighlights {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.giverHighlightItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.checkDot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+  margin-top: 7px;
+  flex-shrink: 0;
+}
+
+.giverHighlightItem strong {
+  display: block;
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.giverHighlightItem p {
+  margin: 4px 0 0;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+/* ---------- 6. Where we deliver ---------- */
+
+.citiesBox {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 32px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.citiesCopy {
+  min-width: 0;
+}
+
+.citiesRight {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cityPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cityPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.cityDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-success-text);
+}
+
+.waitlistHint {
+  margin: 0;
+  font-size: 0.94rem;
+  color: var(--color-text-muted);
+}
+
+.textLink {
+  color: var(--color-accent-link);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.textLink:hover {
+  text-decoration: underline;
+}
+
+/* ---------- 7. FAQ accordion ---------- */
+
+.faqList {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 8px 24px;
+}
+
+.faqItem {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.faqItem:last-child {
+  border-bottom: none;
+}
+
+.faqQuestionHeading {
+  margin: 0;
+}
+
+.faqTrigger {
+  width: 100%;
+  min-height: 60px;
+  padding: 16px 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.faqIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.faqAnswer {
+  padding: 0 0 20px;
+}
+
+.faqAnswer p {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  color: var(--color-text-muted);
+}
+
+/* ---------- 8. Closing CTA & Footer ---------- */
+
+.closingCtaBox {
+  background-color: var(--color-panel);
+  border-radius: var(--radius-lg);
+  padding: 44px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.closingTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-size: clamp(30px, 4vw, 48px);
+  line-height: 1.1;
+  color: var(--color-text);
+  max-width: 620px;
+  text-wrap: balance;
+}
+
+.closingLead {
+  margin: 14px 0 0;
+  max-width: 480px;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--color-text-muted);
+}
+
+.closingActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.closingActions .sectionCta {
+  margin-top: 0;
+}
+
+.closingSecondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  padding: 0 26px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 500;
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.footer {
+  border-top: 1px solid var(--color-border);
+  padding: 40px 20px 36px;
+  background-color: var(--color-bg);
+}
+
+.footerInner {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.footerBrandCol {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.footerTagline {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.footerNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
+
+.footerLink {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-accent-link);
+  font-size: 0.94rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.footerLink:hover {
+  text-decoration: underline;
+}
+
+.footerBottom {
+  max-width: 1200px;
+  margin: 28px auto 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.footerCopy {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+}
+
+/* ---------- Responsive breakpoints for landing sections ---------- */
+
+@media (min-width: 640px) {
+  .catalogueGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .privacyGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .container,
+  .containerNarrow {
+    padding: 0 32px;
+  }
+
+  .section {
+    padding: 88px 0;
+  }
+
+  .bandPanel {
+    padding: 88px 0;
+  }
+
+  .stepsGrid,
+  .modesGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 24px;
+  }
+
+  .editorialSplit {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 56px;
+  }
+
+  .editorialReverse .editorialMedia {
+    order: 2;
+  }
+
+  .editorialReverse .editorialBody {
+    order: 1;
+  }
+
+  .catalogueGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .citiesBox {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    padding: 44px;
+    gap: 40px;
+  }
+
+  .closingCtaBox {
+    padding: 64px 40px;
+  }
+
+  .footer {
+    padding: 48px 32px 40px;
+  }
+
+  .footerInner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
   }
 }

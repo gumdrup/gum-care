@@ -27,7 +27,7 @@
 .brandName {
   font-family: var(--font-heading);
   font-size: 1.35rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .navActions {
@@ -46,7 +46,7 @@
   color: var(--color-text);
   text-decoration: none;
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .container {
@@ -107,7 +107,7 @@
 .pkgTitle {
   margin: 0;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .badge {
@@ -118,7 +118,7 @@
   background-color: var(--color-bg);
   color: var(--color-text-muted);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .highlightBox {
@@ -134,7 +134,7 @@
   margin: 0;
   font-family: var(--font-heading);
   font-size: 1.4rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .muted {
@@ -192,7 +192,7 @@
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -223,7 +223,7 @@
   border-radius: var(--radius-pill);
   font-family: var(--font-body);
   font-size: 0.92rem;
-  font-weight: 700;
+  font-weight: 500;
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -261,7 +261,7 @@
 
 .label {
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .input {
@@ -327,7 +327,7 @@
 
 .totalRow dd {
   margin: 0;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .grandTotal {
@@ -339,7 +339,7 @@
 .grandTotal dt,
 .grandTotal dd {
   color: var(--color-text);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .whyBtn {
@@ -351,7 +351,7 @@
   min-height: 28px;
   font-family: var(--font-body);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   margin-left: var(--space-2);
 }
