@@ -36,6 +36,10 @@
   /* Secondary illustration & semantic states (no red) */
   --color-peach: #ffc9a3;
   --color-lavender: #d9cce8;
+  --color-lavender-soft: #f4eff9;
+  --color-hero-studio: #f2c8c6;
+  --color-hero-ink: #3b1230;
+  --color-hero-ink-muted: #6b4355;
   --color-success-text: #2f6b4f;
   --color-success-bg: #e3f0e3;
   --color-warning-text: #8a5a00;
@@ -80,6 +84,10 @@
 
   --color-peach: #ffc9a3;
   --color-lavender: #4b3856;
+  --color-lavender-soft: #26182b;
+  --color-hero-studio: #f2c8c6;
+  --color-hero-ink: #3b1230;
+  --color-hero-ink-muted: #6b4355;
   --color-success-text: #b9dec8;
   --color-success-bg: #1e3328;
   --color-warning-text: #f6d88c;
@@ -104,6 +112,10 @@
 
     --color-peach: #ffc9a3;
     --color-lavender: #4b3856;
+    --color-lavender-soft: #26182b;
+    --color-hero-studio: #f2c8c6;
+    --color-hero-ink: #3b1230;
+    --color-hero-ink-muted: #6b4355;
     --color-success-text: #b9dec8;
     --color-success-bg: #1e3328;
     --color-warning-text: #f6d88c;
