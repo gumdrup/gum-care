@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
@@ -63,48 +64,87 @@ export default async function MyListPage({
       Object.fromEntries(catalogueEntries);
 
     return (
-      <div className={styles.page}>
-        <header className={styles.header}>
-          <div className={styles.headerInner}>
+      <div className={styles.onboardingPage}>
+        <header className={styles.onboardingHeader}>
+          <div className={styles.onboardingHeaderInner}>
+            <div className={styles.onboardingHeaderLeft}>
+              <Link href="/" className={styles.onboardingNavLink}>
+                ← Home
+              </Link>
+            </div>
+
             <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
               <Image
                 src="/brand/logo-mark-sm.png"
                 alt="Gumdrup"
-                width={96}
-                height={42}
+                width={98}
+                height={43}
                 priority
                 className={styles.brandLogo}
               />
             </Link>
 
-            <nav className={styles.nav} aria-label="Account navigation">
-              <Link href="/auth/signin" className={styles.ghostButton}>
+            <nav
+              className={styles.onboardingHeaderRight}
+              aria-label="Account navigation"
+            >
+              <Link href="/auth/signin" className={styles.onboardingNavLink}>
                 Sign in
               </Link>
+              <ThemeToggle variant="bg" />
             </nav>
           </div>
         </header>
 
-        <main className={styles.onboardingMain}>
-          <div className={styles.intro}>
-            <h1 className={styles.pageTitle}>Create your Gumdrup list</h1>
-            <p className={styles.pageSubtitle}>
-              Claim your link, pick your city, and build your care bucket.
-              You&apos;ll only sign up at the very end to publish it.
-            </p>
-          </div>
+        <div className={styles.onboardingCanvasBand}>
+          <svg className={styles.stripePatternBg} aria-hidden="true">
+            <defs>
+              <pattern
+                id="onboarding-blush-stripes"
+                width="64"
+                height="64"
+                patternUnits="userSpaceOnUse"
+              >
+                <rect width="32" height="64" className={styles.stripeLight} />
+                <rect
+                  x="32"
+                  width="32"
+                  height="64"
+                  className={styles.stripeBlush}
+                />
+              </pattern>
+            </defs>
+            <rect
+              width="100%"
+              height="100%"
+              fill="url(#onboarding-blush-stripes)"
+            />
+          </svg>
 
-          <GuestOnboardingFlow
-            openCities={serializedOpenCities}
-            cataloguesByCitySlug={cataloguesByCitySlug}
-            itemsPerListCap={settings.itemsPerList}
-            initialNotice={
-              reason === "create-list-first"
-                ? "Create your list here first — you'll sign up at the final step to publish it."
-                : undefined
-            }
-          />
-        </main>
+          <main className={styles.onboardingMain}>
+            <div className={styles.onboardingIntro}>
+              <span className={styles.microLabel}>Start in two minutes</span>
+              <h1 className={styles.pageTitle}>
+                Create your <em>Gumdrup</em> basket
+              </h1>
+              <p className={styles.pageSubtitle}>
+                Claim your link, pick your city, and build your care pack.
+                You&apos;ll only sign up at the very end to publish it.
+              </p>
+            </div>
+
+            <GuestOnboardingFlow
+              openCities={serializedOpenCities}
+              cataloguesByCitySlug={cataloguesByCitySlug}
+              itemsPerListCap={settings.itemsPerList}
+              initialNotice={
+                reason === "create-list-first"
+                  ? "Create your list here first — you'll sign up at the final step to publish it."
+                  : undefined
+              }
+            />
+          </main>
+        </div>
       </div>
     );
   }

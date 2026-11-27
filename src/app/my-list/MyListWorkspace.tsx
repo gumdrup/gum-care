@@ -651,10 +651,11 @@ export function MyListWorkspace({
         </aside>
 
         <main className={styles.workspaceMain}>
-          <div className={styles.intro}>
+          <header className={styles.workspaceIntro}>
+            <span className={styles.microLabel}>My Gumdrup studio</span>
             <h1 className={styles.pageTitle}>{activeMeta.label}</h1>
             <p className={styles.pageSubtitle}>{activeMeta.subtitle}</p>
-          </div>
+          </header>
 
           <div className={styles.stack}>
             {errorMessage && (

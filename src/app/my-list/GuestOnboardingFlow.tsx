@@ -107,11 +107,14 @@ export function GuestOnboardingFlow({
     ? (cataloguesByCitySlug[selectedCity.slug] ?? [])
     : [];
 
-  function saveDraftToSession(normalizedPhone?: string): OnboardingDraftPayload {
+  function saveDraftToSession(
+    normalizedPhone?: string,
+  ): OnboardingDraftPayload {
     const phoneCheck = parseAndValidatePhone(phone, phoneCountry);
     const draft: OnboardingDraftPayload = {
       name: name.trim(),
-      phone: normalizedPhone ?? (phoneCheck.ok ? phoneCheck.e164 : phone.trim()),
+      phone:
+        normalizedPhone ?? (phoneCheck.ok ? phoneCheck.e164 : phone.trim()),
       username: username.trim().toLowerCase(),
       city: selectedCity?.name ?? "",
       area: area.trim(),
@@ -401,9 +404,31 @@ export function GuestOnboardingFlow({
             ? 4
             : 5;
 
+  const stepLabel =
+    step === "identity"
+      ? "Step 01 · Your link"
+      : step === "city" || step === "waitlist"
+        ? "Step 02 · Your city"
+        : step === "bucket"
+          ? "Step 03 · Your basket"
+          : step === "details"
+            ? "Step 04 · Private details"
+            : "Step 05 · Publish";
+
   return (
     <div className={styles.stack}>
-      <p className={styles.hint}>Step {stepIndex} of 5</p>
+      <div className={styles.stepProgressWrap}>
+        <div className={styles.stepProgressHeader}>
+          <span className={styles.microLabel}>{stepLabel}</span>
+          <span className={styles.stepFraction}>{stepIndex} / 5</span>
+        </div>
+        <div className={styles.stepTrack} aria-hidden="true">
+          <div
+            className={styles.stepFill}
+            style={{ width: `${(stepIndex / 5) * 100}%` }}
+          />
+        </div>
+      </div>
 
       {errorMessage && (
         <div role="alert" className={styles.bannerWarning}>
@@ -654,7 +679,7 @@ export function GuestOnboardingFlow({
           <div className={styles.listHeader}>
             <div>
               <h2 className={styles.cardTitle}>
-                Build your {selectedCity.name} bucket (
+                Build your {selectedCity.name} basket (
                 {selectedProductIds.length} / {itemsPerListCap})
               </h2>
               <p className={styles.hint}>
@@ -759,7 +784,9 @@ export function GuestOnboardingFlow({
                       />
                     )}
                     <div className={styles.productBody}>
-                      <strong className={styles.productName}>{item.name}</strong>
+                      <strong className={styles.productName}>
+                        {item.name}
+                      </strong>
                       {item.description && (
                         <p className={styles.productDesc}>{item.description}</p>
                       )}
@@ -933,14 +960,40 @@ export function GuestOnboardingFlow({
       {step === "signup" && (
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>
-            Sign up to publish gumdrup.com/{username}
+            {basketFundingMode === "me"
+              ? "Sign up to save your private basket"
+              : `Sign up to publish gumdrup.com/${username}`}
           </h2>
           <p className={styles.hint}>
-            Your bucket ({selectedProductIds.length} item
-            {selectedProductIds.length === 1 ? "" : "s"} in {selectedCity?.name}
-            ) is ready. Sign up below to save your list and get your shareable
-            link.
+            {basketFundingMode === "me"
+              ? "Everything is set — sign up below to save your private basket and schedule."
+              : "Everything is set — sign up below to save your list and share your link."}
           </p>
+
+          <dl className={styles.summaryStrip}>
+            <div className={styles.summaryCell}>
+              <dt className={styles.metaLabel}>Your link</dt>
+              <dd className={styles.summaryVal}>gumdrup.com/{username}</dd>
+            </div>
+            <div className={styles.summaryCell}>
+              <dt className={styles.metaLabel}>Basket</dt>
+              <dd className={styles.summaryVal}>
+                {selectedProductIds.length} item
+                {selectedProductIds.length === 1 ? "" : "s"} ·{" "}
+                {selectedCity?.name}
+              </dd>
+            </div>
+            <div className={styles.summaryCell}>
+              <dt className={styles.metaLabel}>Who pays</dt>
+              <dd className={styles.summaryVal}>
+                {basketFundingMode === "me"
+                  ? "Me (private)"
+                  : basketFundingMode === "both"
+                    ? "Both"
+                    : "Friends / Family"}
+              </dd>
+            </div>
+          </dl>
 
           <div className={styles.rowActions}>
             <button
@@ -950,9 +1003,7 @@ export function GuestOnboardingFlow({
               onClick={handleGoogleSignup}
             >
               <GoogleLogo />
-              <span>
-                {busy ? "Opening Google..." : "Continue with Google"}
-              </span>
+              <span>{busy ? "Opening Google..." : "Continue with Google"}</span>
             </button>
           </div>
 
