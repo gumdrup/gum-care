@@ -577,13 +577,15 @@ export function GuestOnboardingFlow({
               </button>
             </div>
 
-            <RequestStoreBox
-              defaultArea={selectedLocation?.area ?? ""}
-              defaultCity={selectedLocation?.city ?? ""}
-              lat={selectedLocation?.lat ?? null}
-              lng={selectedLocation?.lng ?? null}
-              hasNearbyStores={!selectedLocation || nearbyStores.length > 0}
-            />
+            {selectedLocation && (
+              <RequestStoreBox
+                defaultArea={selectedLocation?.area ?? ""}
+                defaultCity={selectedLocation?.city ?? ""}
+                lat={selectedLocation?.lat ?? null}
+                lng={selectedLocation?.lng ?? null}
+                hasNearbyStores={!selectedLocation || nearbyStores.length > 0}
+              />
+            )}
           </div>
         </section>
       )}

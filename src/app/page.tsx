@@ -4,6 +4,9 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import { formatKobo } from "@/lib/money";
+import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
+import { getSettings } from "@/lib/settings/service";
 import { listPartnerStores } from "@/lib/stores/service";
 import { listApprovedProductsForStores } from "@/lib/stores/products";
 import { LandingFaq, type FaqItem } from "./LandingFaq";
@@ -39,39 +42,44 @@ const FALLBACK_PACK_ITEMS = [
   },
 ];
 
-const LANDING_FAQS: FaqItem[] = [
-  {
-    question: "How do Gumdrup Care Credits and the Care Pass work?",
-    answer:
-      "Every item someone gifts from your basket converts 100% into your Gumdrup Care Credits. Whenever you're ready, walk into any participating partner store, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials — no delivery wait and zero packaging fees.",
-  },
-  {
-    question:
-      "Will friends or strangers ever see my home address or phone number?",
-    answer:
-      "Never. Your street address, coordinates, and phone number stay strictly private. Anyone with your link sees only your name, your neighbourhood area (like Wuse II or Lekki), your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
-  },
-  {
-    question: "Are my period dates shown on my public link?",
-    answer:
-      "No. Gumdrup uses your private cycle dates solely to time your gifting window (closing 2 days before your predicted period starts). Givers never see your cycle dates or length.",
-  },
-  {
-    question: "What if I don't spend all my Care Credits this cycle, or an item is out of stock?",
-    answer:
-      "Nothing is ever trapped or wasted. Any unspent Care Credits automatically roll into your next cycle and mark matching items as Covered from last cycle. And if a specific brand or item isn't on the shelf in-store, you're free to pick another brand or self-care item you love with your Care Credits.",
-  },
-  {
-    question: "What if only part of my basket gets funded — or I want to set aside funds myself?",
-    answer:
-      "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use Set aside for myself anytime (when you receive extra cash or a stipend) to pre-fund items into your Care Credits ahead of your cycle — with no stored card and zero auto-charges.",
-  },
-  {
-    question: "How do fees and optional Personal Shopper & Delivery work?",
-    answer:
-      "Givers pay only a simple 5% service charge (₦250 minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (₦20,000) so a store concierge shops your basket and delivers it straight to your door.",
-  },
-];
+function buildLandingFaqs(settings: AppSettings): FaqItem[] {
+  const feePercentLabel = `${settings.serviceFeePercent}%`;
+  const feeFloorLabel = formatKobo(settings.serviceFeeMinKobo);
+
+  return [
+    {
+      question: "How do Gumdrup Care Credits and the Care Pass work?",
+      answer:
+        "Every item someone gifts from your basket converts 100% into your Gumdrup Care Credits. Whenever you're ready, walk into any participating partner store, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials — ready whenever you need them.",
+    },
+    {
+      question:
+        "Will friends or strangers ever see my home address or phone number?",
+      answer:
+        "Never. Your home address, and phone number stay strictly private. Anyone with your link sees only your name, your location/neighbourhood area, your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
+    },
+    {
+      question: "Are my period dates shown on my public link?",
+      answer: `No. Gumdrup uses your private cycle dates solely to time your gifting window. Givers never see your cycle dates or length.`,
+    },
+    {
+      question:
+        "What if I don't spend all my Care Credits this cycle, or an item is out of stock?",
+      answer:
+        "Nothing is ever trapped or wasted. Any unspent Care Credits automatically roll into your next cycle and mark matching items as Covered from last cycle. And if a specific brand or item isn't on the shelf in-store, you're free to pick another brand or self-care item you love with your Care Credits.",
+    },
+    {
+      question:
+        "What if only part of my basket gets funded — or I want to set aside funds myself?",
+      answer:
+        "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use 'Set aside for myself' anytime (when you have some extra cash) to pre-fund items into your Care Credits ahead of your cycle — with no stored card and zero auto-charges.",
+    },
+    {
+      question: "How do fees and optional Personal Shopper & Delivery work?",
+      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (Fee varies depending on location) so a store concierge shops your basket and delivers it straight to your door.`,
+    },
+  ];
+}
 
 function DelicateBow({ tone }: { tone: "peach" | "pink" | "lavender" }) {
   const toneClass =
@@ -123,11 +131,13 @@ function TinyHeart({ className }: { className?: string }) {
 }
 
 export default async function HomePage() {
-  const [actor, allPartnerStores] = await Promise.all([
+  const [actor, allPartnerStores, settings] = await Promise.all([
     getAuthenticatedActor().catch(() => null),
     listPartnerStores().catch(() => []),
+    getSettings().catch(() => DEFAULT_SETTINGS),
   ]);
   const partnerStores = allPartnerStores.filter((s) => s.active);
+  const landingFaqs = buildLandingFaqs(settings);
 
   const approvedStoreProducts =
     partnerStores.length > 0
@@ -218,7 +228,9 @@ export default async function HomePage() {
 
         <div className={styles.heroStage}>
           <div className={styles.heroCopy}>
-            <span className={styles.heroEyebrow}>Social period care, reimagined</span>
+            <span className={styles.heroEyebrow}>
+              Social period care, reimagined
+            </span>
             <h1 id="hero-heading" className={styles.heroTitle}>
               Care baskets made to feel <em>soft</em> &amp; supported.
             </h1>
@@ -375,14 +387,10 @@ export default async function HomePage() {
           <div className={styles.centeredHeader}>
             <span className={styles.microLabel}>Your basket, your way</span>
             <h2 id="ways-heading" className={styles.editorialHeading}>
-              Effortless <em>&ldquo;care-time&rdquo;</em> in-store or at your door.
+              Effortless <em>&ldquo;care-time&rdquo;</em> in-store or at your
+              door.
             </h2>
             <TinyHeart className={styles.motifPink} />
-            <p className={styles.editorialBodyCentered}>
-              100% of gifted items convert into Care Credits with automatic
-              cycle rollover—zero packaging fees, zero stored cards, and zero
-              auto-charges.
-            </p>
           </div>
 
           <div className={styles.threeColumns}>
@@ -392,14 +400,15 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Gifted with love</h3>
               <p className={styles.columnText}>
-                Share one personal link so loved ones can fund items (just a 5%
-                service charge, ₦0 delivery or packaging fees) and leave a kind
-                digital note.
+                Share one personal link so loved ones can fund items and leave a
+                kind digital note.
               </p>
             </div>
 
             <div className={styles.columnBlock}>
-              <span className={styles.microLabelAccent}>Set aside for myself</span>
+              <span className={styles.microLabelAccent}>
+                Set aside for myself
+              </span>
               <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
                 Got a stipend or extra cash? Earmark items into your Care
@@ -475,7 +484,7 @@ export default async function HomePage() {
                 <span className={styles.microLabel}>Step two</span>
                 <p className={styles.stepText}>
                   Share your link with loved ones—or set aside Care Credits for
-                  yourself anytime before your 2-day cycle window.
+                  yourself anytime before your cycle window closes.
                 </p>
               </li>
 
@@ -525,11 +534,11 @@ export default async function HomePage() {
             <p className={styles.editorialBody}>
               No guessing brands or forgetting dates. Ask for her Gumdrup link,
               fund one item or her entire basket, leave a digital note, or
-              surprise her with Personal Shopper &amp; Delivery.
+              surprise her with a Personal Shopper &amp; Delivery.
             </p>
 
             <ul className={styles.editorialPoints}>
-              <li>No account required — just a 5% service charge, ₦0 delivery fees</li>
+              <li>No account required to gift</li>
               <li>Optional next-cycle reminder with one-tap refill</li>
               <li>Consistency across cycles earns her Top Carer spot</li>
             </ul>
@@ -620,7 +629,7 @@ export default async function HomePage() {
             </h2>
           </div>
 
-          <LandingFaq items={LANDING_FAQS} />
+          <LandingFaq items={landingFaqs} />
         </div>
       </section>
 
@@ -634,7 +643,7 @@ export default async function HomePage() {
             Your next cycle deserves to feel <em>softer</em>.
           </h2>
           <p className={styles.editorialBodyCentered}>
-            Build your basket now—no account needed until you&apos;re ready to
+            Build your basket now — no account needed until you&apos;re ready to
             publish.
           </p>
           <div className={styles.closingActions}>
