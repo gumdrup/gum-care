@@ -639,13 +639,15 @@ export function GiftPageClient({
                   {cartCount > 0 && (
                     <>
                       <div className={styles.totalRow}>
-                        <dt>Basket total</dt>
-                        <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
+                        <dt className={styles.feeItems}>Basket total</dt>
+                        <dd className={styles.feeItems}>
+                          {formatKobo(data.cart.itemsSubtotalKobo)}
+                        </dd>
                       </div>
 
                       <div className={styles.totalRow}>
                         <dt className={styles.feeLabel}>
-                          <span>Service fee</span>
+                          <span className={styles.feeItems}>Service fee</span>
                           <button
                             type="button"
                             className={styles.whyButton}
@@ -655,7 +657,9 @@ export function GiftPageClient({
                             Why?
                           </button>
                         </dt>
-                        <dd>{formatKobo(data.cart.serviceFeeKobo)}</dd>
+                        <dd className={styles.feeItems}>
+                          {formatKobo(data.cart.serviceFeeKobo)}
+                        </dd>
                       </div>
 
                       {showFeeWhy && (
@@ -672,14 +676,16 @@ export function GiftPageClient({
                   {wantsPersonalShopper && (
                     <>
                       <div className={styles.totalRow}>
-                        <dt>Personal Shopper concierge</dt>
-                        <dd>
+                        <dt className={styles.feeItems}>
+                          Personal Shopper concierge
+                        </dt>
+                        <dd className={styles.feeItems}>
                           {formatKobo(data.personalShopper.conciergeFeeKobo)}
                         </dd>
                       </div>
                       <div className={styles.totalRow}>
-                        <dt>Doorstep delivery</dt>
-                        <dd>
+                        <dt className={styles.feeItems}>Doorstep delivery</dt>
+                        <dd className={styles.feeItems}>
                           {formatKobo(data.personalShopper.deliveryFeeKobo)}
                         </dd>
                       </div>
