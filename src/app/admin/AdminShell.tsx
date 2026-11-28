@@ -20,24 +20,17 @@ interface NavItem {
   exact?: boolean;
 }
 
-const FULFILMENT_NAV: NavItem[] = [
+const SUPPORT_NAV: NavItem[] = [
   { href: "/admin", label: "Overview", exact: true },
-  { href: "/admin/packages", label: "Packages" },
-  { href: "/admin/vendors", label: "Vendors" },
-  { href: "/admin/earnings", label: "Earnings" },
+  { href: "/admin/products-review", label: "Product Review" },
+  { href: "/admin/refunds", label: "Refunds" },
 ];
 
 const ROOT_OPERATIONS_NAV: NavItem[] = [
   { href: "/admin/stores", label: "Partner Stores" },
   { href: "/admin/categories", label: "Categories" },
-  { href: "/admin/products-review", label: "Product Review" },
   { href: "/admin/payouts", label: "Store Payouts" },
-  { href: "/admin/payables", label: "Payables" },
-  { href: "/admin/team", label: "Team" },
-  { href: "/admin/cities", label: "Cities" },
-  { href: "/admin/catalogue", label: "Catalogue" },
-  { href: "/admin/packaging", label: "Packaging" },
-  { href: "/admin/refunds", label: "Refunds" },
+  { href: "/admin/team", label: "Support Team" },
   { href: "/admin/settings", label: "Settings" },
 ];
 
@@ -72,7 +65,7 @@ export function AdminShell({
     return pathname === item.href || pathname.startsWith(`${item.href}/`);
   }
 
-  const roleLabel = role === "root" ? "Root admin" : "Location admin";
+  const roleLabel = role === "root" ? "Root admin" : "Support staff";
 
   return (
     <div className={styles.shell}>
@@ -176,8 +169,8 @@ export function AdminShell({
 
           <nav className={styles.sidebarNav}>
             <div className={styles.navGroup}>
-              <span className={styles.navGroupLabel}>Fulfilment</span>
-              {FULFILMENT_NAV.map((item) => (
+              <span className={styles.navGroupLabel}>Support</span>
+              {SUPPORT_NAV.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}

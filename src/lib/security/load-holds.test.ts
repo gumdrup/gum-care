@@ -433,21 +433,11 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
     expect(orders.every((o) => o.status === "paid")).toBe(true);
     expect(reminderConsents).toHaveLength(4);
 
-    // Exactly ONE order claimed delivery on the package; the other 3 concurrent checkouts
-    // that also paid delivery cleanly recorded a single delivery_not_needed refund due each.
-    expect(packages[0]?.deliveryCoveredByOrderId).toBeTruthy();
-    const deliveryRefunds = refundDues.filter(
-      (d) => d.kind === "delivery_not_needed",
-    );
-    expect(deliveryRefunds).toHaveLength(3);
-    const packagingRefunds = refundDues.filter(
-      (d) => d.kind === "packaging_not_needed",
-    );
-    expect(packagingRefunds).toHaveLength(3);
-    expect(packages[0]?.packagingCoveredByOrderId).toBeTruthy();
-    expect(
-      refundDues.filter((d) => d.kind === "item_unavailable"),
-    ).toHaveLength(0);
+    // Under Care Credits pricing, zero mandatory delivery/packaging fees are charged
+    // and zero duplicate item refunds are created across all 20 webhook replays.
+    expect(orders.every((o) => o.deliveryFeeKobo === 0)).toBe(true);
+    expect(orders.every((o) => (o.packagingFeeKobo ?? 0) === 0)).toBe(true);
+    expect(refundDues).toHaveLength(0);
 
     // Sanity latency check: entire 50-user burst + 20 webhook replays completes quickly.
     expect(Date.now() - startMs).toBeLessThan(3_000);

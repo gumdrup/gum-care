@@ -14,9 +14,7 @@ export const adminAssignmentInputSchema = z.object({
     .toLowerCase()
     .email("Enter a valid Google email address.")
     .max(254),
-  cities: z
-    .array(z.string().trim().min(2).max(60))
-    .min(1, "Assign at least one open city."),
+  cities: z.array(z.string().trim().min(2).max(60)).default([]),
   zones: z.array(z.string().trim().min(1).max(60)).default([]),
   defaultCommissionKobo: z
     .number()
@@ -143,18 +141,20 @@ export async function saveLocationAdmin(
   deps: TeamServiceDeps = {},
 ): Promise<SerializedAdminAssignment> {
   const parsed = adminAssignmentInputSchema.parse(rawInput);
-  const openCities = await listOpenCities(deps.cityDeps);
-  const openBySlug = new Map(openCities.map((c) => [c.slug, c.name]));
 
   const resolvedCities: string[] = [];
-  for (const city of parsed.cities) {
-    const slug = slugifyCityName(city);
-    const canonical = openBySlug.get(slug);
-    if (!canonical) {
-      throw new Error(`"${city}" is not an open city.`);
-    }
-    if (!resolvedCities.includes(canonical)) {
-      resolvedCities.push(canonical);
+  if (parsed.cities.length > 0) {
+    const openCities = await listOpenCities(deps.cityDeps);
+    const openBySlug = new Map(openCities.map((c) => [c.slug, c.name]));
+    for (const city of parsed.cities) {
+      const slug = slugifyCityName(city);
+      const canonical = openBySlug.get(slug);
+      if (!canonical) {
+        throw new Error(`"${city}" is not an open city.`);
+      }
+      if (!resolvedCities.includes(canonical)) {
+        resolvedCities.push(canonical);
+      }
     }
   }
 
@@ -169,7 +169,7 @@ export async function saveLocationAdmin(
     emailNormalized: parsed.email.toLowerCase(),
     cities: resolvedCities,
     zones,
-    defaultCommissionKobo: parsed.defaultCommissionKobo ?? null,
+    defaultCommissionKobo: null,
     active: parsed.active,
     invitedByEmail: actorEmail.trim().toLowerCase(),
     now,

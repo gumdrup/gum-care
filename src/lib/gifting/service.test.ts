@@ -579,11 +579,10 @@ describe("Phase 3 gifting service", () => {
     );
 
     const order = db.orders.find((o) => o.reference === reference)!;
-    // ₦3,200 item + ₦950 service fee + ₦2,500 delivery + ₦2,000 Classic Care Box = ₦8,650
-    expect(order.totalKobo).toBe(320_000 + 95_000 + 250_000 + 200_000);
-    expect(order.snapshot.deliveryFeeKobo).toBe(250_000);
-    expect(order.packagingFeeKobo).toBe(200_000);
-    expect(order.packagingOptionName).toBe("Classic Care Box");
+    // Care Credits pricing: ₦3,200 item + ₦250 min service fee floor (5% of ₦3,200 = ₦160 < ₦250) + ₦0 delivery + ₦0 packaging
+    expect(order.totalKobo).toBe(320_000 + 25_000);
+    expect(order.deliveryFeeKobo).toBe(0);
+    expect(order.packagingFeeKobo).toBe(0);
     expect(order.giver.note).toBe("Hope this makes your week gentler");
 
     const signed = sign({
@@ -651,10 +650,10 @@ describe("Phase 3 gifting service", () => {
     ).rejects.toBeInstanceOf(ProviderNotConfirmedError);
   });
 
-  it("charges delivery only once per package so the second giver pays zero delivery", async () => {
+  it("charges zero delivery and packaging fees under Care Credits pricing (5% service fee + ₦250 floor)", async () => {
     const { deps, db, product1Id, product2Id, sign } = makeFixture();
 
-    // First giver buys item 1 (includes delivery).
+    // First giver buys item 1 (₦3,200 -> 5% = ₦160 -> floor ₦250, ₦0 delivery, ₦0 packaging).
     await holdItem("adaeze", "giver_1", product1Id, deps);
     const checkout1 = await createCheckout(
       "adaeze",
@@ -664,7 +663,9 @@ describe("Phase 3 gifting service", () => {
       deps,
     );
     const order1 = db.orders.find((o) => o.reference === checkout1.reference)!;
-    expect(order1.deliveryFeeKobo).toBe(250_000);
+    expect(order1.deliveryFeeKobo).toBe(0);
+    expect(order1.packagingFeeKobo).toBe(0);
+    expect(order1.totalKobo).toBe(320_000 + 25_000);
 
     const signed1 = sign({
       eventId: "evt_g1",
@@ -679,18 +680,14 @@ describe("Phase 3 gifting service", () => {
       deps,
     );
 
-    // Second giver visits the list and adds item 2.
+    // Second giver visits the list and adds item 2 (₦6,500 -> 5% = ₦325).
     const page2 = await holdItem("adaeze", "giver_2", product2Id, deps);
-    expect(page2.deliveryCovered).toBe(true);
-    expect(page2.packagingCovered).toBe(true);
     expect(page2.packagingOptions).toEqual([]);
-    expect(page2.selectedPackaging?.name).toBe("Classic Care Box");
     expect(page2.cart.deliveryIncluded).toBe(false);
     expect(page2.cart.deliveryFeeKobo).toBe(0);
     expect(page2.cart.packagingIncluded).toBe(false);
     expect(page2.cart.packagingFeeKobo).toBe(0);
-    // ₦6,500 item + ₦1,900 fee + ₦0 delivery + ₦0 packaging = ₦8,400
-    expect(page2.cart.totalKobo).toBe(650_000 + 190_000);
+    expect(page2.cart.totalKobo).toBe(650_000 + 32_500);
 
     const checkout2 = await createCheckout(
       "adaeze",
@@ -699,7 +696,6 @@ describe("Phase 3 gifting service", () => {
         anonymous: false,
         giverName: "Bola",
         email: "bola@example.com",
-        packagingOptionId: "premium-gift-box", // Tamper attempt: ignored once covered!
         remindNextCycle: false,
       },
       { returnOrigin: "http://localhost:3000" },
@@ -710,7 +706,7 @@ describe("Phase 3 gifting service", () => {
     expect(order2.deliveryIncluded).toBe(false);
     expect(order2.packagingFeeKobo).toBe(0);
     expect(order2.packagingIncluded).toBe(false);
-    expect(order2.totalKobo).toBe(840_000);
+    expect(order2.totalKobo).toBe(682_500);
   });
 
   it("marks late payment as refund_due and lets the giver roll it to her next package", async () => {
@@ -771,7 +767,7 @@ describe("Phase 3 gifting service", () => {
       (d) => d.kind === "item_unavailable",
     );
     expect(itemDue).toBeDefined();
-    expect(itemDue?.amountKobo).toBe(320_000 + 95_000);
+    expect(itemDue?.amountKobo).toBe(320_000 + 25_000);
 
     // Giver A chooses to roll the item into her next package.
     const rolled = await rollRefundDueToNextPackage(
@@ -933,7 +929,7 @@ describe("Phase 3 gifting service", () => {
     expect(ownerOrder.payerType).toBe("owner");
     expect(ownerOrder.deliveryIncluded).toBe(false);
     expect(ownerOrder.deliveryFeeKobo).toBe(0);
-    expect(ownerOrder.totalKobo).toBe(650_000 + 190_000);
+    expect(ownerOrder.totalKobo).toBe(650_000 + 32_500);
     expect(ownerOrder.reminderConsent).toBeNull();
 
     const signedOwner = sign({
@@ -958,40 +954,16 @@ describe("Phase 3 gifting service", () => {
     expect(view?.packagingFeeKobo).toBe(0);
   });
 
-  it("lets the first contributor select packaging, locks it on settlement, rejects invalid options, and handles failed payments & concurrent races", async () => {
-    const { deps, db, packagingOptions, product1Id, product2Id, sign } =
-      makeFixture();
+  it("releases item holds cleanly on failed payments and settles concurrent checkouts with zero packaging or delivery fees", async () => {
+    const { deps, db, product1Id, product2Id, sign } = makeFixture();
 
-    const premium = packagingOptions.find((o) => o.slug === "premium-gift-box")!;
-    const pouch = packagingOptions.find((o) => o.slug === "care-pouch")!;
-    const premiumId = premium._id!.toHexString();
-    const pouchId = pouch._id!.toHexString();
-
-    // Rejects unknown or disabled packaging option IDs.
-    await holdItem("adaeze", "tok_invalid", product1Id, deps);
-    await expect(
-      createCheckout(
-        "adaeze",
-        "tok_invalid",
-        {
-          anonymous: true,
-          email: "invalid@example.com",
-          packagingOptionId: "nonexistent-box",
-          remindNextCycle: false,
-        },
-        { returnOrigin: "http://localhost:3000" },
-        deps,
-      ),
-    ).rejects.toMatchObject({ status: 400, code: "INVALID_PACKAGING" });
-
-    // Contributor 1 starts checkout with Premium Gift Box (₦3,500), then payment FAILS.
+    await holdItem("adaeze", "tok_fail", product1Id, deps);
     const failedCheckout = await createCheckout(
       "adaeze",
-      "tok_invalid",
+      "tok_fail",
       {
         anonymous: true,
         email: "failed@example.com",
-        packagingOptionId: premiumId,
         remindNextCycle: false,
       },
       { returnOrigin: "http://localhost:3000" },
@@ -1000,9 +972,9 @@ describe("Phase 3 gifting service", () => {
     const failedOrder = db.orders.find(
       (o) => o.reference === failedCheckout.reference,
     )!;
-    expect(failedOrder.packagingFeeKobo).toBe(350_000);
-    expect(failedOrder.packagingOptionName).toBe("Premium Gift Box");
-    expect(failedOrder.totalKobo).toBe(320_000 + 95_000 + 250_000 + 350_000);
+    expect(failedOrder.packagingFeeKobo).toBe(0);
+    expect(failedOrder.deliveryFeeKobo).toBe(0);
+    expect(failedOrder.totalKobo).toBe(320_000 + 25_000);
 
     const signedFail = sign({
       eventId: "evt_fail_1",
@@ -1017,16 +989,14 @@ describe("Phase 3 gifting service", () => {
       deps,
     );
 
-    // Failed payment must NOT lock delivery or packaging on the basket!
+    // Failed payment releases the hold immediately so another contributor can pick the item.
     const afterFailPage = await getGiftPage("adaeze", null, deps);
     expect(afterFailPage.kind).toBe("found");
     if (afterFailPage.kind === "found") {
-      expect(afterFailPage.data.deliveryCovered).toBe(false);
-      expect(afterFailPage.data.packagingCovered).toBe(false);
-      expect(afterFailPage.data.packagingOptions).toHaveLength(3);
+      expect(afterFailPage.data.items[0]?.state).toBe("available");
     }
 
-    // Two concurrent contributors check out different items while uncovered.
+    // Two concurrent contributors check out different items cleanly.
     await holdItem("adaeze", "tok_c1", product1Id, deps);
     await holdItem("adaeze", "tok_c2", product2Id, deps);
 
@@ -1037,7 +1007,6 @@ describe("Phase 3 gifting service", () => {
         anonymous: false,
         giverName: "Chidi",
         email: "chidi@example.com",
-        packagingOptionId: pouchId, // Care Pouch ₦1,500
         remindNextCycle: false,
       },
       { returnOrigin: "http://localhost:3000" },
@@ -1050,7 +1019,6 @@ describe("Phase 3 gifting service", () => {
         anonymous: false,
         giverName: "Dami",
         email: "dami@example.com",
-        packagingOptionId: premiumId, // Premium Gift Box ₦3,500
         remindNextCycle: false,
       },
       { returnOrigin: "http://localhost:3000" },
@@ -1059,61 +1027,27 @@ describe("Phase 3 gifting service", () => {
 
     const orderC1 = db.orders.find((o) => o.reference === checkoutC1.reference)!;
     const orderC2 = db.orders.find((o) => o.reference === checkoutC2.reference)!;
-    expect(orderC1.packagingFeeKobo).toBe(150_000);
-    expect(orderC2.packagingFeeKobo).toBe(350_000);
 
-    // Contributor 1 settles first -> claims delivery & Care Pouch packaging.
-    const signedC1 = sign({
-      eventId: "evt_c1",
-      type: "payment.succeeded",
-      reference: orderC1.reference,
-      amountKobo: orderC1.totalKobo,
-      providerPaymentId: "pay_c1",
-    });
-    await handlePaymentWebhook(
-      signedC1.body,
-      new Headers({ [FAKE_SIGNATURE_HEADER]: signedC1.signature }),
-      deps,
-    );
-
-    // Contributor 2 settles second -> redundant delivery AND packaging fees queued for refund.
-    const signedC2 = sign({
-      eventId: "evt_c2",
-      type: "payment.succeeded",
-      reference: orderC2.reference,
-      amountKobo: orderC2.totalKobo,
-      providerPaymentId: "pay_c2",
-    });
-    await handlePaymentWebhook(
-      signedC2.body,
-      new Headers({ [FAKE_SIGNATURE_HEADER]: signedC2.signature }),
-      deps,
-    );
-
-    expect(db.packages[0]?.packagingOptionName).toBe("Care Pouch");
-    expect(db.packages[0]?.packagingPriceKobo).toBe(150_000);
+    for (const [idx, ord] of [orderC1, orderC2].entries()) {
+      const signed = sign({
+        eventId: `evt_c_${idx + 1}`,
+        type: "payment.succeeded",
+        reference: ord.reference,
+        amountKobo: ord.totalKobo,
+        providerPaymentId: `pay_c_${idx + 1}`,
+      });
+      await handlePaymentWebhook(
+        signed.body,
+        new Headers({ [FAKE_SIGNATURE_HEADER]: signed.signature }),
+        deps,
+      );
+    }
 
     const viewC1 = await getOrderView(orderC1.reference, deps);
-    expect(viewC1?.packagingIncluded).toBe(true);
-    expect(viewC1?.packagingOptionName).toBe("Care Pouch");
-    expect(viewC1?.packagingFeeKobo).toBe(150_000);
-
     const viewC2 = await getOrderView(orderC2.reference, deps);
-    expect(
-      viewC2?.refundDues.some(
-        (d) => d.kind === "delivery_not_needed" && d.amountKobo === 250_000,
-      ),
-    ).toBe(true);
-    expect(
-      viewC2?.refundDues.some(
-        (d) => d.kind === "packaging_not_needed" && d.amountKobo === 350_000,
-      ),
-    ).toBe(true);
-
-    // Admin later changes Care Pouch price to ₦2,200 -> existing order retains ₦1,500!
-    pouch.priceKobo = 220_000;
-    const viewAfterPriceChange = await getOrderView(orderC1.reference, deps);
-    expect(viewAfterPriceChange?.packagingFeeKobo).toBe(150_000);
-    expect(viewAfterPriceChange?.totalKobo).toBe(orderC1.totalKobo);
+    expect(viewC1?.status).toBe("paid");
+    expect(viewC2?.status).toBe("paid");
+    expect(viewC1?.refundDues).toEqual([]);
+    expect(viewC2?.refundDues).toEqual([]);
   });
 });

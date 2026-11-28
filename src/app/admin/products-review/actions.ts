@@ -20,7 +20,7 @@ export async function reviewStoreProductAction(
   rejectionReason?: string,
 ): Promise<ProductReviewActionResult> {
   try {
-    await requireActor({ allowedRoles: ["root"] });
+    await requireActor({ allowedRoles: ["root", "location_admin"] });
     await reviewStoreProduct({ productId, decision, rejectionReason });
     const products = await listStoreProductsForReview();
     return { ok: true, products };

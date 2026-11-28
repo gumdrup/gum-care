@@ -18,15 +18,12 @@ import type {
   RefundDueDocument,
 } from "@/lib/db/collections";
 import {
-  computeCheckoutTotals,
-  type CheckoutTotals,
+  computeCareCheckoutTotals,
   type PricedItem,
 } from "@/lib/pricing/fees";
-import {
-  listActivePackagingOptions,
-  STARTER_PACKAGING_SEED,
-  type ActivePackagingOptionDto,
-  type PackagingServiceDeps,
+import type {
+  ActivePackagingOptionDto,
+  PackagingServiceDeps,
 } from "@/lib/packaging/service";
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
@@ -87,30 +84,6 @@ export interface GiftingDeps {
   randomId?: () => string;
   /** Optional hook invoked when a package's basket fills up and becomes Open. */
   onPackageFull?: (packageId: string) => Promise<void>;
-}
-
-async function resolveActivePackagingOptions(
-  deps: GiftingDeps,
-): Promise<ActivePackagingOptionDto[]> {
-  if (deps.packagingDeps) {
-    return listActivePackagingOptions(deps.packagingDeps);
-  }
-  if (deps.store) {
-    return STARTER_PACKAGING_SEED.map((item) => ({
-      id: item.slug,
-      slug: item.slug,
-      name: item.name,
-      description: item.description,
-      priceKobo: item.priceKobo,
-      imageUrl: item.imageUrl,
-      sortOrder: item.sortOrder,
-    }));
-  }
-  return listActivePackagingOptions();
-}
-
-function isPackagingCoveredForPackage(pkg: PackageDocument): boolean {
-  return Boolean(pkg.packagingCoveredByOrderId || pkg.deliveryCoveredByOrderId);
 }
 
 function clock(deps: GiftingDeps): Date {
@@ -428,9 +401,8 @@ function buildCart(params: {
   items: GiftItemDocument[];
   token: string | null;
   now: Date;
-  packagingOptions: ActivePackagingOptionDto[];
-}): { cart: CartSummary; totals: CheckoutTotals } {
-  const { ctx, items, token, now, packagingOptions } = params;
+}): { cart: CartSummary } {
+  const { ctx, items, token, now } = params;
   const held = activeHoldsFor(items, token, now).filter((h) =>
     ctx.catalogue.has(h.productId),
   );
@@ -442,35 +414,28 @@ function buildCart(params: {
       : [];
   });
 
-  const packagingCovered = isPackagingCoveredForPackage(ctx.pkg);
-  const defaultPackaging = !packagingCovered ? (packagingOptions[0] ?? null) : null;
-
-  const totals = computeCheckoutTotals({
+  const totals = computeCareCheckoutTotals({
     items: priced,
-    tiers: ctx.settings.serviceFeeTiers,
-    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
-    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
-    packagingFeeKobo: defaultPackaging?.priceKobo ?? 0,
-    packagingCovered: packagingCovered || defaultPackaging === null,
+    serviceFeePercent: ctx.settings.serviceFeePercent,
+    serviceFeeMinKobo: ctx.settings.serviceFeeMinKobo,
   });
 
   return {
-    totals,
     cart: {
       productIds: totals.lines.map((l) => l.productId),
       lines: totals.lines.map((l) => ({
         productId: l.productId,
         name: l.name,
         priceKobo: l.priceKobo,
-        serviceFeeKobo: l.serviceFeeKobo,
+        serviceFeeKobo: 0,
       })),
       itemsSubtotalKobo: totals.itemsSubtotalKobo,
       serviceFeeKobo: totals.serviceFeeKobo,
-      deliveryFeeKobo: totals.deliveryFeeKobo,
-      deliveryIncluded: totals.deliveryIncluded,
-      packagingFeeKobo: totals.packagingFeeKobo,
-      packagingIncluded: totals.packagingIncluded,
-      defaultPackagingOptionId: defaultPackaging?.id ?? null,
+      deliveryFeeKobo: 0,
+      deliveryIncluded: false,
+      packagingFeeKobo: 0,
+      packagingIncluded: false,
+      defaultPackagingOptionId: null,
       totalKobo: totals.totalKobo,
       maxItems: ctx.settings.itemsPerBasket,
     },
@@ -517,10 +482,7 @@ async function buildPageData(
 ): Promise<GiftPageData> {
   const store = storeOf(deps);
   const now = clock(deps);
-  const [items, packagingOptions] = await Promise.all([
-    store.listItems(ctx.packageId),
-    resolveActivePackagingOptions(deps),
-  ]);
+  const items = await store.listItems(ctx.packageId);
   const rolloverCoveredSet = await computeRolloverCoveredSet(ctx, items, deps);
   const byProduct = new Map(items.map((i) => [i.productId, i]));
 
@@ -560,17 +522,6 @@ async function buildPageData(
       ? ctx.profile.headerImage.url
       : null;
 
-  const packagingCovered = isPackagingCoveredForPackage(ctx.pkg);
-  const selectedPackaging: SelectedPackagingSummary | null =
-    packagingCovered && ctx.pkg.packagingOptionName
-      ? {
-          id: ctx.pkg.packagingOptionId ?? null,
-          name: ctx.pkg.packagingOptionName,
-          priceKobo: ctx.pkg.packagingPriceKobo ?? 0,
-          imageUrl: ctx.pkg.packagingImageUrl ?? null,
-        }
-      : null;
-
   const personalShopper = evaluatePersonalShopperEligibility({
     wishlistItems: ctx.wishlistItems,
     personalShopperCoveredByOrderId:
@@ -587,14 +538,14 @@ async function buildPageData(
     shipDate: ctx.schedule.shipDate,
     giftingCutoffDate: ctx.schedule.giftingCutoffDate,
     nextPackageNotice: ctx.rolledForward,
-    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
-    packagingCovered,
-    selectedPackaging,
-    packagingOptions: packagingCovered ? [] : packagingOptions,
+    deliveryCovered: true,
+    packagingCovered: true,
+    selectedPackaging: null,
+    packagingOptions: [],
     personalShopper,
     holdMinutes: ctx.settings.holdDurations.initialMinutes,
     items: pageItems,
-    cart: buildCart({ ctx, items, token, now, packagingOptions }).cart,
+    cart: buildCart({ ctx, items, token, now }).cart,
   };
 }
 
@@ -889,46 +840,20 @@ export async function createCheckoutForItems(
       : [];
   });
 
-  const packagingCovered = isPackagingCoveredForPackage(ctx.pkg);
-  let chosenPackaging: ActivePackagingOptionDto | null = null;
-
-  if (!packagingCovered) {
-    const activePackagingOptions = await resolveActivePackagingOptions(deps);
-    if (activePackagingOptions.length > 0) {
-      const requestedId = request.packagingOptionId?.trim();
-      if (requestedId) {
-        const matched = activePackagingOptions.find(
-          (option) => option.id === requestedId || option.slug === requestedId,
-        );
-        if (!matched) {
-          throw new GiftingError(
-            400,
-            "INVALID_PACKAGING",
-            "Please select an available packaging option.",
-          );
-        }
-        chosenPackaging = matched;
-      } else {
-        chosenPackaging = activePackagingOptions[0] ?? null;
-      }
-    }
-  }
-
-  const totals = computeCheckoutTotals({
+  const totals = computeCareCheckoutTotals({
     items: priced,
-    tiers: ctx.settings.serviceFeeTiers,
-    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
-    deliveryCovered: Boolean(ctx.pkg.deliveryCoveredByOrderId),
-    packagingFeeKobo: chosenPackaging?.priceKobo ?? 0,
-    packagingCovered: packagingCovered || chosenPackaging === null,
+    serviceFeePercent: ctx.settings.serviceFeePercent,
+    serviceFeeMinKobo: ctx.settings.serviceFeeMinKobo,
+    includePersonalShopper,
+    personalShopperFeeKobo,
   });
 
   const snapshot: OrderFeeSnapshot = {
     serviceFeeTiers: { ...ctx.settings.serviceFeeTiers },
-    deliveryFeeKobo: ctx.settings.deliveryFeePerZoneKobo,
-    packagingFeeKobo: chosenPackaging?.priceKobo ?? 0,
-    packagingOptionId: chosenPackaging?.id ?? null,
-    packagingOptionName: chosenPackaging?.name ?? null,
+    deliveryFeeKobo: 0,
+    packagingFeeKobo: 0,
+    packagingOptionId: null,
+    packagingOptionName: null,
     itemsPerBasket: ctx.settings.itemsPerBasket,
     holdMinutes: ctx.settings.holdDurations.initialMinutes,
     paymentHoldMinutes: ctx.settings.holdDurations.paymentExtensionMinutes,
@@ -937,13 +862,19 @@ export async function createCheckoutForItems(
   const reference = newId(deps);
   const lines: OrderLine[] = totals.lines.map((l) => {
     const entry = ctx.catalogue.get(l.productId);
+    const proportionalServiceFee =
+      totals.itemsSubtotalKobo > 0
+        ? Math.round(
+            (totals.serviceFeeKobo * l.priceKobo) / totals.itemsSubtotalKobo,
+          )
+        : 0;
     return {
       productId: l.productId,
       brandId: entry?.selectedBrandId ?? null,
       brandName: entry?.selectedBrandName ?? null,
       name: l.name,
       priceKobo: l.priceKobo,
-      serviceFeeKobo: l.serviceFeeKobo,
+      serviceFeeKobo: proportionalServiceFee,
       status: "pending",
       packageId: ctx.packageId,
     };
@@ -976,18 +907,18 @@ export async function createCheckoutForItems(
     lines,
     itemsSubtotalKobo: totals.itemsSubtotalKobo,
     serviceFeeKobo: totals.serviceFeeKobo,
-    deliveryFeeKobo: totals.deliveryFeeKobo,
-    deliveryIncluded: totals.deliveryIncluded,
-    packagingFeeKobo: totals.packagingFeeKobo,
-    packagingIncluded: totals.packagingIncluded,
-    packagingOptionId: totals.packagingIncluded ? (chosenPackaging?.id ?? null) : null,
-    packagingOptionName: totals.packagingIncluded ? (chosenPackaging?.name ?? null) : null,
-    packagingImageUrl: totals.packagingIncluded ? (chosenPackaging?.imageUrl ?? null) : null,
+    deliveryFeeKobo: 0,
+    deliveryIncluded: false,
+    packagingFeeKobo: 0,
+    packagingIncluded: false,
+    packagingOptionId: null,
+    packagingOptionName: null,
+    packagingImageUrl: null,
     personalShopperIncluded: includePersonalShopper,
-    personalShopperFeeKobo,
+    personalShopperFeeKobo: totals.personalShopperFeeKobo,
     personalShopperStoreId,
     personalShopperStoreName,
-    totalKobo: totals.totalKobo + personalShopperFeeKobo,
+    totalKobo: totals.totalKobo,
     snapshot,
     reminderConsent: remindNextCycle
       ? { given: true, textVersion: REMINDER_CONSENT_TEXT_VERSION, at: now }

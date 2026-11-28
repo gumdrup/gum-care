@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AdminProductsReviewPage() {
   try {
-    await requireActor({ allowedRoles: ["root"] });
+    await requireActor({ allowedRoles: ["root", "location_admin"] });
   } catch (error) {
     if (isAuthorizationError(error)) {
       if (error.status === 401) {

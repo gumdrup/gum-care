@@ -1,7 +1,6 @@
 import { forbidden, redirect } from "next/navigation";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { listLocationAdmins } from "@/lib/fulfilment/team";
-import { listOpenCities } from "@/lib/location/cities";
 import { TeamClient } from "./TeamClient";
 
 export const dynamic = "force-dynamic";
@@ -15,15 +14,7 @@ export default async function AdminTeamPage() {
     forbidden();
   }
 
-  const [admins, openCities] = await Promise.all([
-    listLocationAdmins(),
-    listOpenCities(),
-  ]);
+  const admins = await listLocationAdmins();
 
-  return (
-    <TeamClient
-      initialAdmins={admins}
-      openCities={openCities.map((c) => ({ name: c.name, slug: c.slug }))}
-    />
-  );
+  return <TeamClient initialAdmins={admins} />;
 }

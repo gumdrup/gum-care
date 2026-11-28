@@ -11,7 +11,7 @@ export default async function AdminRefundsPage() {
   if (!actor) {
     redirect("/auth/signin?callbackUrl=/admin/refunds");
   }
-  if (actor.role !== "root") {
+  if (actor.role !== "root" && actor.role !== "location_admin") {
     forbidden();
   }
 

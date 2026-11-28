@@ -4,8 +4,8 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
-import { listCatalogueProducts } from "@/lib/catalogue/service";
-import { listOpenCities } from "@/lib/location/cities";
+import { listPartnerStores } from "@/lib/stores/service";
+import { listApprovedProductsForStores } from "@/lib/stores/products";
 import { LandingFaq, type FaqItem } from "./LandingFaq";
 import styles from "./page.module.css";
 
@@ -16,7 +16,7 @@ const FALLBACK_PACK_ITEMS = [
     id: "fallback-pads",
     name: "Soft cotton pads",
     description:
-      "Gentle day & overnight comfort in the brand you actually love.",
+      "Gentle day & overnight comfort from trusted partner stores near you.",
     photoUrl: "",
   },
   {
@@ -34,43 +34,42 @@ const FALLBACK_PACK_ITEMS = [
   {
     id: "fallback-choco",
     name: "Rich dark chocolate",
-    description: "A little sweet treat tucked right into your monthly pack.",
+    description: "A sweet treat waiting for you on your monthly care run.",
     photoUrl: "",
   },
 ];
 
 const LANDING_FAQS: FaqItem[] = [
   {
+    question: "How do Gumdrup Care Credits and the Care Pass work?",
+    answer:
+      "Every item someone gifts from your basket converts 100% into your Gumdrup Care Credits. Whenever you're ready, walk into any participating partner store, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials — no delivery wait and zero packaging fees.",
+  },
+  {
     question:
       "Will friends or strangers ever see my home address or phone number?",
     answer:
-      "Never. Your street address, landmark, delivery note, and phone number stay strictly private. Anyone with your link sees only your name, your neighbourhood zone (like Wuse II or Lekki), your target ship date, and the items you picked. Your address and phone are shared solely with your assigned local dispatcher for delivery.",
+      "Never. Your street address, coordinates, and phone number stay strictly private. Anyone with your link sees only your name, your neighbourhood area (like Wuse II or Lekki), your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
   },
   {
     question: "Are my period dates shown on my public link?",
     answer:
-      "No. Gumdrup uses your private cycle dates solely to time dispatch a few days before your period begins. Givers only ever see a target ship date—never your cycle dates or length.",
+      "No. Gumdrup uses your private cycle dates solely to time your gifting window (closing 2 days before your predicted period starts). Givers never see your cycle dates or length.",
   },
   {
-    question:
-      "What if I want to pay for my basket myself—or split it with friends?",
+    question: "What if I don't spend all my Care Credits this cycle, or an item is out of stock?",
     answer:
-      "You're in full control. On My Basket, pick Friends / Family, Both, or Me. Picking Me keeps your public link completely private and pauses friend reminders. Picking Me or Both also lets you opt into one gentle email 10 days before ship date to pay for any unpaid items yourself—with no stored card and zero auto-charges.",
+      "Nothing is ever trapped or wasted. Any unspent Care Credits automatically roll into your next cycle and mark matching items as Covered from last cycle. And if a specific brand or item isn't on the shelf in-store, you're free to pick another brand or self-care item you love with your Care Credits.",
   },
   {
-    question: "What happens if only part of my basket gets gifted?",
+    question: "What if only part of my basket gets funded — or I want to set aside funds myself?",
     answer:
-      "We still pack and deliver every item that was paid for before your gifting cutoff. You can top up any remaining items yourself on Buy it for myself—or skip them completely.",
+      "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use Set aside for myself anytime (when you receive extra cash or a stipend) to pre-fund items into your Care Credits ahead of your cycle — with no stored card and zero auto-charges.",
   },
   {
-    question: "How do packaging and delivery fees work if multiple people gift me items?",
+    question: "How do fees and optional Personal Shopper & Delivery work?",
     answer:
-      "Packaging and delivery are only charged once per care basket. The first contributor picks the gift packaging and covers delivery for that cycle's pack, and every other friend who adds an item to the same basket pays zero packaging or delivery fee.",
-  },
-  {
-    question: "What if someone gifts late, or I want to delete my data?",
-    answer:
-      "Any gift paid after this cycle's cutoff rolls smoothly into your next care package so nothing is wasted. And you can delete your list, address, phone number, and cycle dates anytime in one step from your History page.",
+      "Givers pay only a simple 5% service charge (₦250 minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (₦20,000) so a store concierge shops your basket and delivers it straight to your door.",
   },
 ];
 
@@ -124,21 +123,29 @@ function TinyHeart({ className }: { className?: string }) {
 }
 
 export default async function HomePage() {
-  const [actor, openCities, rawCatalogue] = await Promise.all([
+  const [actor, allPartnerStores] = await Promise.all([
     getAuthenticatedActor().catch(() => null),
-    listOpenCities().catch(() => []),
-    listCatalogueProducts().catch(() => []),
+    listPartnerStores().catch(() => []),
   ]);
+  const partnerStores = allPartnerStores.filter((s) => s.active);
+
+  const approvedStoreProducts =
+    partnerStores.length > 0
+      ? await listApprovedProductsForStores(
+          partnerStores.map((s) => s.id),
+        ).catch(() => [])
+      : [];
+
+  const partnerCities = Array.from(
+    new Set(partnerStores.map((s) => s.city.trim()).filter(Boolean)),
+  );
 
   const isAdmin = actor?.role === "root" || actor?.role === "location_admin";
-  const activeCatalogue = rawCatalogue
-    .filter((item) => item.active)
-    .slice(0, 6);
   const showcaseItems =
-    activeCatalogue.length > 0
-      ? activeCatalogue.map((item) => ({
+    approvedStoreProducts.length > 0
+      ? approvedStoreProducts.slice(0, 6).map((item) => ({
           id: item.id,
-          name: item.name,
+          name: item.brandName ? `${item.name} (${item.brandName})` : item.name,
           description: item.description,
           photoUrl: item.photoUrl,
         }))
@@ -211,13 +218,14 @@ export default async function HomePage() {
 
         <div className={styles.heroStage}>
           <div className={styles.heroCopy}>
-            <span className={styles.heroEyebrow}>Period care, gifted</span>
+            <span className={styles.heroEyebrow}>Social period care, reimagined</span>
             <h1 id="hero-heading" className={styles.heroTitle}>
-              Care packs made to feel <em>soft</em> &amp; supported.
+              Care baskets made to feel <em>soft</em> &amp; supported.
             </h1>
             <p className={styles.heroLead}>
-              Pick the comforts that make your cycle easier, share one link with
-              the people who love you, and unbox everything before day one.
+              Curate your essentials from partner stores near you, share one
+              link with the people who love you, and redeem in seconds with your
+              Gumdrup Care Pass — or book a Personal Shopper to your door.
             </p>
             <div className={styles.heroActions}>
               <Link href="/my-list" className={styles.heroButton}>
@@ -279,7 +287,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/care-pack-still-life.webp"
-            alt="An open kraft Gumdrup care package on a sunlit linen table with cotton pads, a peach knit hot water bottle, dark chocolate, herbal tea, and heating patches"
+            alt="A sunlit vanity flat-lay on travertine and blush linen featuring cotton period care wrapped in blush tissue, herbal tea, a knit hot-water bottle, dark chocolate, and a minimal canvas tote bag"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -307,12 +315,13 @@ export default async function HomePage() {
           <div className={styles.splitCopyInner}>
             <span className={styles.microLabel}>Curated by you</span>
             <h2 id="care-pack-heading" className={styles.editorialHeading}>
-              Care packs made for slow mornings &amp; softer cycles.
+              Care runs made for slow mornings &amp; softer cycles.
             </h2>
             <DelicateBow tone="pink" />
             <p className={styles.editorialBody}>
-              Everyday period essentials, soothing warmth, and sweet treats
-              stocked locally in your city—picked by you, never a random box.
+              Everyday period essentials, soothing warmth, and sweet treats from
+              verified partner stores near you—picked by you, redeemable at any
+              participating store with your Care Pass.
             </p>
             <Link href="/my-list" className={styles.editorialCta}>
               Build your basket
@@ -366,12 +375,13 @@ export default async function HomePage() {
           <div className={styles.centeredHeader}>
             <span className={styles.microLabel}>Your basket, your way</span>
             <h2 id="ways-heading" className={styles.editorialHeading}>
-              The ultimate <em>&ldquo;care-time&rdquo;</em> direct to your door.
+              Effortless <em>&ldquo;care-time&rdquo;</em> in-store or at your door.
             </h2>
             <TinyHeart className={styles.motifPink} />
             <p className={styles.editorialBodyCentered}>
-              Choose who pays for your basket and switch anytime—no stored
-              cards, no subscriptions, and zero automatic charges.
+              100% of gifted items convert into Care Credits with automatic
+              cycle rollover—zero packaging fees, zero stored cards, and zero
+              auto-charges.
             </p>
           </div>
 
@@ -382,27 +392,29 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Gifted with love</h3>
               <p className={styles.columnText}>
-                Share one personal link so loved ones can pick an item or fill
-                your whole pack. Delivery is charged only once per package.
+                Share one personal link so loved ones can fund items (just a 5%
+                service charge, ₦0 delivery or packaging fees) and leave a kind
+                digital note.
               </p>
             </div>
 
             <div className={styles.columnBlock}>
-              <span className={styles.microLabelAccent}>Both</span>
-              <h3 className={styles.columnTitle}>Shared love, zero gaps</h3>
+              <span className={styles.microLabelAccent}>Set aside for myself</span>
+              <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
-                Friends gift what they&apos;d like, and an optional email 10
-                days before ship date lets you top up any leftover items
-                yourself.
+                Got a stipend or extra cash? Earmark items into your Care
+                Credits early so everything is safely waiting when your cycle
+                arrives.
               </p>
             </div>
 
             <div className={styles.columnBlock}>
-              <span className={styles.microLabelAccent}>Just Me</span>
-              <h3 className={styles.columnTitle}>Quietly for yourself</h3>
+              <span className={styles.microLabelAccent}>Personal Shopper</span>
+              <h3 className={styles.columnTitle}>Optional doorstep delivery</h3>
               <p className={styles.columnText}>
-                Keep your public link completely private, pause friend
-                reminders, and get one gentle nudge before each cycle.
+                Rather stay in? You or a loved one can add Personal Shopper
+                &amp; Delivery on any single-store basket and have a store
+                concierge deliver to your door.
               </p>
             </div>
           </div>
@@ -453,8 +465,8 @@ export default async function HomePage() {
                 <DelicateBow tone="peach" />
                 <span className={styles.microLabel}>Step one</span>
                 <p className={styles.stepText}>
-                  Pick up to 10 essentials &amp; comforts and add your private
-                  cycle dates.
+                  Enter your location to browse partner stores near you and
+                  curate your care basket.
                 </p>
               </li>
 
@@ -462,8 +474,8 @@ export default async function HomePage() {
                 <DelicateBow tone="pink" />
                 <span className={styles.microLabel}>Step two</span>
                 <p className={styles.stepText}>
-                  Choose who pays—share your link with loved ones, pay yourself,
-                  or do both.
+                  Share your link with loved ones—or set aside Care Credits for
+                  yourself anytime before your 2-day cycle window.
                 </p>
               </li>
 
@@ -471,8 +483,8 @@ export default async function HomePage() {
                 <DelicateBow tone="lavender" />
                 <span className={styles.microLabel}>Step three</span>
                 <p className={styles.stepText}>
-                  Unbox your care pack at your door right before your period
-                  starts.
+                  Redeem in 15 seconds with your Care Pass QR &amp; 4-digit PIN
+                  at any partner store—or let a Personal Shopper deliver.
                 </p>
               </li>
             </ol>
@@ -494,7 +506,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/gifting-moment.webp"
-            alt="A smiling young woman in cream knit loungewear on a sunlit sofa opening her Gumdrup care package"
+            alt="A smiling woman carrying a blush canvas tote bag in a sunlit boutique wellness store while looking at her phone"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -512,12 +524,12 @@ export default async function HomePage() {
             <TinyHeart className={styles.motifPink} />
             <p className={styles.editorialBody}>
               No guessing brands or forgetting dates. Ask for her Gumdrup link,
-              pick one item or fill the whole pack, choose the gift packaging,
-              or stay anonymous.
+              fund one item or her entire basket, leave a digital note, or
+              surprise her with Personal Shopper &amp; Delivery.
             </p>
 
             <ul className={styles.editorialPoints}>
-              <li>No account required to gift</li>
+              <li>No account required — just a 5% service charge, ₦0 delivery fees</li>
               <li>Optional next-cycle reminder with one-tap refill</li>
               <li>Consistency across cycles earns her Top Carer spot</li>
             </ul>
@@ -570,17 +582,17 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Live open cities editorial press-bar style */}
+      {/* Partner store cities bar */}
       <section className={styles.citiesBar} aria-labelledby="cities-heading">
         <div className={styles.container}>
           <span id="cities-heading" className={styles.microLabel}>
-            Now delivering in
+            Partner stores live in
           </span>
           <div className={styles.citiesNames}>
-            {openCities.length > 0 ? (
-              openCities.map((city) => (
-                <span key={city.slug} className={styles.cityName}>
-                  {city.name}
+            {partnerCities.length > 0 ? (
+              partnerCities.map((cityName) => (
+                <span key={cityName} className={styles.cityName}>
+                  {cityName}
                 </span>
               ))
             ) : (
@@ -588,9 +600,9 @@ export default async function HomePage() {
             )}
           </div>
           <p className={styles.waitlistLine}>
-            Not in your city yet?{" "}
+            Prefer another pharmacy or wellness store nearby?{" "}
             <Link href="/my-list" className={styles.inlineLink}>
-              Join the city waitlist →
+              Request your favourite store →
             </Link>
           </p>
         </div>

@@ -3,7 +3,6 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { PackagingSelector } from "@/components/PackagingSelector";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { GiftPageData } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
@@ -48,12 +47,6 @@ export function GiftPageClient({
   const [email, setEmail] = useState(prefillEmail ?? "");
   const [remindNextCycle, setRemindNextCycle] = useState(false);
   const [includePersonalShopper, setIncludePersonalShopper] = useState(false);
-  const [selectedPackagingId, setSelectedPackagingId] = useState<string | null>(
-    () =>
-      initialData.cart.defaultPackagingOptionId ??
-      initialData.packagingOptions[0]?.id ??
-      null,
-  );
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -180,19 +173,6 @@ export function GiftPageClient({
       return;
     }
 
-    const needsPackagingChoice =
-      !data.packagingCovered && data.packagingOptions.length > 0;
-    const effectivePackagingOption = needsPackagingChoice
-      ? data.packagingOptions.find((o) => o.id === selectedPackagingId) ??
-        data.packagingOptions[0] ??
-        null
-      : null;
-
-    if (needsPackagingChoice && !effectivePackagingOption) {
-      setFormError("Choose a packaging option before paying.");
-      return;
-    }
-
     setSubmitting(true);
     try {
       const response = await fetch(
@@ -205,10 +185,6 @@ export function GiftPageClient({
             topCarerOptIn: anonymous ? topCarerOptIn : false,
             giverName: anonymous ? undefined : giverName.trim(),
             note: note.trim() || undefined,
-            packagingOptionId:
-              data.cart.lines.length > 0
-                ? effectivePackagingOption?.id
-                : undefined,
             includePersonalShopper: wantsPersonalShopper,
             email: email.trim(),
             remindNextCycle,
@@ -240,20 +216,6 @@ export function GiftPageClient({
         item.state === "gifted" || item.state === "covered_by_rollover",
     );
 
-  const activePackagingOption =
-    !data.packagingCovered && data.packagingOptions.length > 0
-      ? data.packagingOptions.find((o) => o.id === selectedPackagingId) ??
-        data.packagingOptions[0] ??
-        null
-      : null;
-  const displayPackagingFeeKobo =
-    cartCount > 0 && !data.packagingCovered && activePackagingOption
-      ? activePackagingOption.priceKobo
-      : 0;
-  const isFirstContributor =
-    cartCount > 0 &&
-    (data.cart.deliveryIncluded ||
-      (!data.packagingCovered && activePackagingOption !== null));
   const wantsPersonalShopper =
     includePersonalShopper && data.personalShopper.eligible;
   const displayPersonalShopperFeeKobo = wantsPersonalShopper
@@ -262,8 +224,6 @@ export function GiftPageClient({
   const displayTotalKobo =
     data.cart.itemsSubtotalKobo +
     data.cart.serviceFeeKobo +
-    data.cart.deliveryFeeKobo +
-    displayPackagingFeeKobo +
     displayPersonalShopperFeeKobo;
   const hasCheckoutSelection = cartCount > 0 || wantsPersonalShopper;
 
@@ -304,11 +264,9 @@ export function GiftPageClient({
               <span className={styles.zonePill}>
                 {data.city} · {data.zone}
               </span>
-              {data.deliveryCovered && (
+              {data.personalShopper.alreadyCovered && (
                 <span className={styles.coveredPill}>
-                  {data.selectedPackaging
-                    ? `Packaging (${data.selectedPackaging.name}) & delivery covered`
-                    : "Packaging & delivery already covered"}
+                  Personal Shopper &amp; Delivery covered
                 </span>
               )}
               {topCarerBadge && (
@@ -319,27 +277,26 @@ export function GiftPageClient({
               )}
             </div>
 
-            <h1 className={styles.title}>{data.displayName}&apos;s care list</h1>
+            <h1 className={styles.title}>{data.displayName}&apos;s care basket</h1>
             <p className={styles.subtitle}>
-              Pick one or more items below. Gumdrup wraps everything discreetly and
-              delivers it straight to her door — no account needed.
+              Pick one or more items below. 100% of your item subtotal goes into
+              her Gumdrup Care Credits to redeem at any partner store — zero
+              packaging fees, zero delivery fees, and no account needed.
             </p>
 
             <div className={styles.scheduleRow}>
               <span>
-                Ships around <strong>{formatCalendarDate(data.shipDate)}</strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
                 Gifting closes{" "}
                 <strong>{formatCalendarDate(data.giftingCutoffDate)}</strong>
               </span>
+              <span aria-hidden="true">·</span>
+              <span>Any unused credit rolls into her next cycle</span>
             </div>
 
             {data.nextPackageNotice && (
               <p className={styles.noticeBanner} role="status">
-                Gifting for her current box has closed — any item you pick now goes
-                straight into her next care package.
+                Gifting for this cycle has closed — any item you pick now goes
+                straight into her next cycle&apos;s Care Credits.
               </p>
             )}
 
@@ -517,13 +474,6 @@ export function GiftPageClient({
                     cycle.
                   </p>
                 )}
-                {data.deliveryCovered && (
-                  <p className={styles.coveredNote}>
-                    {data.selectedPackaging
-                      ? `${data.selectedPackaging.name} packaging and delivery are already covered for this basket — you'll only pay for the items you choose and the service fee.`
-                      : "Packaging and delivery are already covered for this basket — you'll only pay for the items you choose and the service fee."}
-                  </p>
-                )}
               </div>
             ) : (
               <>
@@ -586,28 +536,11 @@ export function GiftPageClient({
                   </p>
                 )}
 
-                {cartCount > 0 &&
-                  !data.packagingCovered &&
-                  data.packagingOptions.length > 0 && (
-                    <PackagingSelector
-                      options={data.packagingOptions}
-                      selectedId={activePackagingOption?.id ?? null}
-                      onSelect={setSelectedPackagingId}
-                    />
-                  )}
-
-                {data.packagingCovered && data.selectedPackaging && (
-                  <p className={styles.coveredNote}>
-                    Packaging ({data.selectedPackaging.name}) and delivery are
-                    already covered for this basket.
-                  </p>
-                )}
-
                 <dl className={styles.totals}>
                   {cartCount > 0 && (
                     <>
                       <div className={styles.totalRow}>
-                        <dt>Products</dt>
+                        <dt>Care Credits funded (100%)</dt>
                         <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
                       </div>
 
@@ -628,22 +561,10 @@ export function GiftPageClient({
 
                       {showFeeWhy && (
                         <div className={styles.whyBox}>
-                          It covers sourcing, quality checks, and running
-                          Gumdrup so her care basket arrives on time.
-                        </div>
-                      )}
-
-                      {!data.packagingCovered && activePackagingOption && (
-                        <div className={styles.totalRow}>
-                          <dt>Packaging ({activePackagingOption.name})</dt>
-                          <dd>{formatKobo(displayPackagingFeeKobo)}</dd>
-                        </div>
-                      )}
-
-                      {data.cart.deliveryIncluded && (
-                        <div className={styles.totalRow}>
-                          <dt>Delivery</dt>
-                          <dd>{formatKobo(data.cart.deliveryFeeKobo)}</dd>
+                          100% of your item subtotal goes into her Care Credits
+                          (0% commission taken from partner stores, ₦0 packaging
+                          or delivery fees). This small service charge covers
+                          payment processing and running Gumdrup.
                         </div>
                       )}
                     </>
@@ -662,14 +583,20 @@ export function GiftPageClient({
                   </div>
                 </dl>
 
-                {isFirstContributor && (
-                  <p className={styles.firstContributorNote} role="note">
-                    You&apos;re the first to contribute! Your checkout also
-                    covers the packaging and delivery of this care basket, so it
-                    can be sent to her even if nobody else contributes. Future
-                    contributors will only pay for the items they choose.
+                <div className={styles.transparencyBox} role="note">
+                  <p>
+                    <strong>Brand &amp; item flexibility:</strong> If her chosen
+                    brand or item isn&apos;t available in-store, she&apos;s free
+                    to pick another brand or self-care item she loves with her
+                    Care Credits.
                   </p>
-                )}
+                  <p>
+                    <strong>Partial basket top-up:</strong> If her full basket
+                    isn&apos;t covered before her cycle starts, she can still
+                    redeem everything funded so far and simply cover any
+                    remaining balance at the counter.
+                  </p>
+                </div>
 
                 <form className={styles.checkoutForm} onSubmit={handleCheckout} noValidate>
                   <fieldset className={styles.fieldset}>
@@ -795,6 +722,22 @@ export function GiftPageClient({
                   </button>
                 </form>
               </>
+            )}
+            {!hasCheckoutSelection && (
+              <div className={styles.transparencyBox} role="note">
+                <p>
+                  <strong>Brand &amp; item flexibility:</strong> If her chosen
+                  brand or item isn&apos;t available in-store, she&apos;s free
+                  to pick another brand or self-care item she loves with her
+                  Care Credits.
+                </p>
+                <p>
+                  <strong>Partial basket top-up:</strong> If her full basket
+                  isn&apos;t covered before her cycle starts, she can still
+                  redeem everything funded so far and simply cover any remaining
+                  balance at the counter.
+                </p>
+              </div>
             )}
           </aside>
         </div>

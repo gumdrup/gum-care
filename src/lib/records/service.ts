@@ -16,7 +16,7 @@ import {
   effectiveBasketFundingMode,
   isProfileReadyForDelivery,
 } from "@/lib/profile/service";
-import { computeCheckoutTotals } from "@/lib/pricing/fees";
+import { computeCareCheckoutTotals } from "@/lib/pricing/fees";
 import {
   computeCycleCreditSummary,
   createMongoCareCreditsStore,
@@ -30,11 +30,9 @@ import {
   findApprovedStoreProductsByIds,
   type StoreProductDto,
 } from "@/lib/stores/products";
-import {
-  listActivePackagingOptions,
-  STARTER_PACKAGING_SEED,
-  type ActivePackagingOptionDto,
-  type PackagingServiceDeps,
+import type {
+  ActivePackagingOptionDto,
+  PackagingServiceDeps,
 } from "@/lib/packaging/service";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
@@ -109,6 +107,8 @@ export interface SelfBuyCheckoutView {
     imageUrl: string | null;
   } | null;
   packagingOptions: ActivePackagingOptionDto[];
+  serviceFeePercent: number;
+  serviceFeeMinKobo: number;
   serviceFeeTiers: {
     firstTierLimitKobo: number;
     firstTierRatePercent: number;
@@ -664,49 +664,15 @@ export async function getSelfBuyCheckoutView(
     unpaidItems.push(item);
   }
 
-  const deliveryCovered = Boolean(pkg.deliveryCoveredByOrderId);
-  const packagingCovered = Boolean(
-    pkg.packagingCoveredByOrderId || pkg.deliveryCoveredByOrderId,
-  );
-  const packagingOptions: ActivePackagingOptionDto[] = packagingCovered
-    ? []
-    : deps.packagingDeps
-      ? await listActivePackagingOptions(deps.packagingDeps)
-      : deps.store
-        ? STARTER_PACKAGING_SEED.map((item) => ({
-            id: item.slug,
-            slug: item.slug,
-            name: item.name,
-            description: item.description,
-            priceKobo: item.priceKobo,
-            imageUrl: item.imageUrl,
-            sortOrder: item.sortOrder,
-          }))
-        : await listActivePackagingOptions();
-
-  const defaultPackaging = !packagingCovered ? (packagingOptions[0] ?? null) : null;
-  const totals = computeCheckoutTotals({
+  const totals = computeCareCheckoutTotals({
     items: unpaidItems.map((i) => ({
       productId: i.productId,
       name: i.name,
       priceKobo: i.priceKobo,
     })),
-    tiers: settings.serviceFeeTiers,
-    deliveryFeeKobo: settings.deliveryFeePerZoneKobo,
-    deliveryCovered,
-    packagingFeeKobo: defaultPackaging?.priceKobo ?? 0,
-    packagingCovered: packagingCovered || defaultPackaging === null,
+    serviceFeePercent: settings.serviceFeePercent,
+    serviceFeeMinKobo: settings.serviceFeeMinKobo,
   });
-
-  const selectedPackaging =
-    packagingCovered && pkg.packagingOptionName
-      ? {
-          id: pkg.packagingOptionId ?? null,
-          name: pkg.packagingOptionName,
-          priceKobo: pkg.packagingPriceKobo ?? 0,
-          imageUrl: pkg.packagingImageUrl ?? null,
-        }
-      : null;
 
   return {
     username: readyProfile.username ?? "",
@@ -717,20 +683,22 @@ export async function getSelfBuyCheckoutView(
     shipDate: schedule.shipDate,
     giftingCutoffDate: schedule.giftingCutoffDate,
     nextPackageNotice: rolledForward,
-    deliveryCovered,
-    deliveryFeeKobo: settings.deliveryFeePerZoneKobo,
-    packagingCovered,
-    selectedPackaging,
-    packagingOptions,
+    deliveryCovered: true,
+    deliveryFeeKobo: 0,
+    packagingCovered: true,
+    selectedPackaging: null,
+    packagingOptions: [],
+    serviceFeePercent: settings.serviceFeePercent,
+    serviceFeeMinKobo: settings.serviceFeeMinKobo,
     serviceFeeTiers: { ...settings.serviceFeeTiers },
     unpaidItems,
     defaultTotals: {
       itemsSubtotalKobo: totals.itemsSubtotalKobo,
       serviceFeeKobo: totals.serviceFeeKobo,
-      deliveryFeeKobo: totals.deliveryFeeKobo,
-      deliveryIncluded: totals.deliveryIncluded,
-      packagingFeeKobo: totals.packagingFeeKobo,
-      packagingIncluded: totals.packagingIncluded,
+      deliveryFeeKobo: 0,
+      deliveryIncluded: false,
+      packagingFeeKobo: 0,
+      packagingIncluded: false,
       totalKobo: totals.totalKobo,
     },
   };
