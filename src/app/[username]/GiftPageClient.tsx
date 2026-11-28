@@ -543,31 +543,7 @@ export function GiftPageClient({
                   Tap <strong>Gift this</strong> on any item to hold it for{" "}
                   {data.holdMinutes} minutes while you check out.
                 </p>
-                {data.personalShopper.eligible && (
-                  <div className={styles.personalShopperCard}>
-                    <div>
-                      <strong>
-                        Personal Shopper &amp; Delivery ·{" "}
-                        {formatKobo(data.personalShopper.feeKobo)}
-                      </strong>
-                      <p className={styles.fieldHint}>
-                        Concierge{" "}
-                        {formatKobo(data.personalShopper.conciergeFeeKobo)} +
-                        Doorstep delivery{" "}
-                        {formatKobo(data.personalShopper.deliveryFeeKobo)} — a
-                        dedicated concierge at {data.personalShopper.storeName}{" "}
-                        shops &amp; delivers her basket straight to her door.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.personalShopperBtn}
-                      onClick={() => setIncludePersonalShopper(true)}
-                    >
-                      Add Personal Shopper
-                    </button>
-                  </div>
-                )}
+
                 {data.personalShopper.alreadyCovered && (
                   <p className={styles.coveredNote}>
                     Personal Shopper &amp; Delivery is already covered for this
@@ -645,7 +621,7 @@ export function GiftPageClient({
 
                       <span className={styles.shopperHint}>
                         A concierge at {data.personalShopper.storeName} will
-                        shop for you and deliver your basket straight to your
+                        shop for her and deliver her basket straight to her
                         doorstep.
                       </span>
                     </span>
