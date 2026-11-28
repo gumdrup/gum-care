@@ -124,8 +124,15 @@ export async function createPackagingImageUploadUrl(
   return createPrefixedImageUploadUrl("packaging", rawInput, deps);
 }
 
+export async function createTillReceiptUploadUrl(
+  rawInput: unknown,
+  deps: { signer?: PresignSigner; randomId?: () => string } = {},
+): Promise<SignedUploadResult> {
+  return createPrefixedImageUploadUrl("receipts", rawInput, deps);
+}
+
 async function createPrefixedImageUploadUrl(
-  prefix: "catalogue" | "packaging",
+  prefix: "catalogue" | "packaging" | "receipts",
   rawInput: unknown,
   deps: { signer?: PresignSigner; randomId?: () => string } = {},
 ): Promise<SignedUploadResult> {

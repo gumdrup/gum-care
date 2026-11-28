@@ -47,6 +47,12 @@ import {
   findApprovedStoreProductsByIds,
   type StoreProductDto,
 } from "@/lib/stores/products";
+import {
+  createPersonalShopperOrderOnSettlement,
+  evaluatePersonalShopperEligibility,
+  type PersonalShopperDeps,
+  type PersonalShopperSummaryDto,
+} from "@/lib/personal-shopper/service";
 import { normalizeUsername } from "@/lib/username/rules";
 import {
   createMongoGiftStore,
@@ -74,6 +80,7 @@ export interface GiftingDeps {
   catalogueDeps?: CatalogueServiceDeps;
   packagingDeps?: PackagingServiceDeps;
   creditsDeps?: CareCreditsDeps;
+  personalShopperDeps?: PersonalShopperDeps;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   provider?: PaymentProvider;
   now?: () => Date;
@@ -193,6 +200,7 @@ interface GiftContext {
   /** Items on her list that can be bought in her city, keyed by product id. */
   catalogue: Map<string, ResolvedWishlistCatalogueEntry>;
   listedProductIds: string[];
+  wishlistItems: Array<{ productId: string; storeId?: string | null; storeName?: string | null }>;
 }
 
 type ContextResult =
@@ -330,6 +338,14 @@ async function loadContext(
       rolledForward,
       catalogue,
       listedProductIds,
+      wishlistItems: (wishlist?.items ?? []).map((entry) => {
+        const sp = storeProductById.get(entry.productId);
+        return {
+          productId: entry.productId,
+          storeId: entry.storeId ?? sp?.storeId ?? null,
+          storeName: entry.storeName ?? sp?.storeName ?? null,
+        };
+      }),
     },
   };
 }
@@ -401,6 +417,7 @@ export interface GiftPageData {
   packagingCovered: boolean;
   selectedPackaging: SelectedPackagingSummary | null;
   packagingOptions: ActivePackagingOptionDto[];
+  personalShopper: PersonalShopperSummaryDto;
   holdMinutes: number;
   items: GiftPageItem[];
   cart: CartSummary;
@@ -554,6 +571,13 @@ async function buildPageData(
         }
       : null;
 
+  const personalShopper = evaluatePersonalShopperEligibility({
+    wishlistItems: ctx.wishlistItems,
+    personalShopperCoveredByOrderId:
+      ctx.pkg.personalShopperCoveredByOrderId ?? null,
+    feeKobo: ctx.settings.personalShopperFeeKobo,
+  });
+
   return {
     username: ctx.profile.username ?? "",
     displayName: ctx.profile.name,
@@ -567,6 +591,7 @@ async function buildPageData(
     packagingCovered,
     selectedPackaging,
     packagingOptions: packagingCovered ? [] : packagingOptions,
+    personalShopper,
     holdMinutes: ctx.settings.holdDurations.initialMinutes,
     items: pageItems,
     cart: buildCart({ ctx, items, token, now, packagingOptions }).cart,
@@ -681,6 +706,7 @@ export const checkoutInputSchema = z
     giverName: z.string().trim().max(60, "Name is too long.").optional(),
     note: z.string().trim().max(240, "Note must be 240 characters or fewer.").optional(),
     packagingOptionId: z.string().trim().max(100).optional(),
+    includePersonalShopper: z.boolean().default(false),
     email: z
       .string()
       .trim()
@@ -715,6 +741,8 @@ export interface ItemsCheckoutRequest {
   note?: string | null;
   /** Packaging option selected by the first contributor; ignored once basket packaging is covered. */
   packagingOptionId?: string | null;
+  /** Optional Personal Shopper & Delivery upgrade (single-store baskets only; can be bought alone or with items). */
+  includePersonalShopper?: boolean;
   remindNextCycle?: boolean;
   /** Hold token used to claim or extend item holds during payment. */
   holdToken?: string;
@@ -749,12 +777,46 @@ export async function createCheckoutForItems(
   const now = clock(deps);
 
   const uniqueProductIds = Array.from(new Set(request.productIds.filter(Boolean)));
-  if (uniqueProductIds.length === 0) {
+  const includePersonalShopper = Boolean(request.includePersonalShopper);
+
+  if (uniqueProductIds.length === 0 && !includePersonalShopper) {
     throw new GiftingError(
       400,
       "EMPTY_CART",
       "Your cart is empty or your hold has expired. Add an item again.",
     );
+  }
+
+  let personalShopperFeeKobo = 0;
+  let personalShopperStoreId: string | null = null;
+  let personalShopperStoreName: string | null = null;
+
+  if (includePersonalShopper) {
+    const ps = evaluatePersonalShopperEligibility({
+      wishlistItems: ctx.wishlistItems,
+      personalShopperCoveredByOrderId:
+        ctx.pkg.personalShopperCoveredByOrderId ?? null,
+      feeKobo: ctx.settings.personalShopperFeeKobo,
+    });
+    if (ps.alreadyCovered) {
+      throw new GiftingError(
+        409,
+        "PERSONAL_SHOPPER_ALREADY_COVERED",
+        "Personal Shopper & Delivery has already been covered for this cycle.",
+      );
+    }
+    if (!ps.eligible || !ps.storeId) {
+      throw new GiftingError(
+        400,
+        "PERSONAL_SHOPPER_UNAVAILABLE",
+        ps.reason === "multi_store"
+          ? "Personal Shopper & Delivery is only available when all basket items are from a single partner store."
+          : "Personal Shopper & Delivery is not available for this basket yet.",
+      );
+    }
+    personalShopperFeeKobo = ps.feeKobo;
+    personalShopperStoreId = ps.storeId;
+    personalShopperStoreName = ps.storeName;
   }
 
   for (const productId of uniqueProductIds) {
@@ -778,43 +840,45 @@ export async function createCheckoutForItems(
     );
   }
 
-  if (request.requireExistingHold) {
-    const activeIds = new Set(activeHoldsFor(items, holdToken, now).map((i) => i.productId));
-    const allHeld = uniqueProductIds.every((id) => activeIds.has(id));
-    if (!allHeld) {
-      throw new GiftingError(
-        400,
-        "EMPTY_CART",
-        "Your cart is empty or your hold has expired. Add an item again.",
-      );
-    }
-    await store.extendHolds({
-      packageId: ctx.packageId,
-      token: holdToken,
-      now,
-      expiresAt: paymentExpiresAt,
-    });
-  } else {
-    const claimed: string[] = [];
-    for (const productId of uniqueProductIds) {
-      const won = await store.claimHold({
+  if (uniqueProductIds.length > 0) {
+    if (request.requireExistingHold) {
+      const activeIds = new Set(activeHoldsFor(items, holdToken, now).map((i) => i.productId));
+      const allHeld = uniqueProductIds.every((id) => activeIds.has(id));
+      if (!allHeld) {
+        throw new GiftingError(
+          400,
+          "EMPTY_CART",
+          "Your cart is empty or your hold has expired. Add an item again.",
+        );
+      }
+      await store.extendHolds({
         packageId: ctx.packageId,
-        productId,
         token: holdToken,
         now,
         expiresAt: paymentExpiresAt,
       });
-      if (!won) {
-        for (const heldId of claimed) {
-          await store.releaseHold(ctx.packageId, heldId, holdToken);
+    } else {
+      const claimed: string[] = [];
+      for (const productId of uniqueProductIds) {
+        const won = await store.claimHold({
+          packageId: ctx.packageId,
+          productId,
+          token: holdToken,
+          now,
+          expiresAt: paymentExpiresAt,
+        });
+        if (!won) {
+          for (const heldId of claimed) {
+            await store.releaseHold(ctx.packageId, heldId, holdToken);
+          }
+          throw new GiftingError(
+            409,
+            "ITEM_UNAVAILABLE",
+            "One or more selected items are already taken or being gifted right now.",
+          );
         }
-        throw new GiftingError(
-          409,
-          "ITEM_UNAVAILABLE",
-          "One or more selected items are already taken or being gifted right now.",
-        );
+        claimed.push(productId);
       }
-      claimed.push(productId);
     }
   }
 
@@ -919,7 +983,11 @@ export async function createCheckoutForItems(
     packagingOptionId: totals.packagingIncluded ? (chosenPackaging?.id ?? null) : null,
     packagingOptionName: totals.packagingIncluded ? (chosenPackaging?.name ?? null) : null,
     packagingImageUrl: totals.packagingIncluded ? (chosenPackaging?.imageUrl ?? null) : null,
-    totalKobo: totals.totalKobo,
+    personalShopperIncluded: includePersonalShopper,
+    personalShopperFeeKobo,
+    personalShopperStoreId,
+    personalShopperStoreName,
+    totalKobo: totals.totalKobo + personalShopperFeeKobo,
     snapshot,
     reminderConsent: remindNextCycle
       ? { given: true, textVersion: REMINDER_CONSENT_TEXT_VERSION, at: now }
@@ -997,9 +1065,10 @@ export async function createCheckout(
       giverName: input.giverName ?? null,
       note: input.note ?? null,
       packagingOptionId: input.packagingOptionId ?? null,
+      includePersonalShopper: input.includePersonalShopper,
       remindNextCycle: input.remindNextCycle,
-      holdToken: token,
-      requireExistingHold: true,
+      holdToken: token || undefined,
+      requireExistingHold: heldProductIds.length > 0,
       returnOrigin: options.returnOrigin,
     },
     deps,
@@ -1039,7 +1108,8 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
   const store = storeOf(deps);
   const now = clock(deps);
   const pending = order.lines.filter((l) => l.status === "pending");
-  if (pending.length === 0) return order;
+  const hasPersonalShopper = Boolean(order.personalShopperIncluded);
+  if (pending.length === 0 && !hasPersonalShopper) return order;
 
   // A payment that lands after the cutoff goes into her next package automatically.
   let targetPackageId = order.packageId;
@@ -1148,6 +1218,37 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
         kind: "packaging_not_needed",
         amountKobo: orderPackagingFeeKobo,
       });
+    }
+  }
+
+  // Atomic Personal Shopper & Delivery claim (at most once per cycle).
+  if (order.personalShopperIncluded && (order.personalShopperFeeKobo ?? 0) > 0) {
+    const claimedShopper = store.claimPersonalShopper
+      ? await store.claimPersonalShopper(targetPackageId, orderId, now)
+      : true;
+    if (!claimedShopper) {
+      await recordRefundDue(deps, order, {
+        productId: "",
+        productName: "Personal Shopper & Delivery",
+        kind: "personal_shopper_already_covered",
+        amountKobo: order.personalShopperFeeKobo ?? 0,
+      });
+    } else if (
+      order.personalShopperStoreId &&
+      (!deps.store || deps.personalShopperDeps)
+    ) {
+      await createPersonalShopperOrderOnSettlement(
+        {
+          packageId: targetPackageId,
+          cycleStartDate: targetCycleStartDate || lagosDate(now),
+          ownerUserId: order.ownerUserId,
+          storeId: order.personalShopperStoreId,
+          paidOrderReference: order.reference,
+          payerType: order.payerType ?? "giver",
+          feePaidKobo: order.personalShopperFeeKobo ?? 0,
+        },
+        deps.personalShopperDeps,
+      );
     }
   }
 
@@ -1303,6 +1404,9 @@ export interface OrderView {
   packagingFeeKobo: number;
   packagingIncluded: boolean;
   packagingOptionName: string | null;
+  personalShopperIncluded: boolean;
+  personalShopperFeeKobo: number;
+  personalShopperStoreName: string | null;
   totalKobo: number;
   refundDues: Array<{
     id: string;
@@ -1345,6 +1449,9 @@ export async function getOrderView(
     packagingFeeKobo: order.packagingFeeKobo ?? 0,
     packagingIncluded: Boolean(order.packagingIncluded),
     packagingOptionName: order.packagingOptionName ?? null,
+    personalShopperIncluded: Boolean(order.personalShopperIncluded),
+    personalShopperFeeKobo: order.personalShopperFeeKobo ?? 0,
+    personalShopperStoreName: order.personalShopperStoreName ?? null,
     totalKobo: order.totalKobo,
     refundDues: dues.map((d) => ({
       id: d._id ? d._id.toHexString() : "",

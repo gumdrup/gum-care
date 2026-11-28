@@ -49,14 +49,6 @@ export async function handlePostCheckout(
     );
   }
 
-  const token = readHoldTokenFromRequest(request);
-  if (!token) {
-    return NextResponse.json(
-      { error: "Your cart is empty. Pick an item to gift first.", code: "EMPTY_CART" },
-      { status: 400, headers: NOINDEX_HEADERS },
-    );
-  }
-
   let raw: unknown;
   try {
     raw = await request.json();
@@ -67,10 +59,24 @@ export async function handlePostCheckout(
     );
   }
 
+  const wantsPersonalShopperOnly =
+    typeof raw === "object" &&
+    raw !== null &&
+    "includePersonalShopper" in raw &&
+    (raw as { includePersonalShopper?: unknown }).includePersonalShopper === true;
+
+  const token = readHoldTokenFromRequest(request);
+  if (!token && !wantsPersonalShopperOnly) {
+    return NextResponse.json(
+      { error: "Your cart is empty. Pick an item to gift first.", code: "EMPTY_CART" },
+      { status: 400, headers: NOINDEX_HEADERS },
+    );
+  }
+
   try {
     const result = await createCheckout(
       username,
-      token,
+      token ?? "",
       raw,
       { returnOrigin: resolveReturnOrigin(request) },
       deps,

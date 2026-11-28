@@ -1,0 +1,793 @@
+import { ObjectId } from "mongodb";
+import { beforeAll, describe, expect, it } from "vitest";
+import { encryptBankDetails } from "@/lib/crypto/field-encryption";
+import type {
+  CareCreditEntryDocument,
+  CarePassDocument,
+  CarePassRedemptionDocument,
+  GiftItemDocument,
+  OrderDocument,
+  PackageDocument,
+  PartnerStoreDocument,
+  PersonalShopperOrderDocument,
+  RecipientProfileDocument,
+  RefundDueDocument,
+  StorePayoutDocument,
+  StoreProductDocument,
+  WishlistDocument,
+} from "@/lib/db/collections";
+import {
+  listAllStorePayoutsForAdmin,
+  markStorePayoutPaid,
+  type StorePayoutsRepository,
+} from "@/lib/care-pass/payouts";
+import {
+  recordContributionCredit,
+  type CareCreditsStore,
+} from "@/lib/credits/ledger";
+import {
+  createMetaWhatsAppSender,
+  normalizeWhatsAppDigits,
+  WHATSAPP_TEMPLATES,
+  type WhatsAppAlertPayload,
+  type WhatsAppSender,
+} from "@/lib/notifications/whatsapp";
+import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
+import {
+  dispatchNewDeliveryAlerts,
+  escalateUnclaimedDeliveries,
+  type DeliveryAlertEmailSender,
+  type DeliveryAlertsRepo,
+} from "./alerts";
+import {
+  advancePersonalShopperOrderStatus,
+  attachTillRedemptionToDelivery,
+  claimPersonalShopperOrder,
+  createPersonalShopperOrderOnSettlement,
+  evaluatePersonalShopperEligibility,
+  getPartnerDeliveryAlerts,
+  listPartnerDeliveriesForStore,
+  PersonalShopperError,
+  type PersonalShopperRepository,
+} from "./service";
+
+beforeAll(() => {
+  if (!process.env.FIELD_ENCRYPTION_KEY) {
+    process.env.FIELD_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
+  }
+});
+
+function createPhase5Fixture() {
+  let currentNow = new Date("2026-11-28T10:00:00.000Z");
+  const pkgId = new ObjectId();
+  const storeId = new ObjectId();
+  const prod1Id = new ObjectId();
+
+  const encryptedBank = encryptBankDetails({
+    bankName: "Zenith Bank",
+    accountNumber: "2001122334",
+    accountName: "H-Medix Wuse II Pharmacy",
+  });
+
+  // Store located at Wuse II (9.0765, 7.4793)
+  const store: PartnerStoreDocument = {
+    _id: storeId,
+    slug: "h-medix-wuse-ii",
+    name: "H-Medix",
+    branchName: "Wuse II",
+    city: "Abuja",
+    citySlug: "abuja",
+    area: "Wuse II",
+    countryCode: "NG",
+    formattedAddress: "Adetokunbo Ademola Crescent, Wuse II, Abuja",
+    location: { type: "Point", coordinates: [7.4793, 9.0765] },
+    phone: "+2348011112222",
+    whatsappPhone: "+234 801 111 2222",
+    managerEmail: "manager@hmedix.example",
+    staffEmails: ["concierge@hmedix.example"],
+    bankDetailsEncrypted: encryptedBank.ciphertext,
+    bankName: encryptedBank.bankName,
+    bankLast4: encryptedBank.last4,
+    active: true,
+    createdAt: currentNow,
+    updatedAt: currentNow,
+  };
+
+  // Recipient located ~10.5 km away (Gwarinpa: 9.1092, 7.4042 -> middle tier 8–18 km = ₦5,500)
+  const profile: RecipientProfileDocument = {
+    userId: "user-zara",
+    name: "Zara Bello",
+    phone: "+2348098765432",
+    username: "zara",
+    usernameNormalized: "zara",
+    usernameChangedAt: null,
+    lastPeriodStartDate: "2026-11-01",
+    cycleLengthDays: 28,
+    city: "Abuja",
+    citySlug: "abuja",
+    zone: "Gwarinpa",
+    address: { street: "14 3rd Avenue", area: "Gwarinpa" },
+    location: {
+      formattedAddress: "14 3rd Avenue, Gwarinpa, Abuja",
+      city: "Abuja",
+      citySlug: "abuja",
+      area: "Gwarinpa",
+      countryCode: "NG",
+      lat: 9.1092,
+      lng: 7.4042,
+    },
+    waitlistedCity: null,
+    headerImage: null,
+    createdAt: currentNow,
+    updatedAt: currentNow,
+  };
+
+  const storeProduct: StoreProductDocument = {
+    _id: prod1Id,
+    storeId: storeId.toHexString(),
+    categoryId: "cat-pads",
+    name: "Always Ultra Night Pads",
+    description: "Soft cotton wings",
+    brandName: "Always",
+    photoUrl: "https://media.gumdrup.com/products/always.webp",
+    priceKobo: 450_000,
+    approvalStatus: "approved",
+    active: true,
+    createdAt: currentNow,
+    updatedAt: currentNow,
+  };
+
+  const wishlist: WishlistDocument = {
+    userId: "user-zara",
+    items: [
+      {
+        productId: prod1Id.toHexString(),
+        storeId: storeId.toHexString(),
+        storeName: "H-Medix (Wuse II)",
+        addedAt: currentNow,
+      },
+    ],
+    updatedAt: currentNow,
+  };
+
+  const pkg: PackageDocument = {
+    _id: pkgId,
+    userId: "user-zara",
+    cycleStartDate: "2026-11-29",
+    shipDate: "2026-11-25",
+    giftingCutoffDate: "2026-11-27",
+    city: "Abuja",
+    citySlug: "abuja",
+    zone: "Gwarinpa",
+    status: "open",
+    totalValueKobo: 450_000,
+    createdAt: currentNow,
+    updatedAt: currentNow,
+  };
+
+  const giftItems: GiftItemDocument[] = [
+    {
+      _id: new ObjectId(),
+      packageId: pkgId.toHexString(),
+      productId: prod1Id.toHexString(),
+      status: "gifted",
+      holdToken: null,
+      holdExpiresAt: null,
+      orderId: "ord-gift-1",
+      giftedAt: currentNow,
+      updatedAt: currentNow,
+    },
+  ];
+
+  const psOrders: PersonalShopperOrderDocument[] = [];
+  const passes: CarePassDocument[] = [];
+  const redemptions: CarePassRedemptionDocument[] = [];
+  const payouts: StorePayoutDocument[] = [];
+  const creditEntries: CareCreditEntryDocument[] = [];
+  const creditKeys = new Set<string>();
+
+  const sentWhatsApps: WhatsAppAlertPayload[] = [];
+  const sentEmails: Array<{ to: string; subject: string; text: string }> = [];
+
+  const whatsapp: WhatsAppSender = {
+    async send(payload) {
+      sentWhatsApps.push(payload);
+      return { sent: true, provider: "meta_cloud_api", messageId: "wamid.test1" };
+    },
+  };
+
+  const emailSender: DeliveryAlertEmailSender = {
+    async sendEmail(params) {
+      sentEmails.push(params);
+      return true;
+    },
+  };
+
+  const creditsStore: CareCreditsStore = {
+    async insertEntryIdempotent(entry) {
+      if (creditKeys.has(entry.idempotencyKey)) return false;
+      creditKeys.add(entry.idempotencyKey);
+      creditEntries.push({ ...entry, _id: new ObjectId() });
+      return true;
+    },
+    async listEntriesForPackage(ownerUserId, packageId) {
+      return creditEntries.filter(
+        (e) => e.ownerUserId === ownerUserId && e.packageId === packageId,
+      );
+    },
+    async listEntriesForOwner(ownerUserId) {
+      return creditEntries.filter((e) => e.ownerUserId === ownerUserId);
+    },
+    async listPackagesForOwner(ownerUserId) {
+      return ownerUserId === pkg.userId ? [pkg] : [];
+    },
+  };
+
+  const alertsRepo: DeliveryAlertsRepo = {
+    async markAlertSent(orderId, channels, now) {
+      const found = psOrders.find((o) => o._id?.toHexString() === orderId);
+      if (!found || found.alertSentAt) return false;
+      found.alertSentAt = now;
+      found.alertChannels = channels;
+      found.updatedAt = now;
+      return true;
+    },
+    async listUnclaimedForEscalation(cutoffDate) {
+      return psOrders.filter(
+        (o) =>
+          o.status === "open" &&
+          !o.escalatedAt &&
+          o.createdAt.getTime() <= cutoffDate.getTime(),
+      );
+    },
+    async markEscalatedAtomically(orderId, now) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === orderId &&
+          o.status === "open" &&
+          !o.escalatedAt,
+      );
+      if (!found) return false;
+      found.escalatedAt = now;
+      found.updatedAt = now;
+      return true;
+    },
+    async findPartnerStoreById(id) {
+      return id === storeId.toHexString() ? store : null;
+    },
+  };
+
+  const repo: PersonalShopperRepository = {
+    async findByPackageId(packageId) {
+      return psOrders.find((o) => o.packageId === packageId) ?? null;
+    },
+    async findById(id) {
+      return psOrders.find((o) => o._id?.toHexString() === id) ?? null;
+    },
+    async insertOrder(doc) {
+      if (psOrders.some((o) => o.packageId === doc.packageId)) {
+        return { inserted: null, duplicate: true };
+      }
+      const inserted = { ...doc, _id: new ObjectId() };
+      psOrders.push(inserted);
+      return { inserted, duplicate: false };
+    },
+    async listByStoreId(sid) {
+      return psOrders.filter((o) => o.storeId === sid);
+    },
+    async listUnclaimedByStoreId(sid) {
+      return psOrders.filter((o) => o.storeId === sid && o.status === "open");
+    },
+    async claimAtomically(id, sid, staffEmail, now) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id && o.storeId === sid && o.status === "open",
+      );
+      if (!found) return null;
+      found.status = "claimed";
+      found.claimedByEmail = staffEmail.toLowerCase();
+      found.claimedAt = now;
+      found.updatedAt = now;
+      return found;
+    },
+    async updateStatus({ id, storeId: sid, expectedStatuses, nextStatus, patch, now }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          o.storeId === sid &&
+          expectedStatuses.includes(o.status),
+      );
+      if (!found) return null;
+      Object.assign(found, patch, { status: nextStatus, updatedAt: now });
+      return found;
+    },
+    async attachRedemption({ id, storeId: sid, redemptionId, tillAmountKobo, tillReceiptPhotoUrl, now }) {
+      const found = psOrders.find(
+        (o) => o._id?.toHexString() === id && o.storeId === sid,
+      );
+      if (!found) return null;
+      found.redemptionId = redemptionId;
+      found.tillAmountKobo = tillAmountKobo;
+      if (tillReceiptPhotoUrl !== undefined) {
+        found.tillReceiptPhotoUrl = tillReceiptPhotoUrl;
+      }
+      found.updatedAt = now;
+      return found;
+    },
+    async findProfileByUserId(uid) {
+      return uid === profile.userId ? profile : null;
+    },
+    async findWishlistByUserId(uid) {
+      return uid === wishlist.userId ? wishlist : null;
+    },
+    async findActivePackageByUserId(uid) {
+      return uid === pkg.userId ? pkg : null;
+    },
+    async findPartnerStoreById(sid) {
+      return sid === storeId.toHexString() ? store : null;
+    },
+    async listGiftItemsForPackage(pid) {
+      return giftItems.filter((g) => g.packageId === pid);
+    },
+    async listStoreProductsByIds(ids) {
+      return ids.includes(prod1Id.toHexString()) ? [storeProduct] : [];
+    },
+  };
+
+  const carePassRepo = {
+    async findPassByUserId(userId: string) {
+      return passes.find((p) => p.userId === userId) ?? null;
+    },
+    async findPassByCode(code: string) {
+      return passes.find((p) => p.code === code) ?? null;
+    },
+    async insertPass(doc: CarePassDocument) {
+      const inserted = { ...doc, _id: new ObjectId() };
+      passes.push(inserted);
+      return inserted;
+    },
+  };
+
+  const payoutsRepo: StorePayoutsRepository = {
+    async listCompletedRedemptions(sid) {
+      return redemptions.filter(
+        (r) => r.status === "completed" && (!sid || r.storeId === sid),
+      );
+    },
+    async listDeliveredPersonalShopperOrders(sid) {
+      return psOrders.filter(
+        (o) => o.status === "delivered" && (!sid || o.storeId === sid),
+      );
+    },
+    async listPayouts(sid) {
+      return payouts.filter((p) => !sid || p.storeId === sid);
+    },
+    async listPartnerStores() {
+      return [store];
+    },
+    async findPartnerStoreById(sid) {
+      return sid === storeId.toHexString() ? store : null;
+    },
+    async insertPayout(doc) {
+      const inserted = { ...doc, _id: new ObjectId() };
+      payouts.push(inserted);
+      return inserted;
+    },
+    async linkRedemptionsToPayout(ids, payoutId, now) {
+      const set = new Set(ids);
+      let count = 0;
+      for (const r of redemptions) {
+        if (r._id && set.has(r._id.toHexString()) && !r.payoutId) {
+          r.payoutId = payoutId;
+          r.updatedAt = now;
+          count += 1;
+        }
+      }
+      return count;
+    },
+    async linkPersonalShopperOrdersToPayout(ids, payoutId, now) {
+      const set = new Set(ids);
+      let count = 0;
+      for (const o of psOrders) {
+        if (o._id && set.has(o._id.toHexString()) && !o.payoutId) {
+          o.payoutId = payoutId;
+          o.updatedAt = now;
+          count += 1;
+        }
+      }
+      return count;
+    },
+  };
+
+  const settingsDeps = {
+    store: {
+      async readAll() {
+        return [];
+      },
+      async upsertMany() {},
+      async insertAuditLogs() {},
+      async listAuditLogs() {
+        return [];
+      },
+    },
+  };
+
+  // Unused types kept referenced cleanly
+  const _orders: OrderDocument[] = [];
+  const _refunds: RefundDueDocument[] = [];
+  void _orders;
+  void _refunds;
+
+  return {
+    pkgId: pkgId.toHexString(),
+    storeId: storeId.toHexString(),
+    store,
+    psOrders,
+    redemptions,
+    sentWhatsApps,
+    sentEmails,
+    repo,
+    alertsRepo,
+    whatsapp,
+    emailSender,
+    creditsStore,
+    carePassRepo,
+    payoutsRepo,
+    settingsDeps,
+    now: () => currentNow,
+    advanceMs: (ms: number) => {
+      currentNow = new Date(currentNow.getTime() + ms);
+    },
+  };
+}
+
+describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & Meta WhatsApp 3-Layer Alerts", () => {
+  it("enforces single-store eligibility and blocks multi-store or already-covered baskets", () => {
+    const single = evaluatePersonalShopperEligibility({
+      wishlistItems: [
+        { storeId: "store-a", storeName: "H-Medix (Wuse II)" },
+        { storeId: "store-a", storeName: "H-Medix (Wuse II)" },
+      ],
+      feeKobo: DEFAULT_SETTINGS.personalShopperFeeKobo,
+    });
+    expect(single).toMatchObject({
+      eligible: true,
+      reason: "eligible",
+      storeId: "store-a",
+      feeKobo: 2_000_000,
+    });
+
+    const multi = evaluatePersonalShopperEligibility({
+      wishlistItems: [
+        { storeId: "store-a", storeName: "H-Medix (Wuse II)" },
+        { storeId: "store-b", storeName: "HealthPlus (Gwarinpa)" },
+      ],
+      feeKobo: DEFAULT_SETTINGS.personalShopperFeeKobo,
+    });
+    expect(multi).toMatchObject({
+      eligible: false,
+      reason: "multi_store",
+      alreadyCovered: false,
+    });
+
+    const covered = evaluatePersonalShopperEligibility({
+      wishlistItems: [{ storeId: "store-a", storeName: "H-Medix (Wuse II)" }],
+      personalShopperCoveredByOrderId: "order-123",
+      feeKobo: DEFAULT_SETTINGS.personalShopperFeeKobo,
+    });
+    expect(covered).toMatchObject({
+      eligible: false,
+      reason: "already_covered",
+      alreadyCovered: true,
+    });
+  });
+
+  it("normalizes Nigerian numbers and sends Meta WhatsApp Cloud API template or text payloads", async () => {
+    expect(normalizeWhatsAppDigits("+234 801 234 5678")).toBe("2348012345678");
+    expect(normalizeWhatsAppDigits("08012345678")).toBe("2348012345678");
+
+    // Unconfigured gracefully no-ops
+    const unconfigured = createMetaWhatsAppSender({ config: null });
+    expect(
+      await unconfigured.send({ toPhone: "08012345678", bodyText: "Test" }),
+    ).toEqual({
+      sent: false,
+      provider: "meta_cloud_api",
+      reason: "not_configured",
+    });
+
+    // Configured template payload calls Meta Graph API
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const sender = createMetaWhatsAppSender({
+      config: {
+        accessToken: "meta-test-token",
+        phoneNumberId: "10987654321",
+        apiVersion: "v21.0",
+      },
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        return new Response(
+          JSON.stringify({ messages: [{ id: "wamid.abc123" }] }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+    });
+
+    const res = await sender.send({
+      toPhone: "+234 801 111 2222",
+      templateName: WHATSAPP_TEMPLATES.newDelivery,
+      templateLang: "en",
+      bodyText: "Fallback",
+      templateParams: ["H-Medix (Wuse II)", "Gwarinpa", "₦10,500", "https://gumdrup.com/partner/deliveries"],
+    });
+    expect(res).toEqual({
+      sent: true,
+      provider: "meta_cloud_api",
+      messageId: "wamid.abc123",
+    });
+    expect(calls[0]?.url).toBe(
+      "https://graph.facebook.com/v21.0/10987654321/messages",
+    );
+    const body = JSON.parse(String(calls[0]?.init?.body));
+    expect(body.to).toBe("2348011112222");
+    expect(body.type).toBe("template");
+    expect(body.template.name).toBe("gumdrup_new_delivery");
+  });
+
+  it("creates order atomically, dispatches Layer 1/2/3 alerts, enforces concierge privacy & status flow, and queues distance-tiered store payout", async () => {
+    const f = createPhase5Fixture();
+
+    await recordContributionCredit(
+      {
+        ownerUserId: "user-zara",
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        amountKobo: 450_000,
+        orderReference: "ord-gift-1",
+        payerType: "giver",
+      },
+      { store: f.creditsStore, now: f.now },
+    );
+
+    // 1. Settlement creates Personal Shopper order + fires Layer 1 Meta WhatsApp & Email
+    const created = await createPersonalShopperOrderOnSettlement(
+      {
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        ownerUserId: "user-zara",
+        storeId: f.storeId,
+        paidOrderReference: "ord-ps-1",
+        payerType: "giver",
+        feePaidKobo: 2_000_000,
+      },
+      {
+        repo: f.repo,
+        settingsDeps: f.settingsDeps,
+        alertDeps: {
+          repo: f.alertsRepo,
+          whatsapp: f.whatsapp,
+          emailSender: f.emailSender,
+          appOrigin: "https://gumdrup.com",
+        },
+        now: f.now,
+      },
+    );
+    expect(created.created).toBe(true);
+    expect(created.alertChannels).toEqual(["whatsapp", "email"]);
+    // Wuse II -> Gwarinpa is ~9.0 km -> falls into 8-18 km tier (₦5,500) + ₦5,000 concierge = ₦10,500
+    expect(created.order?.conciergeFeeKobo).toBe(500_000);
+    expect(created.order?.deliveryAllowanceKobo).toBe(550_000);
+    expect(f.sentWhatsApps).toHaveLength(1);
+    expect(f.sentEmails).toHaveLength(2); // manager + staff
+
+    // Duplicate settlement for same package is blocked atomically (never double-created or double-alerted)
+    const duplicate = await createPersonalShopperOrderOnSettlement(
+      {
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        ownerUserId: "user-zara",
+        storeId: f.storeId,
+        paidOrderReference: "ord-ps-2",
+        payerType: "owner",
+        feePaidKobo: 2_000_000,
+      },
+      {
+        repo: f.repo,
+        settingsDeps: f.settingsDeps,
+        alertDeps: {
+          repo: f.alertsRepo,
+          whatsapp: f.whatsapp,
+          emailSender: f.emailSender,
+        },
+        now: f.now,
+      },
+    );
+    expect(duplicate.created).toBe(false);
+
+    // Deduplicated alert call does not resend
+    const dedup = await dispatchNewDeliveryAlerts(created.order!, f.store, {
+      repo: f.alertsRepo,
+      whatsapp: f.whatsapp,
+      emailSender: f.emailSender,
+      now: f.now,
+    });
+    expect(dedup.dispatched).toBe(false);
+
+    // 2. Layer 2 polling returns unclaimed delivery & masks private address/phone until claimed
+    const poll = await getPartnerDeliveryAlerts(f.storeId, {
+      repo: f.repo,
+      now: f.now,
+    });
+    expect(poll.unclaimedCount).toBe(1);
+
+    const beforeClaim = await listPartnerDeliveriesForStore(f.storeId, {
+      repo: f.repo,
+      creditsDeps: { store: f.creditsStore },
+      carePassDeps: { repo: f.carePassRepo as never },
+      now: f.now,
+    });
+    expect(beforeClaim[0]?.recipientPhone).toBeNull();
+    expect(beforeClaim[0]?.deliveryAddress).toBeNull();
+
+    // 3. Layer 3 Escalation fires after 20 minutes unclaimed (once only)
+    f.advanceMs(25 * 60 * 1000);
+    const esc = await escalateUnclaimedDeliveries({
+      repo: f.alertsRepo,
+      whatsapp: f.whatsapp,
+      emailSender: f.emailSender,
+      rootAdminEmails: new Set(["founder@gumdrup.com"]),
+      appOrigin: "https://gumdrup.com",
+      now: f.now,
+    });
+    expect(esc).toEqual({ checkedCount: 1, escalatedCount: 1 });
+    expect(f.sentWhatsApps).toHaveLength(2);
+    expect(
+      f.sentEmails.some((e) => e.to === "founder@gumdrup.com"),
+    ).toBe(true);
+
+    // Running escalation again does not re-escalate
+    const escAgain = await escalateUnclaimedDeliveries({
+      repo: f.alertsRepo,
+      whatsapp: f.whatsapp,
+      emailSender: f.emailSender,
+      rootAdminEmails: new Set(["founder@gumdrup.com"]),
+      now: f.now,
+    });
+    expect(escAgain).toEqual({ checkedCount: 0, escalatedCount: 0 });
+
+    // 4. Atomic Claim unlocks phone, WhatsApp chat link, delivery address, basket & Care Credits limit
+    const orderId = created.order!._id!.toHexString();
+    const claimed = await claimPersonalShopperOrder(
+      orderId,
+      f.storeId,
+      "concierge@hmedix.example",
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(claimed.status).toBe("claimed");
+    expect(claimed.recipientName).toBe("Zara Bello");
+    expect(claimed.recipientPhone).toBe("+2348098765432");
+    expect(claimed.recipientWhatsappUrl).toContain("https://wa.me/2348098765432?text=");
+    expect(claimed.deliveryAddress).toBe("14 3rd Avenue, Gwarinpa, Abuja");
+    expect(claimed.availableCreditsKobo).toBe(450_000);
+    expect(claimed.basketItems).toHaveLength(1);
+
+    // Second staff member trying to claim same order gets 409 ALREADY_CLAIMED
+    await expect(
+      claimPersonalShopperOrder(orderId, f.storeId, "manager@hmedix.example", {
+        repo: f.repo,
+        now: f.now,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "ALREADY_CLAIMED",
+    } satisfies Partial<PersonalShopperError>);
+
+    // 5. Status progression: claimed -> shopping -> till verification -> out_for_delivery -> delivered
+    const shopping = await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "shopping" },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(shopping.status).toBe("shopping");
+
+    const linked = await attachTillRedemptionToDelivery(
+      {
+        orderId,
+        redemptionId: "redemp-99",
+        tillAmountKobo: 450_000,
+        tillReceiptPhotoUrl: "https://media.gumdrup.com/receipts/r1.webp",
+      },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(linked.redemptionId).toBe("redemp-99");
+    expect(linked.tillReceiptPhotoUrl).toBe("https://media.gumdrup.com/receipts/r1.webp");
+
+    const out = await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "out_for_delivery" },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(out.status).toBe("out_for_delivery");
+
+    const delivered = await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "delivered" },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(delivered.status).toBe("delivered");
+
+    // 6. Delivered concierge fee (₦5,000) + distance delivery allowance (₦5,500) + 100% till spend (₦4,500) queue in /admin/payouts!
+    f.redemptions.push({
+      _id: new ObjectId(),
+      ownerUserId: "user-zara",
+      recipientFirstName: "Zara",
+      packageId: f.pkgId,
+      cycleStartDate: "2026-11-29",
+      storeId: f.storeId,
+      storeName: "H-Medix (Wuse II)",
+      cashierEmail: "concierge@hmedix.example",
+      requestedAmountKobo: 450_000,
+      availableAtRequestKobo: 450_000,
+      covered: true,
+      crossStoreNotice: false,
+      pinHash: null,
+      pinSalt: null,
+      pinCode: null,
+      attempts: 0,
+      maxAttempts: 3,
+      status: "completed",
+      receiptCode: "GD-554433",
+      payoutId: null,
+      expiresAt: f.now(),
+      completedAt: f.now(),
+      createdAt: f.now(),
+      updatedAt: f.now(),
+    });
+
+    const adminPayouts = await listAllStorePayoutsForAdmin({
+      repo: f.payoutsRepo,
+      now: f.now,
+    });
+    expect(adminPayouts.pendingGroups).toHaveLength(1);
+    expect(adminPayouts.pendingGroups[0]?.pendingDeliveryCount).toBe(1);
+    expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(1_050_000);
+    // ₦4,500 till spend + ₦5,000 concierge + ₦5,500 delivery allowance = ₦15,000 (1_500_000 kobo)
+    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(1_500_000);
+
+    const settled = await markStorePayoutPaid(
+      { storeId: f.storeId, bankTransferReference: "NIP-20261128-999" },
+      "founder@gumdrup.com",
+      { repo: f.payoutsRepo, now: f.now },
+    );
+    expect(settled.totalAmountKobo).toBe(1_500_000);
+    expect(settled.redemptionCount).toBe(1);
+    expect(settled.deliveryCount).toBe(1);
+    expect(settled.conciergeAllowanceTotalKobo).toBe(1_050_000);
+  });
+});

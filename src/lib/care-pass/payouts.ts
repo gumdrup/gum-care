@@ -6,6 +6,7 @@ import {
   getCollections,
   type CarePassRedemptionDocument,
   type PartnerStoreDocument,
+  type PersonalShopperOrderDocument,
   type StorePayoutDocument,
 } from "@/lib/db/collections";
 import { formatStoreDisplayName } from "@/lib/stores/service";
@@ -20,6 +21,17 @@ export interface StoreRedemptionItemDto {
   payoutId: string | null;
 }
 
+export interface StoreConciergePayoutItemDto {
+  id: string;
+  deliveryArea: string;
+  distanceKm: number;
+  conciergeFeeKobo: number;
+  deliveryAllowanceKobo: number;
+  totalKobo: number;
+  deliveredAt: string;
+  payoutId: string | null;
+}
+
 export interface StorePayoutBatchDto {
   id: string;
   storeId: string;
@@ -27,6 +39,8 @@ export interface StorePayoutBatchDto {
   bankName: string;
   bankLast4: string;
   redemptionCount: number;
+  deliveryCount: number;
+  conciergeAllowanceTotalKobo: number;
   totalAmountKobo: number;
   bankTransferReference: string;
   paidByEmail: string;
@@ -40,6 +54,7 @@ export interface PartnerStorePayoutOverviewDto {
   bankLast4: string;
   pendingTotalKobo: number;
   pendingRedemptions: StoreRedemptionItemDto[];
+  pendingDeliveries: StoreConciergePayoutItemDto[];
   settledTotalKobo: number;
   payoutHistory: StorePayoutBatchDto[];
 }
@@ -52,18 +67,29 @@ export interface AdminPendingStorePayoutGroupDto {
   /** Decrypted ONLY on Root Admin paths for bank transfer execution. */
   bankDetails: VendorBankDetails | null;
   pendingCount: number;
+  pendingDeliveryCount: number;
+  pendingConciergeAllowanceKobo: number;
   pendingTotalKobo: number;
   redemptions: StoreRedemptionItemDto[];
+  deliveries: StoreConciergePayoutItemDto[];
 }
 
 export interface StorePayoutsRepository {
   listCompletedRedemptions(storeId?: string): Promise<CarePassRedemptionDocument[]>;
+  listDeliveredPersonalShopperOrders?(
+    storeId?: string,
+  ): Promise<PersonalShopperOrderDocument[]>;
   listPayouts(storeId?: string): Promise<StorePayoutDocument[]>;
   listPartnerStores(): Promise<PartnerStoreDocument[]>;
   findPartnerStoreById(storeId: string): Promise<PartnerStoreDocument | null>;
   insertPayout(doc: StorePayoutDocument): Promise<StorePayoutDocument>;
   linkRedemptionsToPayout(
     redemptionIds: string[],
+    payoutId: string,
+    now: Date,
+  ): Promise<number>;
+  linkPersonalShopperOrdersToPayout?(
+    orderIds: string[],
     payoutId: string,
     now: Date,
   ): Promise<number>;
@@ -86,6 +112,19 @@ export function createMongoStorePayoutsRepository(): StorePayoutsRepository {
           ...(storeId ? { storeId } : {}),
         })
         .sort({ completedAt: -1 })
+        .limit(500)
+        .toArray();
+    },
+
+    async listDeliveredPersonalShopperOrders(storeId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders
+        .find({
+          status: "delivered",
+          ...(storeId ? { storeId } : {}),
+        })
+        .sort({ deliveredAt: -1 })
         .limit(500)
         .toArray();
     },
@@ -137,6 +176,24 @@ export function createMongoStorePayoutsRepository(): StorePayoutsRepository {
       );
       return result.modifiedCount;
     },
+
+    async linkPersonalShopperOrdersToPayout(orderIds, payoutId, now) {
+      const objectIds = orderIds
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => new ObjectId(id));
+      if (objectIds.length === 0) return 0;
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      const result = await personalShopperOrders.updateMany(
+        {
+          _id: { $in: objectIds },
+          status: "delivered",
+          payoutId: null,
+        },
+        { $set: { payoutId, updatedAt: now } },
+      );
+      return result.modifiedCount;
+    },
   };
 }
 
@@ -153,6 +210,21 @@ function serializeRedemptionItem(
   };
 }
 
+function serializeDeliveryPayoutItem(
+  doc: PersonalShopperOrderDocument,
+): StoreConciergePayoutItemDto {
+  return {
+    id: doc._id ? doc._id.toHexString() : "",
+    deliveryArea: doc.deliveryArea,
+    distanceKm: doc.distanceKm,
+    conciergeFeeKobo: doc.conciergeFeeKobo,
+    deliveryAllowanceKobo: doc.deliveryAllowanceKobo,
+    totalKobo: doc.conciergeFeeKobo + doc.deliveryAllowanceKobo,
+    deliveredAt: (doc.deliveredAt ?? doc.updatedAt).toISOString(),
+    payoutId: doc.payoutId ?? null,
+  };
+}
+
 function serializePayoutBatch(doc: StorePayoutDocument): StorePayoutBatchDto {
   return {
     id: doc._id ? doc._id.toHexString() : "",
@@ -161,6 +233,8 @@ function serializePayoutBatch(doc: StorePayoutDocument): StorePayoutBatchDto {
     bankName: doc.bankName,
     bankLast4: doc.bankLast4,
     redemptionCount: doc.redemptionIds.length,
+    deliveryCount: doc.personalShopperOrderIds?.length ?? 0,
+    conciergeAllowanceTotalKobo: doc.conciergeAllowanceTotalKobo ?? 0,
     totalAmountKobo: doc.totalAmountKobo,
     bankTransferReference: doc.bankTransferReference,
     paidByEmail: doc.paidByEmail,
@@ -173,16 +247,24 @@ export async function listStorePayoutOverviewForStore(
   deps: StorePayoutsDeps = {},
 ): Promise<PartnerStorePayoutOverviewDto> {
   const repo = deps.repo ?? createMongoStorePayoutsRepository();
-  const [store, redemptions, payouts] = await Promise.all([
+  const [store, redemptions, deliveredOrders, payouts] = await Promise.all([
     repo.findPartnerStoreById(storeId),
     repo.listCompletedRedemptions(storeId),
+    repo.listDeliveredPersonalShopperOrders
+      ? repo.listDeliveredPersonalShopperOrders(storeId)
+      : Promise.resolve([]),
     repo.listPayouts(storeId),
   ]);
 
   const pending = redemptions
     .filter((r) => !r.payoutId)
     .map(serializeRedemptionItem);
-  const pendingTotalKobo = pending.reduce((sum, r) => sum + r.amountKobo, 0);
+  const pendingDeliveries = deliveredOrders
+    .filter((d) => !d.payoutId)
+    .map(serializeDeliveryPayoutItem);
+  const pendingTotalKobo =
+    pending.reduce((sum, r) => sum + r.amountKobo, 0) +
+    pendingDeliveries.reduce((sum, d) => sum + d.totalKobo, 0);
   const payoutHistory = payouts.map(serializePayoutBatch);
   const settledTotalKobo = payoutHistory.reduce(
     (sum, p) => sum + p.totalAmountKobo,
@@ -196,14 +278,15 @@ export async function listStorePayoutOverviewForStore(
     bankLast4: store?.bankLast4 ?? "",
     pendingTotalKobo,
     pendingRedemptions: pending,
+    pendingDeliveries,
     settledTotalKobo,
     payoutHistory,
   };
 }
 
 /**
- * Root Admin view: groups all unpaid completed redemptions by partner store
- * (100% of retail spend, 0% commission) and decrypts bank details for transfer.
+ * Root Admin view: groups all unpaid completed redemptions + delivered Personal
+ * Shopper concierge/delivery payouts by partner store and decrypts bank details.
  */
 export async function listAllStorePayoutsForAdmin(
   deps: StorePayoutsDeps = {},
@@ -212,11 +295,15 @@ export async function listAllStorePayoutsForAdmin(
   settledPayouts: StorePayoutBatchDto[];
 }> {
   const repo = deps.repo ?? createMongoStorePayoutsRepository();
-  const [stores, completedRedemptions, payouts] = await Promise.all([
-    repo.listPartnerStores(),
-    repo.listCompletedRedemptions(),
-    repo.listPayouts(),
-  ]);
+  const [stores, completedRedemptions, deliveredOrders, payouts] =
+    await Promise.all([
+      repo.listPartnerStores(),
+      repo.listCompletedRedemptions(),
+      repo.listDeliveredPersonalShopperOrders
+        ? repo.listDeliveredPersonalShopperOrders()
+        : Promise.resolve([]),
+      repo.listPayouts(),
+    ]);
 
   const storeById = new Map(
     stores
@@ -224,16 +311,31 @@ export async function listAllStorePayoutsForAdmin(
       .map((s) => [s._id!.toHexString(), s]),
   );
 
-  const unpaidByStore = new Map<string, CarePassRedemptionDocument[]>();
+  const unpaidRedemptionsByStore = new Map<string, CarePassRedemptionDocument[]>();
   for (const r of completedRedemptions) {
     if (r.payoutId) continue;
-    const list = unpaidByStore.get(r.storeId) ?? [];
+    const list = unpaidRedemptionsByStore.get(r.storeId) ?? [];
     list.push(r);
-    unpaidByStore.set(r.storeId, list);
+    unpaidRedemptionsByStore.set(r.storeId, list);
   }
 
+  const unpaidDeliveriesByStore = new Map<string, PersonalShopperOrderDocument[]>();
+  for (const d of deliveredOrders) {
+    if (d.payoutId) continue;
+    const list = unpaidDeliveriesByStore.get(d.storeId) ?? [];
+    list.push(d);
+    unpaidDeliveriesByStore.set(d.storeId, list);
+  }
+
+  const storeIds = new Set<string>([
+    ...unpaidRedemptionsByStore.keys(),
+    ...unpaidDeliveriesByStore.keys(),
+  ]);
+
   const pendingGroups: AdminPendingStorePayoutGroupDto[] = [];
-  for (const [storeId, docs] of unpaidByStore.entries()) {
+  for (const storeId of storeIds) {
+    const docs = unpaidRedemptionsByStore.get(storeId) ?? [];
+    const delDocs = unpaidDeliveriesByStore.get(storeId) ?? [];
     const store = storeById.get(storeId);
     let bankDetails: VendorBankDetails | null = null;
     if (store?.bankDetailsEncrypted) {
@@ -247,18 +349,28 @@ export async function listAllStorePayoutsForAdmin(
       }
     }
     const items = docs.map(serializeRedemptionItem);
-    const pendingTotalKobo = items.reduce((sum, i) => sum + i.amountKobo, 0);
+    const deliveries = delDocs.map(serializeDeliveryPayoutItem);
+    const pendingConciergeAllowanceKobo = deliveries.reduce(
+      (sum, d) => sum + d.totalKobo,
+      0,
+    );
+    const pendingTotalKobo =
+      items.reduce((sum, i) => sum + i.amountKobo, 0) +
+      pendingConciergeAllowanceKobo;
     pendingGroups.push({
       storeId,
       storeName: store
         ? formatStoreDisplayName(store.name, store.branchName)
-        : (docs[0]?.storeName ?? "Partner store"),
+        : (docs[0]?.storeName ?? delDocs[0]?.storeName ?? "Partner store"),
       bankName: store?.bankName ?? "",
       bankLast4: store?.bankLast4 ?? "",
       bankDetails,
       pendingCount: items.length,
+      pendingDeliveryCount: deliveries.length,
+      pendingConciergeAllowanceKobo,
       pendingTotalKobo,
       redemptions: items,
+      deliveries,
     });
   }
 
@@ -280,8 +392,8 @@ export const markStorePayoutSchema = z.object({
 });
 
 /**
- * Root Admin marks all currently unpaid completed redemptions for a partner store
- * as paid out (100% of redeemed retail spend).
+ * Root Admin marks all currently unpaid completed redemptions AND delivered
+ * Personal Shopper concierge/delivery payouts for a partner store as paid out.
  */
 export async function markStorePayoutPaid(
   rawInput: unknown,
@@ -292,28 +404,38 @@ export async function markStorePayoutPaid(
   const repo = deps.repo ?? createMongoStorePayoutsRepository();
   const now = (deps.now ?? (() => new Date()))();
 
-  const [store, completed] = await Promise.all([
+  const [store, completed, delivered] = await Promise.all([
     repo.findPartnerStoreById(parsed.storeId),
     repo.listCompletedRedemptions(parsed.storeId),
+    repo.listDeliveredPersonalShopperOrders
+      ? repo.listDeliveredPersonalShopperOrders(parsed.storeId)
+      : Promise.resolve([]),
   ]);
 
   const unpaid = completed.filter((r) => !r.payoutId && r._id);
-  if (unpaid.length === 0) {
+  const unpaidDeliveries = delivered.filter((d) => !d.payoutId && d._id);
+  if (unpaid.length === 0 && unpaidDeliveries.length === 0) {
     throw new CarePassError(
       409,
       "NO_PENDING_PAYOUT",
-      "There are no unpaid redemptions waiting for this store.",
+      "There are no unpaid redemptions or deliveries waiting for this store.",
     );
   }
 
   const redemptionIds = unpaid.map((r) => r._id!.toHexString());
-  const totalAmountKobo = unpaid.reduce(
-    (sum, r) => sum + r.requestedAmountKobo,
+  const personalShopperOrderIds = unpaidDeliveries.map((d) =>
+    d._id!.toHexString(),
+  );
+  const conciergeAllowanceTotalKobo = unpaidDeliveries.reduce(
+    (sum, d) => sum + d.conciergeFeeKobo + d.deliveryAllowanceKobo,
     0,
   );
+  const totalAmountKobo =
+    unpaid.reduce((sum, r) => sum + r.requestedAmountKobo, 0) +
+    conciergeAllowanceTotalKobo;
   const storeName = store
     ? formatStoreDisplayName(store.name, store.branchName)
-    : (unpaid[0]?.storeName ?? "Partner store");
+    : (unpaid[0]?.storeName ?? unpaidDeliveries[0]?.storeName ?? "Partner store");
 
   const inserted = await repo.insertPayout({
     storeId: parsed.storeId,
@@ -321,6 +443,8 @@ export async function markStorePayoutPaid(
     bankName: store?.bankName ?? "",
     bankLast4: store?.bankLast4 ?? "",
     redemptionIds,
+    personalShopperOrderIds,
+    conciergeAllowanceTotalKobo,
     totalAmountKobo,
     bankTransferReference: parsed.bankTransferReference,
     paidByEmail: paidByEmail.trim().toLowerCase(),
@@ -329,7 +453,18 @@ export async function markStorePayoutPaid(
   });
 
   const payoutId = inserted._id ? inserted._id.toHexString() : "";
-  await repo.linkRedemptionsToPayout(redemptionIds, payoutId, now);
+  await Promise.all([
+    redemptionIds.length > 0
+      ? repo.linkRedemptionsToPayout(redemptionIds, payoutId, now)
+      : Promise.resolve(0),
+    personalShopperOrderIds.length > 0 && repo.linkPersonalShopperOrdersToPayout
+      ? repo.linkPersonalShopperOrdersToPayout(
+          personalShopperOrderIds,
+          payoutId,
+          now,
+        )
+      : Promise.resolve(0),
+  ]);
 
   return serializePayoutBatch(inserted);
 }

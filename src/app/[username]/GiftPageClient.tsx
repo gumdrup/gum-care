@@ -47,6 +47,7 @@ export function GiftPageClient({
   const [note, setNote] = useState("");
   const [email, setEmail] = useState(prefillEmail ?? "");
   const [remindNextCycle, setRemindNextCycle] = useState(false);
+  const [includePersonalShopper, setIncludePersonalShopper] = useState(false);
   const [selectedPackagingId, setSelectedPackagingId] = useState<string | null>(
     () =>
       initialData.cart.defaultPackagingOptionId ??
@@ -161,7 +162,10 @@ export function GiftPageClient({
     setFormError(null);
     setStatusMessage(null);
 
-    if (data.cart.lines.length === 0) {
+    const wantsPersonalShopper =
+      includePersonalShopper && data.personalShopper.eligible;
+
+    if (data.cart.lines.length === 0 && !wantsPersonalShopper) {
       setFormError("Pick at least one item to gift first.");
       return;
     }
@@ -201,7 +205,11 @@ export function GiftPageClient({
             topCarerOptIn: anonymous ? topCarerOptIn : false,
             giverName: anonymous ? undefined : giverName.trim(),
             note: note.trim() || undefined,
-            packagingOptionId: effectivePackagingOption?.id,
+            packagingOptionId:
+              data.cart.lines.length > 0
+                ? effectivePackagingOption?.id
+                : undefined,
+            includePersonalShopper: wantsPersonalShopper,
             email: email.trim(),
             remindNextCycle,
           }),
@@ -246,11 +254,18 @@ export function GiftPageClient({
     cartCount > 0 &&
     (data.cart.deliveryIncluded ||
       (!data.packagingCovered && activePackagingOption !== null));
+  const wantsPersonalShopper =
+    includePersonalShopper && data.personalShopper.eligible;
+  const displayPersonalShopperFeeKobo = wantsPersonalShopper
+    ? data.personalShopper.feeKobo
+    : 0;
   const displayTotalKobo =
     data.cart.itemsSubtotalKobo +
     data.cart.serviceFeeKobo +
     data.cart.deliveryFeeKobo +
-    displayPackagingFeeKobo;
+    displayPackagingFeeKobo +
+    displayPersonalShopperFeeKobo;
+  const hasCheckoutSelection = cartCount > 0 || wantsPersonalShopper;
 
   return (
     <div className={styles.page}>
@@ -468,12 +483,40 @@ export function GiftPageClient({
               </span>
             </div>
 
-            {cartCount === 0 ? (
+            {!hasCheckoutSelection ? (
               <div className={styles.emptyCart}>
                 <p>
                   Tap <strong>Gift this</strong> on any item to hold it for{" "}
                   {data.holdMinutes} minutes while you check out.
                 </p>
+                {data.personalShopper.eligible && (
+                  <div className={styles.personalShopperCard}>
+                    <div>
+                      <strong>
+                        Personal Shopper &amp; Delivery ·{" "}
+                        {formatKobo(data.personalShopper.feeKobo)}
+                      </strong>
+                      <p className={styles.fieldHint}>
+                        Cover a dedicated concierge at{" "}
+                        {data.personalShopper.storeName} to shop &amp; deliver
+                        her basket straight to her door.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className={styles.personalShopperBtn}
+                      onClick={() => setIncludePersonalShopper(true)}
+                    >
+                      Add Personal Shopper
+                    </button>
+                  </div>
+                )}
+                {data.personalShopper.alreadyCovered && (
+                  <p className={styles.coveredNote}>
+                    Personal Shopper &amp; Delivery is already covered for this
+                    cycle.
+                  </p>
+                )}
                 {data.deliveryCovered && (
                   <p className={styles.coveredNote}>
                     {data.selectedPackaging
@@ -484,38 +527,74 @@ export function GiftPageClient({
               </div>
             ) : (
               <>
-                <p className={styles.holdHint}>
-                  Held for {data.holdMinutes} minutes while you finish.
-                </p>
+                {cartCount > 0 && (
+                  <>
+                    <p className={styles.holdHint}>
+                      Held for {data.holdMinutes} minutes while you finish.
+                    </p>
 
-                <ul className={styles.cartList}>
-                  {data.cart.lines.map((line) => (
-                    <li key={line.productId} className={styles.cartRow}>
-                      <div className={styles.cartRowMain}>
-                        <span className={styles.cartItemName}>{line.name}</span>
-                        <button
-                          type="button"
-                          className={styles.removeLink}
-                          disabled={busyProductId === line.productId}
-                          onClick={() => handleRelease(line.productId)}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                      <span className={styles.cartRowPrice}>
-                        {formatKobo(line.priceKobo)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-
-                {!data.packagingCovered && data.packagingOptions.length > 0 && (
-                  <PackagingSelector
-                    options={data.packagingOptions}
-                    selectedId={activePackagingOption?.id ?? null}
-                    onSelect={setSelectedPackagingId}
-                  />
+                    <ul className={styles.cartList}>
+                      {data.cart.lines.map((line) => (
+                        <li key={line.productId} className={styles.cartRow}>
+                          <div className={styles.cartRowMain}>
+                            <span className={styles.cartItemName}>{line.name}</span>
+                            <button
+                              type="button"
+                              className={styles.removeLink}
+                              disabled={busyProductId === line.productId}
+                              onClick={() => handleRelease(line.productId)}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                          <span className={styles.cartRowPrice}>
+                            {formatKobo(line.priceKobo)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
                 )}
+
+                {data.personalShopper.eligible && (
+                  <label className={styles.personalShopperToggle}>
+                    <input
+                      type="checkbox"
+                      checked={includePersonalShopper}
+                      onChange={(e) =>
+                        setIncludePersonalShopper(e.target.checked)
+                      }
+                      className={styles.checkbox}
+                    />
+                    <span>
+                      <strong>
+                        Add Personal Shopper &amp; Delivery (
+                        {formatKobo(data.personalShopper.feeKobo)})
+                      </strong>
+                      <span className={styles.fieldHint} style={{ display: "block" }}>
+                        A concierge at {data.personalShopper.storeName} shops
+                        and delivers her basket directly to her door.
+                      </span>
+                    </span>
+                  </label>
+                )}
+
+                {data.personalShopper.alreadyCovered && (
+                  <p className={styles.coveredNote}>
+                    Personal Shopper &amp; Delivery is already covered for this
+                    cycle.
+                  </p>
+                )}
+
+                {cartCount > 0 &&
+                  !data.packagingCovered &&
+                  data.packagingOptions.length > 0 && (
+                    <PackagingSelector
+                      options={data.packagingOptions}
+                      selectedId={activePackagingOption?.id ?? null}
+                      onSelect={setSelectedPackagingId}
+                    />
+                  )}
 
                 {data.packagingCovered && data.selectedPackaging && (
                   <p className={styles.coveredNote}>
@@ -525,44 +604,55 @@ export function GiftPageClient({
                 )}
 
                 <dl className={styles.totals}>
-                  <div className={styles.totalRow}>
-                    <dt>Products</dt>
-                    <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
-                  </div>
+                  {cartCount > 0 && (
+                    <>
+                      <div className={styles.totalRow}>
+                        <dt>Products</dt>
+                        <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
+                      </div>
 
-                  <div className={styles.totalRow}>
-                    <dt className={styles.feeLabel}>
-                      <span>Service fee</span>
-                      <button
-                        type="button"
-                        className={styles.whyButton}
-                        aria-expanded={showFeeWhy}
-                        onClick={() => setShowFeeWhy((prev) => !prev)}
-                      >
-                        Why?
-                      </button>
-                    </dt>
-                    <dd>{formatKobo(data.cart.serviceFeeKobo)}</dd>
-                  </div>
+                      <div className={styles.totalRow}>
+                        <dt className={styles.feeLabel}>
+                          <span>Service fee</span>
+                          <button
+                            type="button"
+                            className={styles.whyButton}
+                            aria-expanded={showFeeWhy}
+                            onClick={() => setShowFeeWhy((prev) => !prev)}
+                          >
+                            Why?
+                          </button>
+                        </dt>
+                        <dd>{formatKobo(data.cart.serviceFeeKobo)}</dd>
+                      </div>
 
-                  {showFeeWhy && (
-                    <div className={styles.whyBox}>
-                      It covers sourcing, quality checks, and running Gumdrup so
-                      her care basket arrives on time.
-                    </div>
+                      {showFeeWhy && (
+                        <div className={styles.whyBox}>
+                          It covers sourcing, quality checks, and running
+                          Gumdrup so her care basket arrives on time.
+                        </div>
+                      )}
+
+                      {!data.packagingCovered && activePackagingOption && (
+                        <div className={styles.totalRow}>
+                          <dt>Packaging ({activePackagingOption.name})</dt>
+                          <dd>{formatKobo(displayPackagingFeeKobo)}</dd>
+                        </div>
+                      )}
+
+                      {data.cart.deliveryIncluded && (
+                        <div className={styles.totalRow}>
+                          <dt>Delivery</dt>
+                          <dd>{formatKobo(data.cart.deliveryFeeKobo)}</dd>
+                        </div>
+                      )}
+                    </>
                   )}
 
-                  {!data.packagingCovered && activePackagingOption && (
+                  {wantsPersonalShopper && (
                     <div className={styles.totalRow}>
-                      <dt>Packaging ({activePackagingOption.name})</dt>
-                      <dd>{formatKobo(displayPackagingFeeKobo)}</dd>
-                    </div>
-                  )}
-
-                  {data.cart.deliveryIncluded && (
-                    <div className={styles.totalRow}>
-                      <dt>Delivery</dt>
-                      <dd>{formatKobo(data.cart.deliveryFeeKobo)}</dd>
+                      <dt>Personal Shopper &amp; Delivery</dt>
+                      <dd>{formatKobo(displayPersonalShopperFeeKobo)}</dd>
                     </div>
                   )}
 

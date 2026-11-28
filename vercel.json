@@ -13,6 +13,12 @@
       "timezone": "UTC",
       "path": "/api/cron/reminders",
       "requestMethod": "POST"
+    },
+    "escalate-deliveries": {
+      "schedule": "*/10 * * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/escalate-deliveries",
+      "requestMethod": "POST"
     }
   }
 }

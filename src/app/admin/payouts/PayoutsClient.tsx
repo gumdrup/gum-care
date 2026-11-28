@@ -120,6 +120,9 @@ export function PayoutsClient({
                     <span>
                       {group.pendingCount} verified{" "}
                       {group.pendingCount === 1 ? "redemption" : "redemptions"}
+                      {group.pendingDeliveryCount > 0
+                        ? ` · ${group.pendingDeliveryCount} Personal Shopper ${group.pendingDeliveryCount === 1 ? "delivery" : "deliveries"} (${formatKobo(group.pendingConciergeAllowanceKobo)})`
+                        : ""}
                     </span>
                     <span>
                       Bank: {group.bankName} ••••{group.bankLast4}
@@ -214,8 +217,11 @@ export function PayoutsClient({
                 <div className={styles.metaList}>
                   <span>
                     Ref: {batch.bankTransferReference} · {batch.redemptionCount}{" "}
-                    {batch.redemptionCount === 1 ? "sale" : "sales"} ·{" "}
-                    {formatDateTime(batch.paidAt)}
+                    {batch.redemptionCount === 1 ? "sale" : "sales"}
+                    {batch.deliveryCount > 0
+                      ? ` · ${batch.deliveryCount} ${batch.deliveryCount === 1 ? "delivery" : "deliveries"}`
+                      : ""}{" "}
+                    · {formatDateTime(batch.paidAt)}
                   </span>
                 </div>
               </div>

@@ -14,6 +14,7 @@ const KIND_LABELS: Record<AdminRefundDueDto["kind"], string> = {
   item_unavailable: "Item already taken",
   delivery_not_needed: "Delivery already covered",
   packaging_not_needed: "Packaging already covered",
+  personal_shopper_already_covered: "Personal Shopper already covered",
   amount_mismatch: "Amount mismatch",
 };
 

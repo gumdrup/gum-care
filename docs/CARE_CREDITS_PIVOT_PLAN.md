@@ -175,3 +175,19 @@
 4. **Legacy Code Cleanup & Full Verification:**
    - Remove deprecated physical-packaging and legacy vendor-per-item fulfilment files (`src/lib/packaging/`, `src/app/admin/packaging/`, `src/components/PackagingSelector.tsx`, old `/self-buy` route if superseded by inline `/my-list` flow, legacy delivery-coverage refund code).
    - Run full test suite (`npm test`), TypeScript check (`npm run typecheck`), ESLint (`npm run lint`), and end-to-end manual walkthrough with Bachs Sandbox.
+
+---
+
+### Phase Delta — WhatsApp Cycle Reminders (Self + Family & Friends)
+**Goal:** Extend the existing email-only cycle reminder engine (`src/lib/reminders/`) with Meta WhatsApp Cloud API templates (registered in `WHATSAPP_TEMPLATES` in `src/lib/notifications/whatsapp.ts`) so both recipients and opted-in family/friends get timely WhatsApp nudges to fill her basket ahead of her cycle.
+
+1. **Template Registry (`src/lib/notifications/whatsapp.ts`):**
+   - Add dedicated approved Meta template names in code alongside `newDelivery`:
+     - `ownerCycleReminder` — gentle heads-up to the recipient on her saved WhatsApp phone to review/fund her upcoming care basket (or share her link).
+     - `giverCycleReminder` — friendly reminder to opted-in family/friends with a one-tap link back to `/[username]` to refill her basket.
+2. **Optional Giver WhatsApp Opt-In & Preferences:**
+   - Add optional WhatsApp phone capture alongside the reminder opt-in checkbox on `/[username]` checkout (stored privately on `reminder_consents` with clear opt-out/unsubscribe support).
+   - Allow recipients to toggle Email vs. WhatsApp (or both) inside the **"Set aside for myself"** reminder settings on `/my-list`.
+3. **Multi-Channel Reminder Cron (`/api/cron/reminders`):**
+   - Dispatch both Email and Meta WhatsApp Cloud API reminders idempotently (deduplicated per `(packageId, kind, channel, recipient)` in `reminder_deliveries`).
+4. **Tests:** Consent capture, channel opt-out, idempotent WhatsApp + email reminder dispatch, and template payload verification.

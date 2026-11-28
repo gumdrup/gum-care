@@ -4,6 +4,7 @@ import { signOut } from "@/lib/auth/config";
 import { isAuthorizationError } from "@/lib/auth/guard";
 import { listStorePayoutOverviewForStore } from "@/lib/care-pass/payouts";
 import { requirePartnerStoreStaff } from "@/lib/partner/auth";
+import { listPartnerDeliveriesForStore } from "@/lib/personal-shopper/service";
 import { getSettings } from "@/lib/settings/service";
 import { listActiveCareCategories } from "@/lib/stores/categories";
 import {
@@ -62,12 +63,14 @@ export default async function PartnerPortalPage({
     );
   }
 
-  const [settings, categories, products, payoutOverview] = await Promise.all([
-    getSettings(),
-    listActiveCareCategories(),
-    listStoreProductsForStore(staff.activeStore.id),
-    listStorePayoutOverviewForStore(staff.activeStore.id),
-  ]);
+  const [settings, categories, products, payoutOverview, initialDeliveries] =
+    await Promise.all([
+      getSettings(),
+      listActiveCareCategories(),
+      listStoreProductsForStore(staff.activeStore.id),
+      listStorePayoutOverviewForStore(staff.activeStore.id),
+      listPartnerDeliveriesForStore(staff.activeStore.id),
+    ]);
 
   const slotLimit = effectiveStoreSlotLimit(
     { maxProductSlotsOverride: staff.activeStore.maxProductSlotsOverride },
@@ -75,7 +78,10 @@ export default async function PartnerPortalPage({
   );
 
   const initialTab: PartnerTabKey =
-    rawTab === "products" || rawTab === "payouts" || rawTab === "redeem"
+    rawTab === "products" ||
+    rawTab === "payouts" ||
+    rawTab === "redeem" ||
+    rawTab === "deliveries"
       ? rawTab
       : "redeem";
 
@@ -96,6 +102,7 @@ export default async function PartnerPortalPage({
       categories={categories}
       initialProducts={products}
       initialPayoutOverview={payoutOverview}
+      initialDeliveries={initialDeliveries}
       signOutAction={handleSignOut}
     />
   );

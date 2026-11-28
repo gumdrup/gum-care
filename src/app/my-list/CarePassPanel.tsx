@@ -7,14 +7,27 @@ import type {
   RecipientActiveRequestDto,
 } from "@/lib/care-pass/service";
 import { formatKobo } from "@/lib/money";
+import type { PersonalShopperSummaryDto } from "@/lib/personal-shopper/service";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import styles from "./care-pass.module.css";
 
 interface CarePassPanelProps {
   initialPass: CarePassSummaryDto;
   initialActiveRequest: RecipientActiveRequestDto | null;
+  initialPersonalShopper: PersonalShopperSummaryDto;
   nearbyStores: NearbyPartnerStoreDto[];
 }
+
+const PERSONAL_SHOPPER_STATUS_LABELS: Record<
+  NonNullable<PersonalShopperSummaryDto["orderStatus"]>,
+  string
+> = {
+  open: "Waiting for store concierge",
+  claimed: "Claimed by store concierge",
+  shopping: "Shopping in store",
+  out_for_delivery: "Out for delivery",
+  delivered: "Delivered",
+};
 
 function formatCountdown(secondsLeft: number): string {
   const safe = Math.max(0, secondsLeft);
@@ -26,6 +39,7 @@ function formatCountdown(secondsLeft: number): string {
 export function CarePassPanel({
   initialPass,
   initialActiveRequest,
+  initialPersonalShopper,
   nearbyStores,
 }: CarePassPanelProps) {
   const [pass, setPass] = useState<CarePassSummaryDto>(initialPass);
@@ -34,6 +48,8 @@ export function CarePassPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [bookingShopper, setBookingShopper] = useState(false);
+  const [shopperError, setShopperError] = useState<string | null>(null);
 
   // Poll every 2 seconds while the Care Pass tab is open.
   useEffect(() => {
@@ -98,6 +114,30 @@ export function CarePassPanel({
       setActiveRequest(null);
     } finally {
       setCancelling(false);
+    }
+  }
+
+  async function handleBookPersonalShopper() {
+    setShopperError(null);
+    setBookingShopper(true);
+    try {
+      const res = await fetch("/api/me/personal-shopper/checkout", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setShopperError(
+          data.error ?? "Could not start Personal Shopper checkout right now.",
+        );
+        return;
+      }
+      if (typeof data.checkoutUrl === "string" && data.checkoutUrl.length > 0) {
+        window.location.assign(data.checkoutUrl);
+      }
+    } catch {
+      setShopperError("Network issue starting checkout. Please try again.");
+    } finally {
+      setBookingShopper(false);
     }
   }
 
@@ -280,6 +320,77 @@ export function CarePassPanel({
             Listening automatically for till requests while this pass is open.
           </p>
         </div>
+      </section>
+
+      <section className={styles.storesCard} aria-label="Personal Shopper & Delivery">
+        <div className={styles.shopperHeader}>
+          <div>
+            <span className={styles.microLabel}>Optional delivery upgrade</span>
+            <h2 className={styles.cardTitle}>Personal Shopper &amp; Delivery</h2>
+          </div>
+          {initialPersonalShopper.alreadyCovered &&
+            initialPersonalShopper.orderStatus && (
+              <span className={styles.distanceBadge}>
+                {
+                  PERSONAL_SHOPPER_STATUS_LABELS[
+                    initialPersonalShopper.orderStatus
+                  ]
+                }
+              </span>
+            )}
+        </div>
+
+        {initialPersonalShopper.alreadyCovered ? (
+          <p className={styles.hint}>
+            Personal Shopper &amp; Delivery is booked for this cycle
+            {initialPersonalShopper.storeName
+              ? ` with ${initialPersonalShopper.storeName}`
+              : ""}
+            . A store rep will call or WhatsApp you to confirm your drop-off
+            address, shop your basket with your Care Credits, and deliver right
+            to your door.
+          </p>
+        ) : initialPersonalShopper.eligible ? (
+          <>
+            <p className={styles.hint}>
+              Rather stay in? A dedicated concierge at{" "}
+              <strong>{initialPersonalShopper.storeName}</strong> can shop your
+              funded basket with your Care Credits and deliver it to your
+              doorstep for{" "}
+              <strong>{formatKobo(initialPersonalShopper.feeKobo)}</strong>{" "}
+              (delivery included). Friends can also cover this on your shareable
+              link.
+            </p>
+            {shopperError && (
+              <p className={styles.crossStoreNotice} role="alert">
+                {shopperError}
+              </p>
+            )}
+            <div>
+              <button
+                type="button"
+                className={styles.shopperBtn}
+                disabled={bookingShopper}
+                onClick={handleBookPersonalShopper}
+              >
+                {bookingShopper
+                  ? "Starting checkout…"
+                  : `Book Personal Shopper myself · ${formatKobo(initialPersonalShopper.feeKobo)}`}
+              </button>
+            </div>
+          </>
+        ) : initialPersonalShopper.reason === "multi_store" ? (
+          <p className={styles.hint}>
+            Your basket currently spans multiple partner stores. Personal
+            Shopper &amp; Delivery is available when all items in your basket
+            come from a single partner store.
+          </p>
+        ) : (
+          <p className={styles.hint}>
+            Add items from a partner store to your basket to unlock optional
+            Personal Shopper &amp; Delivery.
+          </p>
+        )}
       </section>
 
       <section className={styles.storesCard}>

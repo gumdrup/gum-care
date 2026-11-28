@@ -1,0 +1,805 @@
+import { ObjectId } from "mongodb";
+import { z } from "zod";
+import { getOrCreateCarePass, type CarePassDeps } from "@/lib/care-pass/service";
+import { getCycleCreditSummary, type CareCreditsDeps } from "@/lib/credits/ledger";
+import { getDb } from "@/lib/db/client";
+import {
+  getCollections,
+  type GiftItemDocument,
+  type OrderPayerType,
+  type PackageDocument,
+  type PartnerStoreDocument,
+  type PersonalShopperOrderDocument,
+  type PersonalShopperOrderStatus,
+  type RecipientProfileDocument,
+  type StoreProductDocument,
+  type WishlistDocument,
+} from "@/lib/db/collections";
+import { haversineDistanceKm } from "@/lib/location/places";
+import { buildWhatsAppChatLink } from "@/lib/notifications/whatsapp";
+import { computeDeliveryAllowanceKobo } from "@/lib/pricing/fees";
+import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
+import { analyzeBasketStores } from "@/lib/stores/basket";
+import { formatStoreDisplayName } from "@/lib/stores/service";
+import {
+  dispatchNewDeliveryAlerts,
+  type DeliveryAlertDeps,
+} from "./alerts";
+
+export class PersonalShopperError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "PersonalShopperError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export type PersonalShopperEligibilityReason =
+  | "eligible"
+  | "multi_store"
+  | "no_store"
+  | "already_covered";
+
+export interface PersonalShopperSummaryDto {
+  eligible: boolean;
+  reason: PersonalShopperEligibilityReason;
+  alreadyCovered: boolean;
+  orderId: string | null;
+  orderStatus: PersonalShopperOrderStatus | null;
+  feeKobo: number;
+  storeId: string | null;
+  storeName: string | null;
+}
+
+export interface DeliveryBasketItemDto {
+  productId: string;
+  name: string;
+  brandName: string | null;
+  priceKobo: number;
+  photoUrl: string;
+  paid: boolean;
+}
+
+export interface PartnerDeliveryOrderDto {
+  id: string;
+  packageId: string;
+  cycleStartDate: string;
+  storeId: string;
+  storeName: string;
+  status: PersonalShopperOrderStatus;
+  deliveryArea: string;
+  deliveryCity: string;
+  distanceKm: number;
+  conciergeFeeKobo: number;
+  deliveryAllowanceKobo: number;
+  storePayoutTotalKobo: number;
+  claimedByEmail: string | null;
+  claimedAt: string | null;
+  shoppingStartedAt: string | null;
+  outForDeliveryAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
+  waitingMinutes: number;
+  escalated: boolean;
+  /** Unlocked ONLY once claimed (status !== "open"). */
+  recipientName: string | null;
+  recipientPhone: string | null;
+  recipientWhatsappUrl: string | null;
+  deliveryAddress: string | null;
+  passCode: string | null;
+  availableCreditsKobo: number | null;
+  basketItems: DeliveryBasketItemDto[];
+  redemptionId: string | null;
+  tillAmountKobo: number | null;
+  tillReceiptPhotoUrl: string | null;
+}
+
+export interface PartnerAlertPollDto {
+  storeId: string;
+  unclaimedCount: number;
+  unclaimedOrders: Array<{
+    id: string;
+    deliveryArea: string;
+    deliveryCity: string;
+    createdAt: string;
+    waitingMinutes: number;
+    storePayoutTotalKobo: number;
+  }>;
+  latestUnclaimedAt: string | null;
+}
+
+export interface PersonalShopperRepository {
+  findByPackageId(packageId: string): Promise<PersonalShopperOrderDocument | null>;
+  findById(id: string): Promise<PersonalShopperOrderDocument | null>;
+  insertOrder(
+    doc: PersonalShopperOrderDocument,
+  ): Promise<{ inserted: PersonalShopperOrderDocument | null; duplicate: boolean }>;
+  listByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
+  listUnclaimedByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
+  claimAtomically(
+    id: string,
+    storeId: string,
+    staffEmail: string,
+    now: Date,
+  ): Promise<PersonalShopperOrderDocument | null>;
+  updateStatus(params: {
+    id: string;
+    storeId: string;
+    expectedStatuses: PersonalShopperOrderStatus[];
+    nextStatus: PersonalShopperOrderStatus;
+    patch: Partial<PersonalShopperOrderDocument>;
+    now: Date;
+  }): Promise<PersonalShopperOrderDocument | null>;
+  attachRedemption(params: {
+    id: string;
+    storeId: string;
+    redemptionId: string;
+    tillAmountKobo: number;
+    tillReceiptPhotoUrl?: string | null;
+    now: Date;
+  }): Promise<PersonalShopperOrderDocument | null>;
+  findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
+  findWishlistByUserId(userId: string): Promise<WishlistDocument | null>;
+  findActivePackageByUserId(userId: string): Promise<PackageDocument | null>;
+  findPartnerStoreById(storeId: string): Promise<PartnerStoreDocument | null>;
+  listGiftItemsForPackage(packageId: string): Promise<GiftItemDocument[]>;
+  listStoreProductsByIds(ids: string[]): Promise<StoreProductDocument[]>;
+}
+
+export interface PersonalShopperDeps {
+  repo?: PersonalShopperRepository;
+  settingsDeps?: SettingsServiceDeps;
+  creditsDeps?: CareCreditsDeps;
+  carePassDeps?: CarePassDeps;
+  alertDeps?: DeliveryAlertDeps;
+  now?: () => Date;
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: number }).code === 11000
+  );
+}
+
+export function createMongoPersonalShopperRepository(): PersonalShopperRepository {
+  return {
+    async findByPackageId(packageId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders.findOne({ packageId });
+    },
+
+    async findById(id) {
+      if (!ObjectId.isValid(id)) return null;
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders.findOne({ _id: new ObjectId(id) });
+    },
+
+    async insertOrder(doc) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      try {
+        const { insertedId } = await personalShopperOrders.insertOne(doc);
+        return { inserted: { ...doc, _id: insertedId }, duplicate: false };
+      } catch (error) {
+        if (isDuplicateKeyError(error)) {
+          return { inserted: null, duplicate: true };
+        }
+        throw error;
+      }
+    },
+
+    async listByStoreId(storeId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders
+        .find({ storeId })
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .toArray();
+    },
+
+    async listUnclaimedByStoreId(storeId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders
+        .find({ storeId, status: "open" })
+        .sort({ createdAt: 1 })
+        .limit(50)
+        .toArray();
+    },
+
+    async claimAtomically(id, storeId, staffEmail, now) {
+      if (!ObjectId.isValid(id)) return null;
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders.findOneAndUpdate(
+        { _id: new ObjectId(id), storeId, status: "open" },
+        {
+          $set: {
+            status: "claimed",
+            claimedByEmail: staffEmail.trim().toLowerCase(),
+            claimedAt: now,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+    },
+
+    async updateStatus({ id, storeId, expectedStatuses, nextStatus, patch, now }) {
+      if (!ObjectId.isValid(id)) return null;
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders.findOneAndUpdate(
+        {
+          _id: new ObjectId(id),
+          storeId,
+          status: { $in: expectedStatuses },
+        },
+        {
+          $set: {
+            ...patch,
+            status: nextStatus,
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+    },
+
+    async attachRedemption({
+      id,
+      storeId,
+      redemptionId,
+      tillAmountKobo,
+      tillReceiptPhotoUrl,
+      now,
+    }) {
+      if (!ObjectId.isValid(id)) return null;
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      return personalShopperOrders.findOneAndUpdate(
+        {
+          _id: new ObjectId(id),
+          storeId,
+          status: { $in: ["claimed", "shopping", "out_for_delivery"] },
+        },
+        {
+          $set: {
+            redemptionId,
+            tillAmountKobo,
+            ...(tillReceiptPhotoUrl !== undefined
+              ? { tillReceiptPhotoUrl }
+              : {}),
+            updatedAt: now,
+          },
+        },
+        { returnDocument: "after" },
+      );
+    },
+
+    async findProfileByUserId(userId) {
+      const db = await getDb();
+      const { recipientProfiles } = getCollections(db);
+      return recipientProfiles.findOne({ userId });
+    },
+
+    async findWishlistByUserId(userId) {
+      const db = await getDb();
+      const { wishlists } = getCollections(db);
+      return wishlists.findOne({ userId });
+    },
+
+    async findActivePackageByUserId(userId) {
+      const db = await getDb();
+      const { packages } = getCollections(db);
+      return packages.findOne({ userId }, { sort: { cycleStartDate: -1 } });
+    },
+
+    async findPartnerStoreById(storeId) {
+      if (!ObjectId.isValid(storeId)) return null;
+      const db = await getDb();
+      const { partnerStores } = getCollections(db);
+      return partnerStores.findOne({ _id: new ObjectId(storeId) });
+    },
+
+    async listGiftItemsForPackage(packageId) {
+      const db = await getDb();
+      const { giftItems } = getCollections(db);
+      return giftItems.find({ packageId }).toArray();
+    },
+
+    async listStoreProductsByIds(ids) {
+      const objectIds = ids
+        .filter((id) => ObjectId.isValid(id))
+        .map((id) => new ObjectId(id));
+      if (objectIds.length === 0) return [];
+      const db = await getDb();
+      const { storeProducts } = getCollections(db);
+      return storeProducts.find({ _id: { $in: objectIds } }).toArray();
+    },
+  };
+}
+
+/**
+ * Pure eligibility rule: Personal Shopper & Delivery is enabled ONLY when
+ * all items in the recipient's basket come from 1 partner store.
+ */
+export function evaluatePersonalShopperEligibility(params: {
+  wishlistItems: Array<{ storeId?: string | null; storeName?: string | null }>;
+  existingOrder?: PersonalShopperOrderDocument | null;
+  personalShopperCoveredByOrderId?: string | null;
+  feeKobo: number;
+}): PersonalShopperSummaryDto {
+  const {
+    wishlistItems,
+    existingOrder,
+    personalShopperCoveredByOrderId,
+    feeKobo,
+  } = params;
+
+  if (existingOrder) {
+    return {
+      eligible: false,
+      reason: "already_covered",
+      alreadyCovered: true,
+      orderId: existingOrder._id ? existingOrder._id.toHexString() : null,
+      orderStatus: existingOrder.status,
+      feeKobo: existingOrder.feePaidKobo,
+      storeId: existingOrder.storeId,
+      storeName: existingOrder.storeName,
+    };
+  }
+
+  if (personalShopperCoveredByOrderId) {
+    return {
+      eligible: false,
+      reason: "already_covered",
+      alreadyCovered: true,
+      orderId: null,
+      orderStatus: "open",
+      feeKobo,
+      storeId: null,
+      storeName: null,
+    };
+  }
+
+  const analysis = analyzeBasketStores(wishlistItems);
+  if (analysis.personalShopperEligible && analysis.singleStoreId) {
+    const matchedItem = wishlistItems.find(
+      (i) => i.storeId?.trim() === analysis.singleStoreId,
+    );
+    return {
+      eligible: true,
+      reason: "eligible",
+      alreadyCovered: false,
+      orderId: null,
+      orderStatus: null,
+      feeKobo,
+      storeId: analysis.singleStoreId,
+      storeName: matchedItem?.storeName?.trim() || "Partner store",
+    };
+  }
+
+  if (analysis.isMultiStore) {
+    return {
+      eligible: false,
+      reason: "multi_store",
+      alreadyCovered: false,
+      orderId: null,
+      orderStatus: null,
+      feeKobo,
+      storeId: null,
+      storeName: null,
+    };
+  }
+
+  return {
+    eligible: false,
+    reason: "no_store",
+    alreadyCovered: false,
+    orderId: null,
+    orderStatus: null,
+    feeKobo,
+    storeId: null,
+    storeName: null,
+  };
+}
+
+export async function getRecipientPersonalShopperSummary(
+  ownerUserId: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PersonalShopperSummaryDto> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const [settings, wishlist, pkg] = await Promise.all([
+    getSettings(deps.settingsDeps),
+    repo.findWishlistByUserId(ownerUserId),
+    repo.findActivePackageByUserId(ownerUserId),
+  ]);
+
+  const packageId = pkg?._id ? pkg._id.toHexString() : null;
+  const existingOrder = packageId
+    ? await repo.findByPackageId(packageId)
+    : null;
+
+  return evaluatePersonalShopperEligibility({
+    wishlistItems: wishlist?.items ?? [],
+    existingOrder,
+    personalShopperCoveredByOrderId: pkg?.personalShopperCoveredByOrderId ?? null,
+    feeKobo: settings.personalShopperFeeKobo,
+  });
+}
+
+/**
+ * Called during `settlePaidOrder` when a paid order includes the Personal Shopper
+ * upgrade and atomically won `claimPersonalShopper` on the cycle's package.
+ * Creates the store concierge order and fires Layer 1 Meta WhatsApp + Email alerts.
+ */
+export async function createPersonalShopperOrderOnSettlement(
+  params: {
+    packageId: string;
+    cycleStartDate: string;
+    ownerUserId: string;
+    storeId: string;
+    paidOrderReference: string;
+    payerType: OrderPayerType;
+    feePaidKobo: number;
+  },
+  deps: PersonalShopperDeps = {},
+): Promise<{
+  created: boolean;
+  order: PersonalShopperOrderDocument | null;
+  alertChannels: string[];
+}> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const [settings, profile, store] = await Promise.all([
+    getSettings(deps.settingsDeps),
+    repo.findProfileByUserId(params.ownerUserId),
+    repo.findPartnerStoreById(params.storeId),
+  ]);
+
+  if (!profile || !store) {
+    return { created: false, order: null, alertChannels: [] };
+  }
+
+  const distanceKm =
+    profile.location &&
+    Number.isFinite(profile.location.lat) &&
+    Number.isFinite(profile.location.lng)
+      ? Math.round(
+          haversineDistanceKm(
+            profile.location.lat,
+            profile.location.lng,
+            store.location.coordinates[1],
+            store.location.coordinates[0],
+          ) * 10,
+        ) / 10
+      : 0;
+
+  const deliveryAllowanceKobo = computeDeliveryAllowanceKobo(
+    distanceKm,
+    settings.deliveryAllowanceTiers,
+  );
+  const storeDisplay = formatStoreDisplayName(store.name, store.branchName);
+
+  const deliveryAddress =
+    profile.location?.formattedAddress?.trim() ||
+    [profile.address?.street, profile.address?.area, profile.city]
+      .filter(Boolean)
+      .join(", ");
+
+  const doc: PersonalShopperOrderDocument = {
+    packageId: params.packageId,
+    cycleStartDate: params.cycleStartDate,
+    ownerUserId: params.ownerUserId,
+    recipientName: profile.name,
+    recipientPhone: profile.phone ?? "",
+    deliveryAddress,
+    deliveryArea: profile.location?.area ?? profile.zone ?? profile.city ?? "",
+    deliveryCity: profile.location?.city ?? profile.city ?? "",
+    storeId: params.storeId,
+    storeName: storeDisplay,
+    distanceKm,
+    paidOrderReference: params.paidOrderReference,
+    payerType: params.payerType,
+    feePaidKobo: params.feePaidKobo,
+    conciergeFeeKobo: settings.storeConciergeFeeKobo,
+    deliveryAllowanceKobo,
+    status: "open",
+    claimedByEmail: null,
+    claimedAt: null,
+    shoppingStartedAt: null,
+    redemptionId: null,
+    tillAmountKobo: null,
+    tillReceiptPhotoUrl: null,
+    outForDeliveryAt: null,
+    deliveredAt: null,
+    payoutId: null,
+    alertSentAt: null,
+    alertChannels: [],
+    escalatedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const { inserted, duplicate } = await repo.insertOrder(doc);
+  if (duplicate || !inserted) {
+    const existing = await repo.findByPackageId(params.packageId);
+    return { created: false, order: existing, alertChannels: existing?.alertChannels ?? [] };
+  }
+
+  let alertChannels: string[] = [];
+  try {
+    const alertResult = await dispatchNewDeliveryAlerts(inserted, store, {
+      ...deps.alertDeps,
+      now: deps.now,
+    });
+    alertChannels = alertResult.channels;
+  } catch {
+    // Never fail payment settlement on transient alert errors.
+  }
+
+  return { created: true, order: inserted, alertChannels };
+}
+
+async function hydratePartnerDeliveryOrder(
+  doc: PersonalShopperOrderDocument,
+  repo: PersonalShopperRepository,
+  now: Date,
+  deps: PersonalShopperDeps,
+): Promise<PartnerDeliveryOrderDto> {
+  const unlocked = doc.status !== "open";
+  const waitingMinutes = Math.max(
+    0,
+    Math.round((now.getTime() - doc.createdAt.getTime()) / 60_000),
+  );
+
+  let passCode: string | null = null;
+  let availableCreditsKobo: number | null = null;
+  let basketItems: DeliveryBasketItemDto[] = [];
+
+  if (unlocked) {
+    const [wishlist, giftItems, creditSummary, pass] = await Promise.all([
+      repo.findWishlistByUserId(doc.ownerUserId),
+      repo.listGiftItemsForPackage(doc.packageId),
+      getCycleCreditSummary(doc.ownerUserId, doc.packageId, deps.creditsDeps),
+      getOrCreateCarePass(doc.ownerUserId, deps.carePassDeps),
+    ]);
+
+    passCode = pass.code;
+    availableCreditsKobo = creditSummary.availableKobo;
+
+    const paidIds = new Set(
+      giftItems.filter((g) => g.status === "gifted").map((g) => g.productId),
+    );
+    const productIds = (wishlist?.items ?? []).map((item) => item.productId);
+    const products = await repo.listStoreProductsByIds(productIds);
+    const prodById = new Map(
+      products
+        .filter((p) => p._id)
+        .map((p) => [p._id!.toHexString(), p]),
+    );
+
+    basketItems = productIds.flatMap((pid) => {
+      const p = prodById.get(pid);
+      if (!p) return [];
+      return [
+        {
+          productId: pid,
+          name: p.name,
+          brandName: p.brandName ?? null,
+          priceKobo: p.priceKobo,
+          photoUrl: p.photoUrl,
+          paid: paidIds.has(pid),
+        },
+      ];
+    });
+  }
+
+  const recipientWhatsappUrl =
+    unlocked && doc.recipientPhone
+      ? buildWhatsAppChatLink(
+          doc.recipientPhone,
+          `Hi ${doc.recipientName.split(/\s+/)[0] || "there"}, this is ${doc.storeName} regarding your Gumdrup Personal Shopper delivery. Could we confirm your drop-off address and any item preferences?`,
+        )
+      : null;
+
+  return {
+    id: doc._id ? doc._id.toHexString() : "",
+    packageId: doc.packageId,
+    cycleStartDate: doc.cycleStartDate,
+    storeId: doc.storeId,
+    storeName: doc.storeName,
+    status: doc.status,
+    deliveryArea: doc.deliveryArea,
+    deliveryCity: doc.deliveryCity,
+    distanceKm: doc.distanceKm,
+    conciergeFeeKobo: doc.conciergeFeeKobo,
+    deliveryAllowanceKobo: doc.deliveryAllowanceKobo,
+    storePayoutTotalKobo: doc.conciergeFeeKobo + doc.deliveryAllowanceKobo,
+    claimedByEmail: doc.claimedByEmail,
+    claimedAt: doc.claimedAt ? doc.claimedAt.toISOString() : null,
+    shoppingStartedAt: doc.shoppingStartedAt
+      ? doc.shoppingStartedAt.toISOString()
+      : null,
+    outForDeliveryAt: doc.outForDeliveryAt
+      ? doc.outForDeliveryAt.toISOString()
+      : null,
+    deliveredAt: doc.deliveredAt ? doc.deliveredAt.toISOString() : null,
+    createdAt: doc.createdAt.toISOString(),
+    waitingMinutes,
+    escalated: Boolean(doc.escalatedAt),
+    recipientName: unlocked ? doc.recipientName : null,
+    recipientPhone: unlocked ? doc.recipientPhone : null,
+    recipientWhatsappUrl,
+    deliveryAddress: unlocked ? doc.deliveryAddress : null,
+    passCode,
+    availableCreditsKobo,
+    basketItems,
+    redemptionId: doc.redemptionId,
+    tillAmountKobo: doc.tillAmountKobo,
+    tillReceiptPhotoUrl: doc.tillReceiptPhotoUrl,
+  };
+}
+
+export async function listPartnerDeliveriesForStore(
+  storeId: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PartnerDeliveryOrderDto[]> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const docs = await repo.listByStoreId(storeId);
+  return Promise.all(
+    docs.map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps)),
+  );
+}
+
+export async function getPartnerDeliveryAlerts(
+  storeId: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PartnerAlertPollDto> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const unclaimed = await repo.listUnclaimedByStoreId(storeId);
+
+  const items = unclaimed.map((doc) => ({
+    id: doc._id ? doc._id.toHexString() : "",
+    deliveryArea: doc.deliveryArea,
+    deliveryCity: doc.deliveryCity,
+    createdAt: doc.createdAt.toISOString(),
+    waitingMinutes: Math.max(
+      0,
+      Math.round((now.getTime() - doc.createdAt.getTime()) / 60_000),
+    ),
+    storePayoutTotalKobo: doc.conciergeFeeKobo + doc.deliveryAllowanceKobo,
+  }));
+
+  const latest =
+    unclaimed.length > 0
+      ? unclaimed[unclaimed.length - 1]!.createdAt.toISOString()
+      : null;
+
+  return {
+    storeId,
+    unclaimedCount: items.length,
+    unclaimedOrders: items,
+    latestUnclaimedAt: latest,
+  };
+}
+
+export async function claimPersonalShopperOrder(
+  orderId: string,
+  storeId: string,
+  staffEmail: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PartnerDeliveryOrderDto> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const claimed = await repo.claimAtomically(orderId, storeId, staffEmail, now);
+  if (!claimed) {
+    throw new PersonalShopperError(
+      409,
+      "ALREADY_CLAIMED",
+      "This delivery order was already claimed by another team member.",
+    );
+  }
+  return hydratePartnerDeliveryOrder(claimed, repo, now, deps);
+}
+
+const advanceStatusSchema = z.object({
+  orderId: z.string().trim().min(1),
+  nextStatus: z.enum(["shopping", "out_for_delivery", "delivered"]),
+  tillReceiptPhotoUrl: z.string().trim().url().max(500).optional().nullable(),
+});
+
+export async function advancePersonalShopperOrderStatus(
+  rawInput: unknown,
+  storeId: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PartnerDeliveryOrderDto> {
+  const parsed = advanceStatusSchema.parse(rawInput);
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+
+  let expectedStatuses: PersonalShopperOrderStatus[];
+  const patch: Partial<PersonalShopperOrderDocument> = {};
+
+  if (parsed.nextStatus === "shopping") {
+    expectedStatuses = ["claimed"];
+    patch.shoppingStartedAt = now;
+  } else if (parsed.nextStatus === "out_for_delivery") {
+    expectedStatuses = ["claimed", "shopping"];
+    patch.outForDeliveryAt = now;
+    if (parsed.tillReceiptPhotoUrl) {
+      patch.tillReceiptPhotoUrl = parsed.tillReceiptPhotoUrl;
+    }
+  } else {
+    expectedStatuses = ["out_for_delivery"];
+    patch.deliveredAt = now;
+  }
+
+  const updated = await repo.updateStatus({
+    id: parsed.orderId,
+    storeId,
+    expectedStatuses,
+    nextStatus: parsed.nextStatus,
+    patch,
+    now,
+  });
+
+  if (!updated) {
+    throw new PersonalShopperError(
+      409,
+      "INVALID_STATUS_TRANSITION",
+      "This delivery cannot move to that status right now.",
+    );
+  }
+
+  return hydratePartnerDeliveryOrder(updated, repo, now, deps);
+}
+
+const attachRedemptionSchema = z.object({
+  orderId: z.string().trim().min(1),
+  redemptionId: z.string().trim().min(1),
+  tillAmountKobo: z.number().int().positive(),
+  tillReceiptPhotoUrl: z.string().trim().url().max(500).optional().nullable(),
+});
+
+export async function attachTillRedemptionToDelivery(
+  rawInput: unknown,
+  storeId: string,
+  deps: PersonalShopperDeps = {},
+): Promise<PartnerDeliveryOrderDto> {
+  const parsed = attachRedemptionSchema.parse(rawInput);
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+
+  const updated = await repo.attachRedemption({
+    id: parsed.orderId,
+    storeId,
+    redemptionId: parsed.redemptionId,
+    tillAmountKobo: parsed.tillAmountKobo,
+    tillReceiptPhotoUrl: parsed.tillReceiptPhotoUrl,
+    now,
+  });
+
+  if (!updated) {
+    throw new PersonalShopperError(
+      404,
+      "ORDER_NOT_FOUND",
+      "Could not link that till verification to this delivery order.",
+    );
+  }
+
+  return hydratePartnerDeliveryOrder(updated, repo, now, deps);
+}

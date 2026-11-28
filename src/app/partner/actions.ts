@@ -4,6 +4,14 @@ import { ZodError } from "zod";
 import { isAuthorizationError } from "@/lib/auth/guard";
 import { requirePartnerStoreStaff } from "@/lib/partner/auth";
 import {
+  advancePersonalShopperOrderStatus,
+  attachTillRedemptionToDelivery,
+  claimPersonalShopperOrder,
+  listPartnerDeliveriesForStore,
+  PersonalShopperError,
+  type PartnerDeliveryOrderDto,
+} from "@/lib/personal-shopper/service";
+import {
   deactivateStoreProduct,
   listStoreProductsForStore,
   submitStoreProduct,
@@ -16,11 +24,15 @@ export type PartnerProductActionResult =
   | { ok: true; products: StoreProductDto[]; message: string }
   | { ok: false; error: string };
 
+export type PartnerDeliveryActionResult =
+  | { ok: true; deliveries: PartnerDeliveryOrderDto[]; message: string }
+  | { ok: false; error: string };
+
 function mapError(error: unknown, fallback: string): { ok: false; error: string } {
   if (isAuthorizationError(error)) {
     return { ok: false, error: error.message };
   }
-  if (error instanceof StoreServiceError) {
+  if (error instanceof StoreServiceError || error instanceof PersonalShopperError) {
     return { ok: false, error: error.message };
   }
   if (error instanceof ZodError) {
@@ -106,5 +118,102 @@ export async function deactivatePartnerProductAction(input: {
     };
   } catch (error) {
     return mapError(error, "Could not deactivate product right now.");
+  }
+}
+
+export async function refreshPartnerDeliveriesAction(input: {
+  storeId: string;
+}): Promise<PartnerDeliveryActionResult> {
+  try {
+    const staff = await requirePartnerStoreStaff(input.storeId);
+    const deliveries = await listPartnerDeliveriesForStore(staff.activeStore.id);
+    return { ok: true, deliveries, message: "Deliveries refreshed." };
+  } catch (error) {
+    return mapError(error, "Could not refresh deliveries right now.");
+  }
+}
+
+export async function claimPartnerDeliveryAction(input: {
+  storeId: string;
+  orderId: string;
+}): Promise<PartnerDeliveryActionResult> {
+  try {
+    const staff = await requirePartnerStoreStaff(input.storeId);
+    await claimPersonalShopperOrder(
+      input.orderId,
+      staff.activeStore.id,
+      staff.actor.email,
+    );
+    const deliveries = await listPartnerDeliveriesForStore(staff.activeStore.id);
+    return {
+      ok: true,
+      deliveries,
+      message:
+        "Order claimed! Contact the customer to confirm drop-off address and any item preferences.",
+    };
+  } catch (error) {
+    return mapError(error, "Could not claim delivery right now.");
+  }
+}
+
+export async function advancePartnerDeliveryStatusAction(input: {
+  storeId: string;
+  orderId: string;
+  nextStatus: "shopping" | "out_for_delivery" | "delivered";
+  tillReceiptPhotoUrl?: string | null;
+}): Promise<PartnerDeliveryActionResult> {
+  try {
+    const staff = await requirePartnerStoreStaff(input.storeId);
+    await advancePersonalShopperOrderStatus(
+      {
+        orderId: input.orderId,
+        nextStatus: input.nextStatus,
+        tillReceiptPhotoUrl: input.tillReceiptPhotoUrl ?? undefined,
+      },
+      staff.activeStore.id,
+    );
+    const deliveries = await listPartnerDeliveriesForStore(staff.activeStore.id);
+    const labelMap = {
+      shopping: "Marked as shopping in store.",
+      out_for_delivery: "Marked as out for delivery.",
+      delivered:
+        "Marked delivered! Concierge fee and delivery allowance are now queued in Store Payouts.",
+    } as const;
+    return {
+      ok: true,
+      deliveries,
+      message: labelMap[input.nextStatus],
+    };
+  } catch (error) {
+    return mapError(error, "Could not update delivery status right now.");
+  }
+}
+
+export async function attachPartnerDeliveryRedemptionAction(input: {
+  storeId: string;
+  orderId: string;
+  redemptionId: string;
+  tillAmountKobo: number;
+  tillReceiptPhotoUrl?: string | null;
+}): Promise<PartnerDeliveryActionResult> {
+  try {
+    const staff = await requirePartnerStoreStaff(input.storeId);
+    await attachTillRedemptionToDelivery(
+      {
+        orderId: input.orderId,
+        redemptionId: input.redemptionId,
+        tillAmountKobo: input.tillAmountKobo,
+        tillReceiptPhotoUrl: input.tillReceiptPhotoUrl ?? undefined,
+      },
+      staff.activeStore.id,
+    );
+    const deliveries = await listPartnerDeliveriesForStore(staff.activeStore.id);
+    return {
+      ok: true,
+      deliveries,
+      message: "Till spend verified and linked to this delivery.",
+    };
+  } catch (error) {
+    return mapError(error, "Could not attach till verification right now.");
   }
 }

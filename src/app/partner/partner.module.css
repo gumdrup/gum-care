@@ -449,6 +449,89 @@
   color: var(--color-text-muted);
 }
 
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.alertControlsBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  background-color: var(--color-surface);
+  border-radius: 4px;
+}
+
+.urgentAlertBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border-radius: 4px;
+}
+
+.deliveryGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.deliveryCard {
+  background-color: var(--color-bg);
+  border-radius: 4px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.deliverySubBox {
+  background-color: var(--color-surface);
+  border-radius: 4px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.deliveryAddress {
+  margin: 0;
+  font-size: 0.96rem;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.deliveryBasketList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.deliveryBasketRow {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.92rem;
+}
+
+.deliveryBasketRow:last-child {
+  border-bottom: none;
+}
+
 .priceEditRow {
   display: flex;
   align-items: center;

@@ -20,16 +20,22 @@ import type {
 } from "@/lib/care-pass/service";
 import { formatKobo } from "@/lib/money";
 import type { AuthorizedPartnerStore } from "@/lib/partner/auth";
+import type {
+  PartnerAlertPollDto,
+  PartnerDeliveryOrderDto,
+} from "@/lib/personal-shopper/service";
 import type { CareCategoryDto } from "@/lib/stores/categories";
 import type { StoreProductDto } from "@/lib/stores/products";
 import {
   deactivatePartnerProductAction,
+  refreshPartnerDeliveriesAction,
   submitPartnerProductAction,
   updatePartnerProductPriceAction,
 } from "./actions";
+import { PartnerDeliveriesTab } from "./PartnerDeliveriesTab";
 import styles from "./partner.module.css";
 
-export type PartnerTabKey = "redeem" | "products" | "payouts";
+export type PartnerTabKey = "redeem" | "deliveries" | "products" | "payouts";
 
 interface PartnerPortalClientProps {
   initialTab: PartnerTabKey;
@@ -42,7 +48,40 @@ interface PartnerPortalClientProps {
   categories: CareCategoryDto[];
   initialProducts: StoreProductDto[];
   initialPayoutOverview: PartnerStorePayoutOverviewDto;
+  initialDeliveries: PartnerDeliveryOrderDto[];
   signOutAction: () => Promise<void>;
+}
+
+function playDeliveryAlertChime() {
+  if (typeof window === "undefined") return;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+  if (!AudioCtx) return;
+  try {
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const notes = [659.25, 880]; // Gentle E5 -> A5 bell chime
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.36);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 800);
+  } catch {
+    // Browser autoplay policy may block audio before user gesture.
+  }
 }
 
 interface BarcodeDetectorLike {
@@ -71,11 +110,29 @@ export function PartnerPortalClient({
   categories,
   initialProducts,
   initialPayoutOverview,
+  initialDeliveries,
   signOutAction,
 }: PartnerPortalClientProps) {
   const router = useRouter();
   const [tab, setTab] = useState<PartnerTabKey>(initialTab);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Deliveries & 3-Layer Alert state
+  const [deliveries, setDeliveries] =
+    useState<PartnerDeliveryOrderDto[]>(initialDeliveries);
+  const [unclaimedCount, setUnclaimedCount] = useState(
+    () => initialDeliveries.filter((d) => d.status === "open").length,
+  );
+  const [soundAlertsOn, setSoundAlertsOn] = useState(false);
+  const [browserPushGranted, setBrowserPushGranted] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      Notification.permission === "granted",
+  );
+  const lastAlertKeyRef = useRef<string | null>(
+    initialDeliveries.find((d) => d.status === "open")?.id ?? null,
+  );
 
   // Cashier Redeem state
   const [rawCode, setRawCode] = useState(initialPassParam ?? "");
@@ -390,11 +447,99 @@ export function PartnerPortalClient({
     });
   }
 
+  // Layer 2 In-Dashboard 12-second Alert Polling + Audio Chime + Browser Notification
+  useEffect(() => {
+    let mounted = true;
+    const pollAlerts = async () => {
+      try {
+        const res = await fetch(
+          `/api/partner/alerts?storeId=${encodeURIComponent(activeStore.id)}`,
+          { cache: "no-store" },
+        );
+        if (!res.ok || !mounted) return;
+        const data = (await res.json()) as PartnerAlertPollDto;
+        if (!mounted) return;
+
+        setUnclaimedCount(data.unclaimedCount);
+        const latestId = data.unclaimedOrders[0]?.id ?? null;
+
+        if (data.unclaimedCount > 0) {
+          const isBrandNew = latestId && latestId !== lastAlertKeyRef.current;
+          if (isBrandNew) {
+            lastAlertKeyRef.current = latestId;
+            if (soundAlertsOn) {
+              playDeliveryAlertChime();
+            }
+            if (
+              browserPushGranted &&
+              typeof window !== "undefined" &&
+              "Notification" in window
+            ) {
+              try {
+                new Notification("New Gumdrup Personal Shopper Delivery!", {
+                  body: `${data.unclaimedCount} unclaimed ${data.unclaimedCount === 1 ? "order" : "orders"} waiting in ${activeStore.displayName}.`,
+                });
+              } catch {
+                // Ignore browser notification exceptions.
+              }
+            }
+            const refreshed = await refreshPartnerDeliveriesAction({
+              storeId: activeStore.id,
+            });
+            if (mounted && refreshed.ok) {
+              setDeliveries(refreshed.deliveries);
+            }
+          } else if (soundAlertsOn) {
+            playDeliveryAlertChime();
+          }
+        } else {
+          lastAlertKeyRef.current = null;
+        }
+      } catch {
+        // Keep polling quietly on transient network errors.
+      }
+    };
+
+    const intervalId = window.setInterval(pollAlerts, 12_000);
+    return () => {
+      mounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, [activeStore.id, activeStore.displayName, soundAlertsOn, browserPushGranted]);
+
+  // Dynamic browser tab title indicator for unclaimed Personal Shopper orders
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title =
+      unclaimedCount > 0
+        ? `(${unclaimedCount}) New Delivery! · Gumdrup Partner`
+        : `Partner Portal · ${activeStore.displayName} · Gumdrup`;
+  }, [unclaimedCount, activeStore.displayName]);
+
+  async function handleToggleSoundAlerts() {
+    const next = !soundAlertsOn;
+    setSoundAlertsOn(next);
+    if (next) {
+      playDeliveryAlertChime();
+    }
+  }
+
+  async function handleEnableBrowserNotifications() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const permission = await Notification.requestPermission();
+    setBrowserPushGranted(permission === "granted");
+  }
+
   const tabMeta: Record<PartnerTabKey, { title: string; subtitle: string }> = {
     redeem: {
       title: "Cashier Redemption",
       subtitle:
         "Scan the customer's Care Pass QR or enter her 6-character code, enter the till total, and verify her single-use 4-digit PIN.",
+    },
+    deliveries: {
+      title: "Personal Shopper Deliveries",
+      subtitle:
+        "Claim paid Personal Shopper orders, confirm drop-off address & swaps with the customer, verify till spend with her 4-digit PIN, and earn concierge + delivery payouts.",
     },
     products: {
       title: "Store Products",
@@ -404,7 +549,7 @@ export function PartnerPortalClient({
     payouts: {
       title: "Store Payouts",
       subtitle:
-        "You receive 100% of every verified Care Pass redemption (0% Gumdrup commission) directly to your store bank account.",
+        "You receive 100% of every verified Care Pass redemption plus concierge and delivery allowances for completed Personal Shopper deliveries.",
     },
   };
 
@@ -526,6 +671,23 @@ export function PartnerPortalClient({
             <button
               type="button"
               className={
+                tab === "deliveries"
+                  ? `${styles.navBtn} ${styles.navBtnActive}`
+                  : styles.navBtn
+              }
+              onClick={() => {
+                setTab("deliveries");
+                setDrawerOpen(false);
+              }}
+            >
+              <span>Deliveries</span>
+              {unclaimedCount > 0 && (
+                <span className={styles.badgeWarn}>{unclaimedCount}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={
                 tab === "products"
                   ? `${styles.navBtn} ${styles.navBtnActive}`
                   : styles.navBtn
@@ -572,6 +734,56 @@ export function PartnerPortalClient({
         </aside>
 
         <main className={styles.main}>
+          {/* Layer 2 Alert Controls & Unclaimed Delivery Banner */}
+          <div className={styles.alertControlsBar}>
+            <div className={styles.actions}>
+              <button
+                type="button"
+                className={
+                  soundAlertsOn ? styles.primaryBtn : styles.secondaryBtn
+                }
+                onClick={handleToggleSoundAlerts}
+              >
+                {soundAlertsOn ? "Sound alerts on" : "Turn sound alerts on"}
+              </button>
+              {!browserPushGranted && (
+                <button
+                  type="button"
+                  className={styles.secondaryBtn}
+                  onClick={handleEnableBrowserNotifications}
+                >
+                  Enable browser alerts
+                </button>
+              )}
+            </div>
+            <span className={styles.storeMeta}>
+              Auto-checking new deliveries every 12s
+            </span>
+          </div>
+
+          {unclaimedCount > 0 && (
+            <div className={styles.urgentAlertBanner} role="alert">
+              <div>
+                <strong>
+                  {unclaimedCount} unclaimed Personal Shopper{" "}
+                  {unclaimedCount === 1 ? "delivery" : "deliveries"} waiting!
+                </strong>
+                <div className={styles.storeMeta}>
+                  Claim within 20 minutes before escalation alerts go out.
+                </div>
+              </div>
+              {tab !== "deliveries" && (
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  onClick={() => setTab("deliveries")}
+                >
+                  Open Deliveries Queue
+                </button>
+              )}
+            </div>
+          )}
+
           <header className={styles.intro}>
             <span className={styles.kicker}>
               Partner Store Portal · {activeStore.displayName}
@@ -822,7 +1034,21 @@ export function PartnerPortalClient({
             </>
           )}
 
-          {/* TAB 2: STORE PRODUCTS */}
+          {/* TAB 2: PERSONAL SHOPPER DELIVERIES */}
+          {tab === "deliveries" && (
+            <PartnerDeliveriesTab
+              storeId={activeStore.id}
+              deliveries={deliveries}
+              onDeliveriesChange={(next) => {
+                setDeliveries(next);
+                setUnclaimedCount(
+                  next.filter((d) => d.status === "open").length,
+                );
+              }}
+            />
+          )}
+
+          {/* TAB 3: STORE PRODUCTS */}
           {tab === "products" && (
             <>
               {prodError && (
@@ -1084,6 +1310,9 @@ export function PartnerPortalClient({
                     {initialPayoutOverview.pendingRedemptions.length === 1
                       ? "sale"
                       : "sales"}
+                    {initialPayoutOverview.pendingDeliveries.length > 0
+                      ? ` · ${initialPayoutOverview.pendingDeliveries.length} Personal Shopper ${initialPayoutOverview.pendingDeliveries.length === 1 ? "delivery" : "deliveries"}`
+                      : ""}
                   </span>
                 </div>
                 <div className={styles.metricCard}>
@@ -1124,6 +1353,31 @@ export function PartnerPortalClient({
                   </div>
                 )}
               </section>
+
+              {initialPayoutOverview.pendingDeliveries.length > 0 && (
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>
+                    Pending Personal Shopper concierge &amp; delivery payouts
+                  </h2>
+                  <div className={styles.list}>
+                    {initialPayoutOverview.pendingDeliveries.map((del) => (
+                      <div key={del.id} className={styles.listRow}>
+                        <div>
+                          <strong>{del.deliveryArea}</strong> ·{" "}
+                          {del.distanceKm.toFixed(1)} km
+                          <div className={styles.storeMeta}>
+                            Concierge {formatKobo(del.conciergeFeeKobo)} +
+                            Delivery allowance{" "}
+                            {formatKobo(del.deliveryAllowanceKobo)} ·{" "}
+                            {formatDateTime(del.deliveredAt)}
+                          </div>
+                        </div>
+                        <strong>{formatKobo(del.totalKobo)}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <section className={styles.card}>
                 <h2 className={styles.cardTitle}>Bank payout history</h2>

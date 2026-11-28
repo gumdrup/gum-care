@@ -36,6 +36,7 @@ import type {
   CarePassSummaryDto,
   RecipientActiveRequestDto,
 } from "@/lib/care-pass/service";
+import type { PersonalShopperSummaryDto } from "@/lib/personal-shopper/service";
 import { SelfBuyClient } from "@/app/self-buy/SelfBuyClient";
 import {
   BasketItemGrid,
@@ -119,6 +120,7 @@ interface MyListWorkspaceProps {
   initialProfile: ProfileSummaryForOwner;
   initialCarePass: CarePassSummaryDto;
   initialActiveRedemption: RecipientActiveRequestDto | null;
+  initialPersonalShopper: PersonalShopperSummaryDto;
   initialHistory: OwnerHistoryView;
   initialSelfBuyView: SelfBuyCheckoutView | null;
   openCities: OpenCityOption[];
@@ -139,6 +141,7 @@ export function MyListWorkspace({
   initialProfile,
   initialCarePass,
   initialActiveRedemption,
+  initialPersonalShopper,
   initialHistory,
   initialSelfBuyView,
   initialCityCatalogue,
@@ -969,6 +972,7 @@ export function MyListWorkspace({
               <CarePassPanel
                 initialPass={initialCarePass}
                 initialActiveRequest={initialActiveRedemption}
+                initialPersonalShopper={initialPersonalShopper}
                 nearbyStores={nearbyStores}
               />
             )}

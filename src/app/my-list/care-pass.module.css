@@ -249,6 +249,34 @@
   color: var(--color-text-muted);
 }
 
+.shopperHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.shopperBtn {
+  min-height: 46px;
+  padding: 11px 20px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-body);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.shopperBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 @media (min-width: 720px) {
   .passCard {
     grid-template-columns: 260px minmax(0, 1fr);

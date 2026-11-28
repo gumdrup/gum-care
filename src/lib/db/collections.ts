@@ -23,6 +23,7 @@ export const COLLECTION_NAMES = {
   careCreditEntries: "care_credit_entries",
   carePasses: "care_passes",
   carePassRedemptions: "care_pass_redemptions",
+  personalShopperOrders: "personal_shopper_orders",
   storePayouts: "store_payouts",
   orders: "orders",
   paymentEvents: "payment_events",
@@ -387,6 +388,8 @@ export interface PackageDocument {
   deliveryCoveredByOrderId?: string | null;
   /** Order whose payment covered this package's packaging fee (charged once per package). */
   packagingCoveredByOrderId?: string | null;
+  /** Order whose payment claimed the optional Personal Shopper & Delivery upgrade (once per cycle). */
+  personalShopperCoveredByOrderId?: string | null;
   /** Locked packaging selection once the first contributor's payment settles. */
   packagingOptionId?: string | null;
   packagingOptionName?: string | null;
@@ -485,6 +488,55 @@ export interface CarePassRedemptionDocument {
   updatedAt: Date;
 }
 
+export type PersonalShopperOrderStatus =
+  | "open"
+  | "claimed"
+  | "shopping"
+  | "out_for_delivery"
+  | "delivered";
+
+export interface PersonalShopperOrderDocument {
+  _id?: ObjectId;
+  /** Unique per cycle/package so Personal Shopper can never be booked twice. */
+  packageId: string;
+  cycleStartDate: string;
+  ownerUserId: string;
+  recipientName: string;
+  recipientPhone: string;
+  deliveryAddress: string;
+  deliveryArea: string;
+  deliveryCity: string;
+  storeId: string;
+  storeName: string;
+  distanceKm: number;
+  paidOrderReference: string;
+  payerType: OrderPayerType;
+  /** Snapshot of Personal Shopper fee paid (integer kobo, e.g. ₦20,000). */
+  feePaidKobo: number;
+  /** Snapshot of partner store concierge incentive (integer kobo, e.g. ₦5,000). */
+  conciergeFeeKobo: number;
+  /** Snapshot of distance-tiered flat delivery allowance (integer kobo). */
+  deliveryAllowanceKobo: number;
+  status: PersonalShopperOrderStatus;
+  claimedByEmail: string | null;
+  claimedAt: Date | null;
+  shoppingStartedAt: Date | null;
+  /** Linked Care Pass redemption ID once till total is verified with the customer's 4-digit PIN. */
+  redemptionId: string | null;
+  tillAmountKobo: number | null;
+  tillReceiptPhotoUrl: string | null;
+  outForDeliveryAt: Date | null;
+  deliveredAt: Date | null;
+  /** Linked StorePayoutDocument ID once concierge fee + delivery allowance are settled. */
+  payoutId: string | null;
+  alertSentAt: Date | null;
+  alertChannels: string[];
+  /** Set when Layer 3 cron escalates an order unclaimed past 20 minutes. */
+  escalatedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export interface StorePayoutDocument {
   _id?: ObjectId;
   storeId: string;
@@ -492,7 +544,11 @@ export interface StorePayoutDocument {
   bankName: string;
   bankLast4: string;
   redemptionIds: string[];
-  /** 100% of redeemed retail spend in integer kobo (0% commission). */
+  /** Delivered Personal Shopper order IDs settled in this payout batch (concierge + delivery allowance). */
+  personalShopperOrderIds?: string[];
+  /** Concierge + delivery allowance subtotal inside totalAmountKobo (integer kobo). */
+  conciergeAllowanceTotalKobo?: number;
+  /** 100% of redeemed retail spend + completed Personal Shopper concierge/delivery payouts in integer kobo. */
   totalAmountKobo: number;
   bankTransferReference: string;
   paidByEmail: string;
@@ -559,6 +615,10 @@ export interface OrderDocument {
   packagingOptionId?: string | null;
   packagingOptionName?: string | null;
   packagingImageUrl?: string | null;
+  personalShopperIncluded?: boolean;
+  personalShopperFeeKobo?: number;
+  personalShopperStoreId?: string | null;
+  personalShopperStoreName?: string | null;
   totalKobo: number;
   snapshot: OrderFeeSnapshot;
   reminderConsent: { given: boolean; textVersion: string; at: Date } | null;
@@ -580,6 +640,7 @@ export type RefundDueKind =
   | "item_unavailable"
   | "delivery_not_needed"
   | "packaging_not_needed"
+  | "personal_shopper_already_covered"
   | "amount_mismatch";
 export type RefundDueStatus = "due" | "rolled" | "refunded";
 
@@ -710,6 +771,7 @@ export function getCollections(db: Db): {
   careCreditEntries: Collection<CareCreditEntryDocument>;
   carePasses: Collection<CarePassDocument>;
   carePassRedemptions: Collection<CarePassRedemptionDocument>;
+  personalShopperOrders: Collection<PersonalShopperOrderDocument>;
   storePayouts: Collection<StorePayoutDocument>;
   orders: Collection<OrderDocument>;
   paymentEvents: Collection<PaymentEventDocument>;
@@ -773,6 +835,9 @@ export function getCollections(db: Db): {
     carePasses: db.collection<CarePassDocument>(COLLECTION_NAMES.carePasses),
     carePassRedemptions: db.collection<CarePassRedemptionDocument>(
       COLLECTION_NAMES.carePassRedemptions,
+    ),
+    personalShopperOrders: db.collection<PersonalShopperOrderDocument>(
+      COLLECTION_NAMES.personalShopperOrders,
     ),
     storePayouts: db.collection<StorePayoutDocument>(
       COLLECTION_NAMES.storePayouts,

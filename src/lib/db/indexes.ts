@@ -45,6 +45,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     careCreditEntries,
     carePasses,
     carePassRedemptions,
+    personalShopperOrders,
     storePayouts,
     orders,
     paymentEvents,
@@ -230,6 +231,22 @@ async function createAllIndexes(db: Db): Promise<void> {
     carePassRedemptions.createIndex(
       { storeId: 1, status: 1, payoutId: 1, createdAt: -1 },
       { name: "care_pass_redemptions_store_status_payout" },
+    ),
+    personalShopperOrders.createIndex(
+      { packageId: 1 },
+      { unique: true, name: "personal_shopper_orders_package_unique" },
+    ),
+    personalShopperOrders.createIndex(
+      { storeId: 1, status: 1, createdAt: -1 },
+      { name: "personal_shopper_orders_store_status_created" },
+    ),
+    personalShopperOrders.createIndex(
+      { status: 1, escalatedAt: 1, createdAt: 1 },
+      { name: "personal_shopper_orders_escalation" },
+    ),
+    personalShopperOrders.createIndex(
+      { storeId: 1, status: 1, payoutId: 1 },
+      { name: "personal_shopper_orders_store_payout" },
     ),
     storePayouts.createIndex(
       { storeId: 1, paidAt: -1 },

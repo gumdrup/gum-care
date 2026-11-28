@@ -9,6 +9,7 @@ import {
 } from "@/lib/care-pass/service";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
+import { getRecipientPersonalShopperSummary } from "@/lib/personal-shopper/service";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
 import {
   getOwnerHistory,
@@ -168,12 +169,14 @@ export default async function MyListPage({
     profile,
     initialCarePass,
     initialActiveRedemption,
+    initialPersonalShopper,
     initialHistory,
     initialSelfBuyView,
   ] = await Promise.all([
     getOwnerProfileSummary(actor.userId),
     getCarePassSummaryForOwner(actor.userId),
     getActiveRequestForRecipient(actor.userId),
+    getRecipientPersonalShopperSummary(actor.userId),
     getOwnerHistory(actor.userId),
     getSelfBuyCheckoutView({
       ownerUserId: actor.userId,
@@ -253,6 +256,7 @@ export default async function MyListPage({
       initialProfile={profile}
       initialCarePass={initialCarePass}
       initialActiveRedemption={initialActiveRedemption}
+      initialPersonalShopper={initialPersonalShopper}
       initialHistory={initialHistory}
       initialSelfBuyView={initialSelfBuyView}
       openCities={serializedOpenCities}

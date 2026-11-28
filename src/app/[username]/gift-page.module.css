@@ -620,6 +620,43 @@
   resize: vertical;
 }
 
+.personalShopperCard {
+  background-color: var(--color-panel);
+  border-radius: 4px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.personalShopperBtn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.personalShopperToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background-color: var(--color-panel);
+  border-radius: 4px;
+  padding: 12px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+}
+
 .fieldHint {
   font-size: 0.8rem;
   color: var(--color-text-muted);

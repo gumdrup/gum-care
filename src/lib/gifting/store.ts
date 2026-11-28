@@ -62,6 +62,12 @@ export interface GiftStore {
     packagingImageUrl: string;
     now: Date;
   }): Promise<boolean>;
+  /** Atomically claims Personal Shopper & Delivery on a package (at most once per cycle). Idempotent per order. */
+  claimPersonalShopper?(
+    packageId: string,
+    orderId: string,
+    now: Date,
+  ): Promise<boolean>;
 
   ensureItems(packageId: string, productIds: string[], now: Date): Promise<void>;
   listItems(packageId: string): Promise<GiftItemDocument[]>;
@@ -183,6 +189,7 @@ export function createMongoGiftStore(): GiftStore {
             packagingOptionName: null,
             packagingPriceKobo: null,
             packagingImageUrl: null,
+            personalShopperCoveredByOrderId: null,
             createdAt: input.now,
           },
         },
@@ -248,6 +255,24 @@ export function createMongoGiftStore(): GiftStore {
             updatedAt: now,
           },
         },
+      );
+      return result !== null;
+    },
+
+    async claimPersonalShopper(packageId, orderId, now) {
+      if (!ObjectId.isValid(packageId)) return false;
+      const db = await getDb();
+      const { packages } = getCollections(db);
+      const result = await packages.findOneAndUpdate(
+        {
+          _id: new ObjectId(packageId),
+          $or: [
+            { personalShopperCoveredByOrderId: null },
+            { personalShopperCoveredByOrderId: { $exists: false } },
+            { personalShopperCoveredByOrderId: orderId },
+          ],
+        },
+        { $set: { personalShopperCoveredByOrderId: orderId, updatedAt: now } },
       );
       return result !== null;
     },
