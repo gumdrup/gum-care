@@ -12,6 +12,7 @@ interface SelfBuyClientProps {
   signedToken: string | null;
   hideHeader?: boolean;
   initialSelfBuyOptedIn?: boolean;
+  initialSelfBuyWhatsappOptedIn?: boolean;
   onGoToHistory?: () => void;
 }
 
@@ -20,6 +21,7 @@ export function SelfBuyClient({
   signedToken,
   hideHeader = false,
   initialSelfBuyOptedIn,
+  initialSelfBuyWhatsappOptedIn,
   onGoToHistory,
 }: SelfBuyClientProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
@@ -31,18 +33,29 @@ export function SelfBuyClient({
   const [reminderOptedIn, setReminderOptedIn] = useState(
     Boolean(initialSelfBuyOptedIn),
   );
+  const [whatsappOptedIn, setWhatsappOptedIn] = useState(
+    initialSelfBuyWhatsappOptedIn ?? Boolean(initialSelfBuyOptedIn),
+  );
   const [savingReminder, setSavingReminder] = useState(false);
   const [reminderMessage, setReminderMessage] = useState<string | null>(null);
 
-  async function handleToggleReminder(nextChecked: boolean) {
+  async function handleToggleReminder(
+    nextChecked: boolean,
+    nextWhatsapp?: boolean,
+  ) {
     setSavingReminder(true);
     setReminderMessage(null);
     setError(null);
+    const resolvedWhatsapp =
+      nextChecked ? (nextWhatsapp ?? whatsappOptedIn) : false;
     try {
       const response = await fetch("/api/me/history", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selfBuyOptedIn: nextChecked }),
+        body: JSON.stringify({
+          selfBuyOptedIn: nextChecked,
+          selfBuyWhatsappOptedIn: resolvedWhatsapp,
+        }),
       });
       const payload = await response.json();
       if (!response.ok) {
@@ -50,10 +63,13 @@ export function SelfBuyClient({
         return;
       }
       setReminderOptedIn(nextChecked);
+      setWhatsappOptedIn(resolvedWhatsapp);
       setReminderMessage(
         nextChecked
-          ? "Reminder turned on — we'll send one gentle email before your cycle if anything is uncovered."
-          : "Reminder turned off.",
+          ? resolvedWhatsapp
+            ? "Reminders turned on — we'll nudge you by email & WhatsApp before your cycle if anything is uncovered."
+            : "Email reminder turned on (WhatsApp alerts paused)."
+          : "Cycle reminders turned off.",
       );
     } catch {
       setError("Network error while updating reminder setting.");
@@ -266,13 +282,34 @@ export function SelfBuyClient({
               type="checkbox"
               checked={reminderOptedIn}
               disabled={savingReminder}
-              onChange={(e) => handleToggleReminder(e.target.checked)}
+              onChange={(e) =>
+                handleToggleReminder(
+                  e.target.checked,
+                  e.target.checked ? true : false,
+                )
+              }
             />
             <span>
-              Email me before my cycle if my basket still has uncovered items so
+              Remind me before my cycle if my basket still has uncovered items so
               I can set aside Care Credits myself
             </span>
           </label>
+
+          {reminderOptedIn && (
+            <label className={styles.toggleRow}>
+              <input
+                type="checkbox"
+                checked={whatsappOptedIn}
+                disabled={savingReminder}
+                onChange={(e) =>
+                  handleToggleReminder(true, e.target.checked)
+                }
+              />
+              <span>
+                Also send a WhatsApp reminder to my saved phone number
+              </span>
+            </label>
+          )}
 
           {reminderMessage && (
             <p className={styles.bannerOk} role="status">

@@ -9,6 +9,7 @@ import { formatKobo } from "@/lib/money";
 import styles from "./gift-page.module.css";
 
 const GIVER_EMAIL_STORAGE_KEY = "gumdrup:giver-email";
+const GIVER_WHATSAPP_STORAGE_KEY = "gumdrup:giver-whatsapp";
 
 interface GiftPageClientProps {
   initialData: GiftPageData;
@@ -48,11 +49,22 @@ export function GiftPageClient({
   const [note, setNote] = useState("");
   const [email, setEmail] = useState(prefillEmail ?? "");
   const [remindNextCycle, setRemindNextCycle] = useState(false);
+  const [reminderWhatsappPhone, setReminderWhatsappPhone] = useState("");
   const [includePersonalShopper, setIncludePersonalShopper] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      const savedWa = window.localStorage.getItem(GIVER_WHATSAPP_STORAGE_KEY);
+      if (savedWa && savedWa.trim()) {
+        setReminderWhatsappPhone((current) =>
+          current ? current : savedWa.trim(),
+        );
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
     if (prefillEmail) {
       try {
         window.localStorage.setItem(
@@ -211,6 +223,12 @@ export function GiftPageClient({
 
     try {
       window.localStorage.setItem(GIVER_EMAIL_STORAGE_KEY, email.trim());
+      if (remindNextCycle && reminderWhatsappPhone.trim()) {
+        window.localStorage.setItem(
+          GIVER_WHATSAPP_STORAGE_KEY,
+          reminderWhatsappPhone.trim(),
+        );
+      }
     } catch {
       // Ignore storage restrictions
     }
@@ -230,6 +248,10 @@ export function GiftPageClient({
             includePersonalShopper: wantsPersonalShopper,
             email: email.trim(),
             remindNextCycle,
+            reminderWhatsappPhone:
+              remindNextCycle && reminderWhatsappPhone.trim()
+                ? reminderWhatsappPhone.trim()
+                : undefined,
           }),
         },
       );
@@ -756,10 +778,34 @@ export function GiftPageClient({
                       className={styles.checkbox}
                     />
                     <span>
-                      Send me an email reminder before {data.displayName}&apos;s next
-                      package so I can gift again. You can unsubscribe anytime.
+                      Remind me before {data.displayName}&apos;s next cycle so I
+                      can gift again. You can unsubscribe anytime.
                     </span>
                   </label>
+
+                  {remindNextCycle && (
+                    <div className={styles.field}>
+                      <label htmlFor="giver-whatsapp" className={styles.label}>
+                        WhatsApp number for reminder (optional)
+                      </label>
+                      <input
+                        id="giver-whatsapp"
+                        type="tel"
+                        autoComplete="tel"
+                        maxLength={24}
+                        placeholder="e.g. 0803 123 4567"
+                        value={reminderWhatsappPhone}
+                        onChange={(e) =>
+                          setReminderWhatsappPhone(e.target.value)
+                        }
+                        className={styles.input}
+                      />
+                      <span className={styles.fieldHint}>
+                        Optional — receive a one-tap WhatsApp reminder alongside
+                        email. Kept private and never shared with her.
+                      </span>
+                    </div>
+                  )}
 
                   {formError && (
                     <p className={styles.alertBanner} role="alert">

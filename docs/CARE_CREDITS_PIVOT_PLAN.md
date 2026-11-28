@@ -178,7 +178,7 @@
 
 ---
 
-### Phase Delta — WhatsApp Cycle Reminders (Self + Family & Friends)
+### Phase Delta — WhatsApp Cycle Reminders (Self + Family & Friends) ✅ COMPLETED
 **Goal:** Extend the existing email-only cycle reminder engine (`src/lib/reminders/`) with Meta WhatsApp Cloud API templates (registered in `WHATSAPP_TEMPLATES` in `src/lib/notifications/whatsapp.ts`) so both recipients and opted-in family/friends get timely WhatsApp nudges to fill her basket ahead of her cycle.
 
 1. **Template Registry (`src/lib/notifications/whatsapp.ts`):**

@@ -326,8 +326,8 @@ async function createAllIndexes(db: Db): Promise<void> {
       { name: "reminder_consents_owner_email" },
     ),
     reminderDeliveries.createIndex(
-      { packageId: 1, kind: 1, recipientEmailNormalized: 1 },
-      { unique: true, name: "reminder_deliveries_pkg_kind_recipient_unique" },
+      { packageId: 1, kind: 1, channel: 1, recipientEmailNormalized: 1 },
+      { unique: true, name: "reminder_deliveries_pkg_kind_channel_recipient_unique" },
     ),
   ]);
 }

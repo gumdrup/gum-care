@@ -21,12 +21,18 @@ interface StoresManagerProps {
   discoveryRadiusKm: number;
 }
 
+type StoreTab = "stores" | "requests";
+type StoreStatusFilter = "all" | "active" | "disabled";
+
 export function StoresManager({
   initialStores,
   initialRequests,
   defaultSlotCap,
   discoveryRadiusKm,
 }: StoresManagerProps) {
+  const [activeTab, setActiveTab] = useState<StoreTab>("stores");
+  const [statusFilter, setStatusFilter] = useState<StoreStatusFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [stores, setStores] = useState<PartnerStoreAdminDto[]>(initialStores);
   const [requests, setRequests] =
     useState<GroupedStoreRequestDto[]>(initialRequests);
@@ -236,14 +242,80 @@ export function StoresManager({
     });
   }
 
+  const activeStoreCount = stores.filter((s) => s.active).length;
+  const totalRequestDemand = requests.reduce((sum, r) => sum + r.count, 0);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredStores = stores.filter((store) => {
+    if (statusFilter === "active" && !store.active) return false;
+    if (statusFilter === "disabled" && store.active) return false;
+    if (!normalizedQuery) return true;
+    return (
+      store.displayName.toLowerCase().includes(normalizedQuery) ||
+      store.city.toLowerCase().includes(normalizedQuery) ||
+      store.area.toLowerCase().includes(normalizedQuery) ||
+      store.managerEmail.toLowerCase().includes(normalizedQuery)
+    );
+  });
+
   return (
     <div className={styles.wrapper}>
+      {/* Summary KPI Strip */}
+      <section className={styles.kpiStrip} aria-label="Store network metrics">
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Active partner stores</span>
+          <strong className={styles.kpiValue}>{activeStoreCount}</strong>
+          <span className={styles.kpiMeta}>
+            {stores.length} total onboarded ({stores.length - activeStoreCount}{" "}
+            disabled)
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Open store requests</span>
+          <strong className={styles.kpiValue}>{requests.length}</strong>
+          <span className={styles.kpiMeta}>
+            {totalRequestDemand} customer{" "}
+            {totalRequestDemand === 1 ? "nomination" : "nominations"}
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Discovery &amp; catalogue rules</span>
+          <strong className={styles.kpiValue}>
+            {discoveryRadiusKm} km · {defaultSlotCap} slots
+          </strong>
+          <span className={styles.kpiMeta}>
+            Configurable globally under Settings
+          </span>
+        </article>
+      </section>
+
       <div className={styles.toolbar}>
-        <p className={styles.subtitle}>
-          {stores.length} partner {stores.length === 1 ? "store" : "stores"} ·
-          Discovery radius: {discoveryRadiusKm} km · Default product slots:{" "}
-          {defaultSlotCap}
-        </p>
+        <div className={styles.tabBar} role="tablist" aria-label="Store views">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "stores"}
+            className={
+              activeTab === "stores" ? styles.tabBtnActive : styles.tabBtn
+            }
+            onClick={() => setActiveTab("stores")}
+          >
+            Partner Stores ({stores.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "requests"}
+            className={
+              activeTab === "requests" ? styles.tabBtnActive : styles.tabBtn
+            }
+            onClick={() => setActiveTab("requests")}
+          >
+            Store Requests ({requests.length})
+          </button>
+        </div>
+
         {!formOpen && (
           <button
             type="button"
@@ -282,171 +354,186 @@ export function StoresManager({
           </div>
 
           <form className={styles.form} onSubmit={handleSubmit}>
-            <div className={styles.twoCol}>
-              <div className={styles.field}>
-                <label htmlFor="store-name" className={styles.label}>
-                  Store name
-                </label>
-                <input
-                  id="store-name"
-                  type="text"
-                  required
-                  className={styles.input}
-                  placeholder="e.g. H-Medix Pharmacy"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                />
+            <div className={styles.formSection}>
+              <h3 className={styles.formSectionTitle}>
+                1. Store identity &amp; location
+              </h3>
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label htmlFor="store-name" className={styles.label}>
+                    Store name
+                  </label>
+                  <input
+                    id="store-name"
+                    type="text"
+                    required
+                    className={styles.input}
+                    placeholder="e.g. H-Medix Pharmacy"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="store-branch" className={styles.label}>
+                    Branch / area label
+                  </label>
+                  <input
+                    id="store-branch"
+                    type="text"
+                    className={styles.input}
+                    placeholder="e.g. Gwarinpa"
+                    value={branchName}
+                    onChange={(e) => setBranchName(e.target.value)}
+                  />
+                </div>
               </div>
 
-              <div className={styles.field}>
-                <label htmlFor="store-branch" className={styles.label}>
-                  Branch / area label
-                </label>
-                <input
-                  id="store-branch"
-                  type="text"
-                  className={styles.input}
-                  placeholder="e.g. Gwarinpa"
-                  value={branchName}
-                  onChange={(e) => setBranchName(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <LocationAutocomplete
-              label="Store location (autocomplete captures coordinates for nearby discovery)"
-              placeholder="Search the store's street or neighbourhood..."
-              value={place}
-              onSelect={setPlace}
-            />
-
-            <div className={styles.twoCol}>
-              <div className={styles.field}>
-                <label htmlFor="store-phone" className={styles.label}>
-                  Store phone
-                </label>
-                <input
-                  id="store-phone"
-                  type="tel"
-                  required
-                  className={styles.input}
-                  placeholder="+2348031234567"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="store-wa" className={styles.label}>
-                  WhatsApp alert phone (for Personal Shopper pings)
-                </label>
-                <input
-                  id="store-wa"
-                  type="tel"
-                  required
-                  className={styles.input}
-                  placeholder="+2348031234567"
-                  value={whatsappPhone}
-                  onChange={(e) => setWhatsappPhone(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className={styles.twoCol}>
-              <div className={styles.field}>
-                <label htmlFor="store-manager" className={styles.label}>
-                  Store manager email
-                </label>
-                <input
-                  id="store-manager"
-                  type="email"
-                  required
-                  className={styles.input}
-                  placeholder="manager@store.com"
-                  value={managerEmail}
-                  onChange={(e) => setManagerEmail(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="store-slots" className={styles.label}>
-                  Product slot cap override (optional)
-                </label>
-                <input
-                  id="store-slots"
-                  type="number"
-                  min={1}
-                  max={200}
-                  className={styles.input}
-                  placeholder={`Default (${defaultSlotCap} slots)`}
-                  value={slotOverride}
-                  onChange={(e) => setSlotOverride(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="store-staff" className={styles.label}>
-                Authorized cashier / concierge staff emails (comma-separated)
-              </label>
-              <input
-                id="store-staff"
-                type="text"
-                className={styles.input}
-                placeholder="cashier1@store.com, rep2@store.com"
-                value={staffEmailsText}
-                onChange={(e) => setStaffEmailsText(e.target.value)}
+              <LocationAutocomplete
+                label="Store location (captures coordinates for nearby discovery)"
+                placeholder="Search the store's street or neighbourhood..."
+                value={place}
+                onSelect={setPlace}
               />
             </div>
 
-            <div className={styles.twoCol}>
-              <div className={styles.field}>
-                <label htmlFor="store-bank" className={styles.label}>
-                  Payout bank name{" "}
-                  {editingId && (
-                    <span className={styles.hint}>(leave blank to keep)</span>
-                  )}
-                </label>
-                <input
-                  id="store-bank"
-                  type="text"
-                  required={!editingId}
-                  className={styles.input}
-                  placeholder="e.g. GTBank"
-                  value={bankName}
-                  onChange={(e) => setBankName(e.target.value)}
-                />
+            <div className={styles.formSection}>
+              <h3 className={styles.formSectionTitle}>
+                2. Contacts, alerts &amp; staff logins
+              </h3>
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label htmlFor="store-phone" className={styles.label}>
+                    Store phone
+                  </label>
+                  <input
+                    id="store-phone"
+                    type="tel"
+                    required
+                    className={styles.input}
+                    placeholder="+2348031234567"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="store-wa" className={styles.label}>
+                    WhatsApp alert phone (for Personal Shopper pings)
+                  </label>
+                  <input
+                    id="store-wa"
+                    type="tel"
+                    required
+                    className={styles.input}
+                    placeholder="+2348031234567"
+                    value={whatsappPhone}
+                    onChange={(e) => setWhatsappPhone(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label htmlFor="store-manager" className={styles.label}>
+                    Store manager email
+                  </label>
+                  <input
+                    id="store-manager"
+                    type="email"
+                    required
+                    className={styles.input}
+                    placeholder="manager@store.com"
+                    value={managerEmail}
+                    onChange={(e) => setManagerEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="store-slots" className={styles.label}>
+                    Product slot cap override (optional)
+                  </label>
+                  <input
+                    id="store-slots"
+                    type="number"
+                    min={1}
+                    max={200}
+                    className={styles.input}
+                    placeholder={`Default (${defaultSlotCap} slots)`}
+                    value={slotOverride}
+                    onChange={(e) => setSlotOverride(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className={styles.field}>
-                <label htmlFor="store-acct-num" className={styles.label}>
-                  Account number (AES-256 encrypted)
+                <label htmlFor="store-staff" className={styles.label}>
+                  Authorized cashier / concierge staff emails (comma-separated)
                 </label>
                 <input
-                  id="store-acct-num"
+                  id="store-staff"
                   type="text"
-                  required={!editingId}
                   className={styles.input}
-                  placeholder="0123456789"
-                  value={accountNumber}
-                  onChange={(e) => setAccountNumber(e.target.value)}
+                  placeholder="cashier1@store.com, rep2@store.com"
+                  value={staffEmailsText}
+                  onChange={(e) => setStaffEmailsText(e.target.value)}
                 />
               </div>
             </div>
 
-            <div className={styles.field}>
-              <label htmlFor="store-acct-name" className={styles.label}>
-                Account name
-              </label>
-              <input
-                id="store-acct-name"
-                type="text"
-                required={!editingId}
-                className={styles.input}
-                placeholder="H-Medix Pharmacy Ltd"
-                value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
-              />
+            <div className={styles.formSection}>
+              <h3 className={styles.formSectionTitle}>
+                3. Encrypted payout bank account
+              </h3>
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label htmlFor="store-bank" className={styles.label}>
+                    Payout bank name{" "}
+                    {editingId && (
+                      <span className={styles.hint}>(leave blank to keep)</span>
+                    )}
+                  </label>
+                  <input
+                    id="store-bank"
+                    type="text"
+                    required={!editingId}
+                    className={styles.input}
+                    placeholder="e.g. GTBank"
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="store-acct-num" className={styles.label}>
+                    Account number (AES-256 encrypted)
+                  </label>
+                  <input
+                    id="store-acct-num"
+                    type="text"
+                    required={!editingId}
+                    className={styles.input}
+                    placeholder="0123456789"
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <label htmlFor="store-acct-name" className={styles.label}>
+                  Account name
+                </label>
+                <input
+                  id="store-acct-name"
+                  type="text"
+                  required={!editingId}
+                  className={styles.input}
+                  placeholder="H-Medix Pharmacy Ltd"
+                  value={accountName}
+                  onChange={(e) => setAccountName(e.target.value)}
+                />
+              </div>
             </div>
 
             <label className={styles.toggleRow}>
@@ -476,122 +563,312 @@ export function StoresManager({
         </section>
       )}
 
-      {requests.length > 0 && (
+      {activeTab === "requests" ? (
         <section className={styles.card}>
-          <div className={styles.cardTop}>
-            <div>
-              <h2 className={styles.cardTitle}>
-                Requested partner stores ({requests.length})
-              </h2>
-              <p className={styles.hint}>
-                Submitted by women during onboarding and basket setup — collated
-                by store &amp; area to guide your next partnerships.
-              </p>
-            </div>
+          <div>
+            <h2 className={styles.cardTitle}>
+              Requested partner stores ({requests.length})
+            </h2>
+            <p className={styles.hint}>
+              Submitted by women during onboarding and basket setup — collated by
+              store &amp; area to guide your next partnerships.
+            </p>
           </div>
 
-          {requests.map((req) => (
-            <div
-              key={
-                req.placeId
-                  ? `place:${req.placeId}`
-                  : `${req.storeNameNormalized}::${req.areaNormalized}`
-              }
-              className={styles.requestRow}
-            >
-              <div>
-                <strong>{req.storeName}</strong> · {req.area}
-                {req.city ? `, ${req.city}` : ""}{" "}
-                <span className={styles.badgeNeutral}>
-                  {req.count} {req.count === 1 ? "request" : "requests"}
-                </span>
-                {req.formattedAddress && (
-                  <div className={styles.metaList}>
-                    <span>{req.formattedAddress}</span>
+          {requests.length === 0 ? (
+            <p className={styles.subtitle}>
+              No open store requests right now.
+            </p>
+          ) : (
+            <>
+              <div className={styles.mobileCards}>
+                {requests.map((req) => (
+                  <div
+                    key={
+                      req.placeId
+                        ? `place:${req.placeId}`
+                        : `${req.storeNameNormalized}::${req.areaNormalized}`
+                    }
+                    className={styles.requestRow}
+                  >
+                    <div>
+                      <strong>{req.storeName}</strong> · {req.area}
+                      {req.city ? `, ${req.city}` : ""}{" "}
+                      <span className={styles.badgeNeutral}>
+                        {req.count} {req.count === 1 ? "request" : "requests"}
+                      </span>
+                      {req.formattedAddress && (
+                        <span className={styles.subText}>
+                          {req.formattedAddress}
+                        </span>
+                      )}
+                    </div>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        onClick={() => openAdd(req)}
+                      >
+                        Onboard
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        disabled={isPending}
+                        onClick={() => handleResolveRequest(req, "onboarded")}
+                      >
+                        Mark done
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        disabled={isPending}
+                        onClick={() => handleResolveRequest(req, "dismissed")}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
                   </div>
-                )}
+                ))}
               </div>
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  onClick={() => openAdd(req)}
-                >
-                  Onboard
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={isPending}
-                  onClick={() => handleResolveRequest(req, "onboarded")}
-                >
-                  Mark done
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryBtn}
-                  disabled={isPending}
-                  onClick={() => handleResolveRequest(req, "dismissed")}
-                >
-                  Dismiss
-                </button>
+
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Requested store</th>
+                      <th>Area &amp; city</th>
+                      <th className={styles.numCell}>Requests</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {requests.map((req) => (
+                      <tr
+                        key={
+                          req.placeId
+                            ? `place:${req.placeId}`
+                            : `${req.storeNameNormalized}::${req.areaNormalized}`
+                        }
+                      >
+                        <td>
+                          <strong>{req.storeName}</strong>
+                          {req.formattedAddress && (
+                            <span className={styles.subText}>
+                              {req.formattedAddress}
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          {req.area}
+                          {req.city ? `, ${req.city}` : ""}
+                        </td>
+                        <td className={styles.numCell}>
+                          <span className={styles.badgeNeutral}>
+                            {req.count}
+                          </span>
+                        </td>
+                        <td>
+                          <div className={styles.tableActions}>
+                            <button
+                              type="button"
+                              className={styles.compactPrimaryBtn}
+                              onClick={() => openAdd(req)}
+                            >
+                              Onboard
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.compactBtn}
+                              disabled={isPending}
+                              onClick={() =>
+                                handleResolveRequest(req, "onboarded")
+                              }
+                            >
+                              Mark done
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.compactBtn}
+                              disabled={isPending}
+                              onClick={() =>
+                                handleResolveRequest(req, "dismissed")
+                              }
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
+            </>
+          )}
+        </section>
+      ) : (
+        <section className={styles.card}>
+          <div className={styles.toolbar}>
+            <div className={styles.filterRow} role="group" aria-label="Filter stores by status">
+              {(["all", "active", "disabled"] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  className={
+                    statusFilter === status
+                      ? styles.filterBtnActive
+                      : styles.filterBtn
+                  }
+                  onClick={() => setStatusFilter(status)}
+                >
+                  {status === "all"
+                    ? `All (${stores.length})`
+                    : status === "active"
+                      ? `Active (${activeStoreCount})`
+                      : `Disabled (${stores.length - activeStoreCount})`}
+                </button>
+              ))}
             </div>
-          ))}
+
+            <input
+              type="search"
+              className={styles.searchInput}
+              placeholder="Search store, city, area, or manager email…"
+              aria-label="Search partner stores"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+
+          {filteredStores.length === 0 ? (
+            <p className={styles.subtitle}>
+              No partner stores match this filter.
+            </p>
+          ) : (
+            <>
+              <div className={styles.mobileCards}>
+                {filteredStores.map((store) => (
+                  <article key={store.id} className={styles.requestRow}>
+                    <div className={styles.cardTop}>
+                      <h3 className={styles.cardTitle}>{store.displayName}</h3>
+                      <span
+                        className={
+                          store.active ? styles.badgeOk : styles.badgeWarn
+                        }
+                      >
+                        {store.active ? "Active" : "Disabled"}
+                      </span>
+                    </div>
+
+                    <div className={styles.metaList}>
+                      <span>{store.formattedAddress}</span>
+                      <span>
+                        {store.city} · {store.area}
+                      </span>
+                      <span>
+                        Payout: {store.bankName} ••••{store.bankLast4} · Slots:{" "}
+                        {store.effectiveSlotLimit}
+                      </span>
+                      <span>
+                        Staff: {store.staffEmails.length} ({store.managerEmail})
+                      </span>
+                    </div>
+
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => openEdit(store)}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        disabled={isPending}
+                        onClick={() => handleToggle(store)}
+                      >
+                        {store.active ? "Disable" : "Enable"}
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Partner store</th>
+                      <th>Manager &amp; staff</th>
+                      <th>Payout bank</th>
+                      <th className={styles.numCell}>Slots</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredStores.map((store) => (
+                      <tr key={store.id}>
+                        <td>
+                          <strong>{store.displayName}</strong>
+                          <span className={styles.subText}>
+                            {store.area}, {store.city}
+                          </span>
+                        </td>
+                        <td>
+                          {store.managerEmail}
+                          <span className={styles.subText}>
+                            {store.staffEmails.length} authorized{" "}
+                            {store.staffEmails.length === 1
+                              ? "login"
+                              : "logins"}
+                          </span>
+                        </td>
+                        <td>
+                          {store.bankName} ••••{store.bankLast4}
+                        </td>
+                        <td className={styles.numCell}>
+                          {store.effectiveSlotLimit}
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              store.active ? styles.badgeOk : styles.badgeWarn
+                            }
+                          >
+                            {store.active ? "Active" : "Disabled"}
+                          </span>
+                        </td>
+                        <td>
+                          <div className={styles.tableActions}>
+                            <button
+                              type="button"
+                              className={styles.compactBtn}
+                              onClick={() => openEdit(store)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.compactBtn}
+                              disabled={isPending}
+                              onClick={() => handleToggle(store)}
+                            >
+                              {store.active ? "Disable" : "Enable"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </section>
       )}
-
-      <div className={styles.grid}>
-        {stores.map((store) => (
-          <article key={store.id} className={styles.itemCard}>
-            <div className={styles.cardTop}>
-              <h3 className={styles.cardTitle}>{store.displayName}</h3>
-              <span
-                className={store.active ? styles.badgeOk : styles.badgeWarn}
-              >
-                {store.active ? "Active" : "Disabled"}
-              </span>
-            </div>
-
-            <div className={styles.metaList}>
-              <span>{store.formattedAddress}</span>
-              <span>
-                {store.city} · {store.area}
-              </span>
-              <span>
-                Payout: {store.bankName} ••••{store.bankLast4}
-              </span>
-              <span>
-                Product slots: {store.effectiveSlotLimit}
-                {store.maxProductSlotsOverride !== null
-                  ? " (store override)"
-                  : " (global default)"}
-              </span>
-              <span>
-                Staff logins: {store.staffEmails.length} ({store.managerEmail})
-              </span>
-            </div>
-
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                onClick={() => openEdit(store)}
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                className={styles.secondaryBtn}
-                disabled={isPending}
-                onClick={() => handleToggle(store)}
-              >
-                {store.active ? "Disable" : "Enable"}
-              </button>
-            </div>
-          </article>
-        ))}
-      </div>
     </div>
   );
 }

@@ -1530,6 +1530,9 @@ export function MyListWorkspace({
                   signedToken={null}
                   hideHeader
                   initialSelfBuyOptedIn={profile.selfBuyReminderOptedIn}
+                  initialSelfBuyWhatsappOptedIn={
+                    initialHistory.selfBuyWhatsappOptedIn
+                  }
                   onGoToHistory={() => selectSection("history")}
                 />
               ) : (

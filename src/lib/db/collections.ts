@@ -155,9 +155,11 @@ export interface RecipientProfileDocument {
   showTopCarerPublicly?: boolean;
   /** Who pays for her basket. Defaults to "friends_family" when unset. */
   basketFundingMode?: BasketFundingMode;
-  /** Opt-in (off by default) for "Buy it for myself" email reminders 10 days before ship date. */
+  /** Opt-in (off by default) for "Set aside for myself" cycle reminders (email + optional WhatsApp). */
   selfBuyReminderConsent?: {
     optedIn: boolean;
+    /** Defaults to true when optedIn is true and phone is saved; can be disabled independently. */
+    whatsappOptedIn?: boolean;
     textVersion: string;
     consentedAt: Date;
     cancelledAt: Date | null;
@@ -623,7 +625,12 @@ export interface OrderDocument {
   personalShopperStoreName?: string | null;
   totalKobo: number;
   snapshot: OrderFeeSnapshot;
-  reminderConsent: { given: boolean; textVersion: string; at: Date } | null;
+  reminderConsent: {
+    given: boolean;
+    textVersion: string;
+    at: Date;
+    whatsappPhone?: string | null;
+  } | null;
   provider: string;
   providerSessionId: string | null;
   createdAt: Date;
@@ -667,6 +674,8 @@ export interface ReminderConsentDocument {
   orderId: string;
   email: string;
   emailNormalized?: string;
+  /** Optional WhatsApp phone captured when giver opts into WhatsApp cycle reminders (private). */
+  whatsappPhone?: string | null;
   ownerUserId: string;
   /** Product IDs the giver paid for last time, used for one-tap "Fill basket". */
   lastProductIds?: string[];

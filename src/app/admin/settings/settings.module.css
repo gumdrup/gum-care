@@ -25,10 +25,50 @@
   max-width: 68ch;
 }
 
-.layoutStack {
+.layoutStack,
+.stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+}
+
+.tabBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  padding-bottom: var(--space-2);
+}
+
+.tabBtn,
+.tabBtnActive {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tabBtn {
+  background-color: transparent;
+  color: var(--color-text-muted);
+}
+
+.tabBtn:hover {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+.tabBtnActive {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-weight: 600;
 }
 
 .form {
@@ -45,7 +85,7 @@
 
 .card {
   background-color: var(--color-surface);
-  border-radius: var(--radius-lg);
+  border-radius: 4px;
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
@@ -55,31 +95,86 @@
 
 .cardHeader {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .cardTitle {
+  margin: 0;
   font-size: 1.125rem;
   font-weight: 500;
 }
 
-.cardHint {
-  font-size: 0.875rem;
-  color: var(--color-text-muted);
+.appliesTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-.fieldGroup {
+.cardHint,
+.cardDesc {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.fieldGroup,
+.field {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
 }
 
-.twoColFields {
+.twoColFields,
+.fieldGrid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+.tierRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background-color: var(--color-bg);
+  border-radius: 4px;
+  align-items: end;
+}
+
+.secondaryButton {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.88rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.submitRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background-color: var(--color-surface);
+  border-radius: 4px;
 }
 
 .label {
@@ -232,19 +327,21 @@
   cursor: not-allowed;
 }
 
-.bannerWarning {
+.bannerWarning,
+.errorBanner {
   background-color: var(--color-warning-bg);
   color: var(--color-warning-text);
-  border-radius: var(--radius-md);
+  border-radius: 4px;
   padding: var(--space-4);
   font-weight: 500;
   font-size: 0.925rem;
 }
 
-.bannerSuccess {
+.bannerSuccess,
+.successBanner {
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
-  border-radius: var(--radius-md);
+  border-radius: 4px;
   padding: var(--space-4);
   font-weight: 500;
   font-size: 0.925rem;
@@ -316,8 +413,13 @@
 }
 
 @media (min-width: 520px) {
-  .twoColFields {
+  .twoColFields,
+  .fieldGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tierRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   }
 }
 

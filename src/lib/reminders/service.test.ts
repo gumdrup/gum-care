@@ -17,6 +17,12 @@ import type {
   SelfBuyReminderEmailPayload,
 } from "./channel";
 import {
+  WHATSAPP_TEMPLATES,
+  type WhatsAppAlertPayload,
+  type WhatsAppSender,
+} from "@/lib/notifications/whatsapp";
+import { createWhatsAppReminderChannel } from "./whatsapp-channel";
+import {
   confirmCancelReminder,
   inspectCancelToken,
   processDueReminders,
@@ -29,9 +35,12 @@ const SECRET = "test-reminder-secret-32-characters";
 
 function makeReminderFixture(options: {
   selfBuyOptedIn?: boolean;
+  selfBuyWhatsappOptedIn?: boolean;
+  giverWhatsappPhone?: string | null;
   basketFundingMode?: BasketFundingMode;
   giftedCount?: number;
   nowIso?: string;
+  enableWhatsapp?: boolean;
 } = {}) {
   // lastPeriodStartDate = 2026-11-01 + 28d = 2026-11-29 (Sun).
   // shipDateDaysBeforePeriod=3 -> 2026-11-26 (Thu), snapped to Fri 2026-11-27.
@@ -62,6 +71,9 @@ function makeReminderFixture(options: {
       selfBuyReminderConsent: options.selfBuyOptedIn
         ? {
             optedIn: true,
+            ...(options.selfBuyWhatsappOptedIn !== undefined
+              ? { whatsappOptedIn: options.selfBuyWhatsappOptedIn }
+              : {}),
             textVersion: "2026-11-self-buy-v1",
             consentedAt: new Date("2026-11-01T10:00:00.000Z"),
             cancelledAt: null,
@@ -94,6 +106,7 @@ function makeReminderFixture(options: {
       orderId: "ord-prev-1",
       email: "tunde@example.com",
       emailNormalized: "tunde@example.com",
+      whatsappPhone: options.giverWhatsappPhone ?? null,
       ownerUserId: "user-ada",
       lastProductIds: ["prod-1"],
       textVersion: "2026-11-v1",
@@ -154,7 +167,7 @@ function makeReminderFixture(options: {
       );
     },
     async recordDeliveryOnce(doc: ReminderDeliveryDocument) {
-      const key = `${doc.packageId}::${doc.kind}::${doc.recipientEmailNormalized}`;
+      const key = `${doc.packageId}::${doc.kind}::${doc.channel}::${doc.recipientEmailNormalized}`;
       if (deliveryKeys.has(key)) return false;
       deliveryKeys.add(key);
       return true;
@@ -203,9 +216,21 @@ function makeReminderFixture(options: {
     useCache: false,
   };
 
+  const sentWhatsapp: WhatsAppAlertPayload[] = [];
+  const whatsappSender: WhatsAppSender = {
+    async send(payload) {
+      sentWhatsapp.push(payload);
+      return { sent: true, provider: "meta_cloud_api", messageId: "wamid.test" };
+    },
+  };
+  const whatsappChannel = options.enableWhatsapp
+    ? createWhatsAppReminderChannel({ sender: whatsappSender, configured: true })
+    : createWhatsAppReminderChannel({ sender: whatsappSender, configured: false });
+
   const deps: ReminderServiceDeps = {
     store,
     channel,
+    whatsappChannel,
     settingsDeps,
     tokenSecret: SECRET,
     appOrigin: "https://gumdrup.com",
@@ -216,6 +241,7 @@ function makeReminderFixture(options: {
     deps,
     sentGiver,
     sentSelfBuy,
+    sentWhatsapp,
     getConsents: () => consents,
     clearDeliveries: () => deliveryKeys.clear(),
   };
@@ -332,5 +358,61 @@ describe("Phase 5 scheduled reminders & safe cancellation", () => {
     const bothRes = await processDueReminders(both.deps);
     expect(bothRes.giverRemindersSent).toBe(1);
     expect(bothRes.selfBuyRemindersSent).toBe(1);
+  });
+
+  it("Phase Delta: dispatches Meta WhatsApp templates alongside email for both giver and owner, deduplicates per channel, and respects WhatsApp opt-out", async () => {
+    const multi = makeReminderFixture({
+      basketFundingMode: "both",
+      selfBuyOptedIn: true,
+      selfBuyWhatsappOptedIn: true,
+      giverWhatsappPhone: "+2348091112222",
+      giftedCount: 1,
+      enableWhatsapp: true,
+    });
+
+    const first = await processDueReminders(multi.deps);
+    expect(first.giverRemindersSent).toBe(1);
+    expect(first.selfBuyRemindersSent).toBe(1);
+    expect(first.giverWhatsappRemindersSent).toBe(1);
+    expect(first.selfBuyWhatsappRemindersSent).toBe(1);
+    expect(multi.sentWhatsapp).toHaveLength(2);
+
+    const giverWa = multi.sentWhatsapp.find(
+      (msg) => msg.templateName === WHATSAPP_TEMPLATES.giverCycleReminder,
+    );
+    const ownerWa = multi.sentWhatsapp.find(
+      (msg) => msg.templateName === WHATSAPP_TEMPLATES.ownerCycleReminder,
+    );
+
+    expect(giverWa?.toPhone).toBe("+2348091112222");
+    expect(giverWa?.templateParams).toHaveLength(4);
+    expect(giverWa?.templateParams?.[0]).toBe("Ada");
+    expect(giverWa?.templateParams?.[3]).toContain("https://gumdrup.com/ada?fill=");
+
+    expect(ownerWa?.toPhone).toBe("+2348031234567");
+    expect(ownerWa?.templateParams).toHaveLength(4);
+    expect(ownerWa?.templateParams?.[0]).toBe("Ada");
+    expect(ownerWa?.templateParams?.[1]).toBe("1 item");
+    expect(ownerWa?.templateParams?.[3]).toContain("https://gumdrup.com/self-buy?token=");
+
+    // Repeat cron run is strictly idempotent across both email & WhatsApp
+    const repeat = await processDueReminders(multi.deps);
+    expect(repeat.giverRemindersSent).toBe(0);
+    expect(repeat.selfBuyRemindersSent).toBe(0);
+    expect(repeat.giverWhatsappRemindersSent).toBe(0);
+    expect(repeat.selfBuyWhatsappRemindersSent).toBe(0);
+
+    // Owner opts out of WhatsApp while keeping email reminders -> only email sends
+    const ownerEmailOnly = makeReminderFixture({
+      basketFundingMode: "me",
+      selfBuyOptedIn: true,
+      selfBuyWhatsappOptedIn: false,
+      giftedCount: 0,
+      enableWhatsapp: true,
+    });
+    const emailOnlyRes = await processDueReminders(ownerEmailOnly.deps);
+    expect(emailOnlyRes.selfBuyRemindersSent).toBe(1);
+    expect(emailOnlyRes.selfBuyWhatsappRemindersSent).toBe(0);
+    expect(ownerEmailOnly.sentWhatsapp).toHaveLength(0);
   });
 });

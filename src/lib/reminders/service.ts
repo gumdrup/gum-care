@@ -21,6 +21,10 @@ import {
   type ReminderChannel,
 } from "./channel";
 import {
+  createWhatsAppReminderChannel,
+  type WhatsAppReminderChannel,
+} from "./whatsapp-channel";
+import {
   createReminderToken,
   verifyReminderToken,
   type CancelReminderTokenPayload,
@@ -207,6 +211,8 @@ export function createMongoReminderStore(): ReminderStore {
 export interface ReminderServiceDeps {
   store?: ReminderStore;
   channel?: ReminderChannel;
+  /** Optional WhatsApp reminder channel (defaults to Meta Cloud API when configured). */
+  whatsappChannel?: WhatsAppReminderChannel | null;
   settingsDeps?: SettingsServiceDeps;
   tokenSecret?: string;
   appOrigin?: string;
@@ -260,9 +266,16 @@ export async function processDueReminders(
   checkedProfiles: number;
   giverRemindersSent: number;
   selfBuyRemindersSent: number;
+  giverWhatsappRemindersSent: number;
+  selfBuyWhatsappRemindersSent: number;
 }> {
   const store = deps.store ?? createMongoReminderStore();
   const channel = deps.channel ?? createSmtpReminderChannel();
+  const whatsappChannel =
+    deps.whatsappChannel !== undefined
+      ? deps.whatsappChannel
+      : createWhatsAppReminderChannel();
+  const whatsappActive = Boolean(whatsappChannel && whatsappChannel.isConfigured());
   const now = (deps.now ?? (() => new Date()))();
   const todayLagos = lagosDate(now);
   const settings = await getSettings(deps.settingsDeps);
@@ -271,6 +284,8 @@ export async function processDueReminders(
   const profiles = await store.listReadyProfiles();
   let giverRemindersSent = 0;
   let selfBuyRemindersSent = 0;
+  let giverWhatsappRemindersSent = 0;
+  let selfBuyWhatsappRemindersSent = 0;
 
   for (const profile of profiles) {
     if (!isProfileReadyForDelivery(profile)) {
@@ -361,15 +376,6 @@ export async function processDueReminders(
         if (!emailNorm || seenGivers.has(emailNorm)) continue;
         seenGivers.add(emailNorm);
 
-        const first = await store.recordDeliveryOnce({
-          packageId,
-          kind: "giver",
-          recipientEmailNormalized: emailNorm,
-          channel: channel.name,
-          sentAt: now,
-        });
-        if (!first) continue;
-
         const lastProducts =
           consent.lastProductIds && consent.lastProductIds.length > 0
             ? consent.lastProductIds
@@ -409,61 +415,124 @@ export async function processDueReminders(
           recipientDisplayName: readyProfile.name,
         });
 
-        await channel.sendGiverReminder({
-          recipientEmail: consent.email,
-          recipientDisplayName: readyProfile.name,
-          shipDate: schedule.shipDate,
-          giftingCutoffDate: schedule.giftingCutoffDate,
-          streakMessage: streak.message,
-          fillBasketUrl: `${origin}/${encodeURIComponent(readyProfile.username)}?fill=${encodeURIComponent(fillToken)}`,
-          cancelUrl: `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`,
+        const fillBasketUrl = `${origin}/${encodeURIComponent(readyProfile.username)}?fill=${encodeURIComponent(fillToken)}`;
+        const cancelUrl = `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`;
+
+        const firstEmail = await store.recordDeliveryOnce({
+          packageId,
+          kind: "giver",
+          recipientEmailNormalized: emailNorm,
+          channel: channel.name,
+          sentAt: now,
         });
-        giverRemindersSent += 1;
+        if (firstEmail) {
+          await channel.sendGiverReminder({
+            recipientEmail: consent.email,
+            recipientDisplayName: readyProfile.name,
+            shipDate: schedule.shipDate,
+            giftingCutoffDate: schedule.giftingCutoffDate,
+            streakMessage: streak.message,
+            fillBasketUrl,
+            cancelUrl,
+          });
+          giverRemindersSent += 1;
+        }
+
+        const giverWhatsappPhone = consent.whatsappPhone?.trim();
+        if (whatsappActive && whatsappChannel && giverWhatsappPhone) {
+          const firstWhatsapp = await store.recordDeliveryOnce({
+            packageId,
+            kind: "giver",
+            recipientEmailNormalized: emailNorm,
+            channel: whatsappChannel.name,
+            sentAt: now,
+          });
+          if (firstWhatsapp) {
+            const waResult = await whatsappChannel.sendGiverReminder({
+              toPhone: giverWhatsappPhone,
+              recipientDisplayName: readyProfile.name,
+              giftingCutoffDate: schedule.giftingCutoffDate,
+              streakMessage: streak.message,
+              fillBasketUrl,
+            });
+            if (waResult.sent) {
+              giverWhatsappRemindersSent += 1;
+            }
+          }
+        }
       }
     }
 
-    // 2. Owner "Buy it for myself" reminder (only when fundingMode is "me" or "both", opt-in only, skipped if full).
+    // 2. Owner "Set aside for myself" reminder (only when fundingMode is "me" or "both", opt-in only, skipped if full).
     if (allowOwnerReminders) {
       const ownerEmail = await store.findUserEmailById(profile.userId);
       if (ownerEmail) {
         const ownerEmailNorm = ownerEmail.trim().toLowerCase();
-        const first = await store.recordDeliveryOnce({
+        const unpaidItemCount = Math.max(1, listCount - giftedCount);
+        const selfBuyToken = createReminderToken(
+          {
+            purpose: "self_buy",
+            username: readyProfile.username ?? "",
+            ownerUserId: profile.userId,
+            ownerEmail,
+          },
+          { secret: deps.tokenSecret, now },
+        );
+        const cancelToken = createReminderToken(
+          {
+            purpose: "cancel_reminder",
+            kind: "owner",
+            ownerUserId: profile.userId,
+            email: ownerEmail,
+          },
+          { secret: deps.tokenSecret, now },
+        );
+        const selfBuyUrl = `${origin}/self-buy?token=${encodeURIComponent(selfBuyToken)}`;
+        const cancelUrl = `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`;
+
+        const firstEmail = await store.recordDeliveryOnce({
           packageId,
           kind: "owner",
           recipientEmailNormalized: ownerEmailNorm,
           channel: channel.name,
           sentAt: now,
         });
-        if (first) {
-          const selfBuyToken = createReminderToken(
-            {
-              purpose: "self_buy",
-              username: readyProfile.username ?? "",
-              ownerUserId: profile.userId,
-              ownerEmail,
-            },
-            { secret: deps.tokenSecret, now },
-          );
-          const cancelToken = createReminderToken(
-            {
-              purpose: "cancel_reminder",
-              kind: "owner",
-              ownerUserId: profile.userId,
-              email: ownerEmail,
-            },
-            { secret: deps.tokenSecret, now },
-          );
-
+        if (firstEmail) {
           await channel.sendSelfBuyReminder({
             recipientEmail: ownerEmail,
             ownerDisplayName: readyProfile.name,
             shipDate: schedule.shipDate,
             giftingCutoffDate: schedule.giftingCutoffDate,
-            unpaidItemCount: Math.max(1, listCount - giftedCount),
-            selfBuyUrl: `${origin}/self-buy?token=${encodeURIComponent(selfBuyToken)}`,
-            cancelUrl: `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`,
+            unpaidItemCount,
+            selfBuyUrl,
+            cancelUrl,
           });
           selfBuyRemindersSent += 1;
+        }
+
+        const ownerWhatsappAllowed =
+          profile.selfBuyReminderConsent?.whatsappOptedIn !== false;
+        const ownerPhone = profile.phone?.trim();
+        if (whatsappActive && whatsappChannel && ownerWhatsappAllowed && ownerPhone) {
+          const firstWhatsapp = await store.recordDeliveryOnce({
+            packageId,
+            kind: "owner",
+            recipientEmailNormalized: ownerEmailNorm,
+            channel: whatsappChannel.name,
+            sentAt: now,
+          });
+          if (firstWhatsapp) {
+            const waResult = await whatsappChannel.sendSelfBuyReminder({
+              toPhone: ownerPhone,
+              ownerDisplayName: readyProfile.name,
+              giftingCutoffDate: schedule.giftingCutoffDate,
+              unpaidItemCount,
+              selfBuyUrl,
+            });
+            if (waResult.sent) {
+              selfBuyWhatsappRemindersSent += 1;
+            }
+          }
         }
       }
     }
@@ -473,6 +542,8 @@ export async function processDueReminders(
     checkedProfiles: profiles.length,
     giverRemindersSent,
     selfBuyRemindersSent,
+    giverWhatsappRemindersSent,
+    selfBuyWhatsappRemindersSent,
   };
 }
 

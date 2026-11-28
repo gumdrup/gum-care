@@ -74,6 +74,7 @@ export interface OwnerHistoryView {
   displayName: string;
   showTopCarerPublicly: boolean;
   selfBuyOptedIn: boolean;
+  selfBuyWhatsappOptedIn?: boolean;
   topCarer: {
     displayName: string;
     cyclesCount: number;
@@ -458,14 +459,19 @@ export async function getOwnerHistory(
 
   const topCarer = computeTopCarer(toCycleEvents(packages, orders));
 
+  const selfBuyOptedIn = Boolean(
+    profile?.selfBuyReminderConsent?.optedIn &&
+      !profile.selfBuyReminderConsent.cancelledAt,
+  );
+
   return {
     username: profile?.username ?? null,
     displayName: profile?.name ?? "",
     showTopCarerPublicly: Boolean(profile?.showTopCarerPublicly),
-    selfBuyOptedIn: Boolean(
-      profile?.selfBuyReminderConsent?.optedIn &&
-        !profile.selfBuyReminderConsent.cancelledAt,
-    ),
+    selfBuyOptedIn,
+    selfBuyWhatsappOptedIn:
+      selfBuyOptedIn &&
+      profile?.selfBuyReminderConsent?.whatsappOptedIn !== false,
     topCarer: topCarer
       ? { displayName: topCarer.displayName, cyclesCount: topCarer.cyclesCount }
       : null,
@@ -475,7 +481,11 @@ export async function getOwnerHistory(
 
 export async function updateOwnerPreferences(
   ownerUserId: string,
-  input: { showTopCarerPublicly?: boolean; selfBuyOptedIn?: boolean },
+  input: {
+    showTopCarerPublicly?: boolean;
+    selfBuyOptedIn?: boolean;
+    selfBuyWhatsappOptedIn?: boolean;
+  },
   deps: RecordsServiceDeps = {},
 ): Promise<OwnerHistoryView> {
   const store = deps.store ?? createMongoRecordsStore();
@@ -489,24 +499,37 @@ export async function updateOwnerPreferences(
     patch.showTopCarerPublicly = input.showTopCarerPublicly;
   }
 
-  if (typeof input.selfBuyOptedIn === "boolean") {
-    if (input.selfBuyOptedIn) {
-      const existing = await store.findProfileByUserId(ownerUserId);
-      if (existing && effectiveBasketFundingMode(existing) === "friends_family") {
-        patch.basketFundingMode = "both";
-      }
+  if (
+    typeof input.selfBuyOptedIn === "boolean" ||
+    typeof input.selfBuyWhatsappOptedIn === "boolean"
+  ) {
+    const existing = await store.findProfileByUserId(ownerUserId);
+    const prevConsent = existing?.selfBuyReminderConsent ?? null;
+    const nextOptedIn =
+      typeof input.selfBuyOptedIn === "boolean"
+        ? input.selfBuyOptedIn
+        : Boolean(prevConsent?.optedIn && !prevConsent.cancelledAt);
+    const nextWhatsapp =
+      typeof input.selfBuyWhatsappOptedIn === "boolean"
+        ? input.selfBuyWhatsappOptedIn
+        : prevConsent?.whatsappOptedIn !== false;
+
+    if (nextOptedIn && existing && effectiveBasketFundingMode(existing) === "friends_family") {
+      patch.basketFundingMode = "both";
     }
-    patch.selfBuyReminderConsent = input.selfBuyOptedIn
+    patch.selfBuyReminderConsent = nextOptedIn
       ? {
           optedIn: true,
+          whatsappOptedIn: nextWhatsapp,
           textVersion: SELF_BUY_CONSENT_VERSION,
-          consentedAt: now,
+          consentedAt: prevConsent?.consentedAt ?? now,
           cancelledAt: null,
         }
       : {
           optedIn: false,
+          whatsappOptedIn: false,
           textVersion: SELF_BUY_CONSENT_VERSION,
-          consentedAt: now,
+          consentedAt: prevConsent?.consentedAt ?? now,
           cancelledAt: now,
         };
   }

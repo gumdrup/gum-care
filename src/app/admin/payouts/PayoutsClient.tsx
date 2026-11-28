@@ -26,10 +26,13 @@ function formatDateTime(iso: string): string {
   }).format(d);
 }
 
+type PayoutTab = "pending" | "history";
+
 export function PayoutsClient({
   initialPendingGroups,
   initialSettledPayouts,
 }: PayoutsClientProps) {
+  const [activeTab, setActiveTab] = useState<PayoutTab>("pending");
   const [pendingGroups, setPendingGroups] =
     useState<AdminPendingStorePayoutGroupDto[]>(initialPendingGroups);
   const [settledPayouts, setSettledPayouts] =
@@ -44,6 +47,18 @@ export function PayoutsClient({
 
   const totalPendingKobo = pendingGroups.reduce(
     (sum, g) => sum + g.pendingTotalKobo,
+    0,
+  );
+  const totalSettledKobo = settledPayouts.reduce(
+    (sum, b) => sum + b.totalAmountKobo,
+    0,
+  );
+  const pendingSalesCount = pendingGroups.reduce(
+    (sum, g) => sum + g.pendingCount,
+    0,
+  );
+  const pendingDeliveriesCount = pendingGroups.reduce(
+    (sum, g) => sum + g.pendingDeliveryCount,
     0,
   );
 
@@ -74,14 +89,39 @@ export function PayoutsClient({
 
   return (
     <div className={styles.wrapper}>
-      <div className={styles.toolbar}>
-        <p className={styles.subtitle}>
-          Partner stores receive <strong>100% of redeemed retail spend</strong>{" "}
-          (0% commission). Pending across {pendingGroups.length}{" "}
-          {pendingGroups.length === 1 ? "store" : "stores"}:{" "}
-          <strong>{formatKobo(totalPendingKobo)}</strong>
-        </p>
-      </div>
+      {/* Summary KPI Strip */}
+      <section className={styles.kpiStrip} aria-label="Payout totals">
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Pending settlement</span>
+          <strong className={styles.kpiValue}>
+            {formatKobo(totalPendingKobo)}
+          </strong>
+          <span className={styles.kpiMeta}>
+            {pendingSalesCount} {pendingSalesCount === 1 ? "sale" : "sales"} ·{" "}
+            {pendingDeliveriesCount}{" "}
+            {pendingDeliveriesCount === 1 ? "delivery" : "deliveries"}
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Stores awaiting payout</span>
+          <strong className={styles.kpiValue}>{pendingGroups.length}</strong>
+          <span className={styles.kpiMeta}>
+            Grouped per store for single bank transfer
+          </span>
+        </article>
+
+        <article className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>Settled to date</span>
+          <strong className={styles.kpiValue}>
+            {formatKobo(totalSettledKobo)}
+          </strong>
+          <span className={styles.kpiMeta}>
+            {settledPayouts.length} recorded{" "}
+            {settledPayouts.length === 1 ? "batch" : "batches"}
+          </span>
+        </article>
+      </section>
 
       {error && (
         <p className={styles.bannerWarn} role="alert">
@@ -94,40 +134,90 @@ export function PayoutsClient({
         </p>
       )}
 
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>
-          Pending store payouts ({pendingGroups.length})
-        </h2>
+      {/* Segmented Tab Bar */}
+      <div className={styles.tabBar} role="tablist" aria-label="Payout views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "pending"}
+          className={
+            activeTab === "pending" ? styles.tabBtnActive : styles.tabBtn
+          }
+          onClick={() => setActiveTab("pending")}
+        >
+          Pending Settlement ({pendingGroups.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "history"}
+          className={
+            activeTab === "history" ? styles.tabBtnActive : styles.tabBtn
+          }
+          onClick={() => setActiveTab("history")}
+        >
+          Settled History ({settledPayouts.length})
+        </button>
+      </div>
 
-        {pendingGroups.length === 0 ? (
-          <p className={styles.subtitle}>
-            All completed Care Pass redemptions have been paid out.
-          </p>
+      {activeTab === "pending" ? (
+        pendingGroups.length === 0 ? (
+          <section className={styles.card}>
+            <h2 className={styles.cardTitle}>All stores are settled</h2>
+            <p className={styles.subtitle}>
+              Every completed Care Pass redemption and Personal Shopper delivery
+              has been paid out.
+            </p>
+          </section>
         ) : (
-          <div className={styles.grid}>
+          <div className={styles.twoCol}>
             {pendingGroups.map((group) => {
               const revealed = Boolean(revealedBanks[group.storeId]);
+              const tillSpendKobo =
+                group.pendingTotalKobo - group.pendingConciergeAllowanceKobo;
               return (
-                <article key={group.storeId} className={styles.itemCard}>
+                <article key={group.storeId} className={styles.card}>
                   <div className={styles.cardTop}>
-                    <h3 className={styles.cardTitle}>{group.storeName}</h3>
+                    <div>
+                      <h2 className={styles.cardTitle}>{group.storeName}</h2>
+                      <span className={styles.hint}>
+                        {group.bankName} ••••{group.bankLast4}
+                      </span>
+                    </div>
                     <span className={styles.badgeWarn}>
-                      {formatKobo(group.pendingTotalKobo)}
+                      {formatKobo(group.pendingTotalKobo)} due
                     </span>
                   </div>
 
-                  <div className={styles.metaList}>
-                    <span>
-                      {group.pendingCount} verified{" "}
-                      {group.pendingCount === 1 ? "redemption" : "redemptions"}
-                      {group.pendingDeliveryCount > 0
-                        ? ` · ${group.pendingDeliveryCount} Personal Shopper ${group.pendingDeliveryCount === 1 ? "delivery" : "deliveries"} (${formatKobo(group.pendingConciergeAllowanceKobo)})`
-                        : ""}
-                    </span>
-                    <span>
-                      Bank: {group.bankName} ••••{group.bankLast4}
-                    </span>
-                    {group.bankDetails && (
+                  <div className={styles.breakdownGrid}>
+                    <div className={styles.breakdownCell}>
+                      <span className={styles.kpiLabel}>Till spend (100%)</span>
+                      <strong>{formatKobo(tillSpendKobo)}</strong>
+                      <span className={styles.hint}>
+                        {group.pendingCount}{" "}
+                        {group.pendingCount === 1
+                          ? "redemption"
+                          : "redemptions"}
+                      </span>
+                    </div>
+                    <div className={styles.breakdownCell}>
+                      <span className={styles.kpiLabel}>
+                        Concierge &amp; delivery
+                      </span>
+                      <strong>
+                        {formatKobo(group.pendingConciergeAllowanceKobo)}
+                      </strong>
+                      <span className={styles.hint}>
+                        {group.pendingDeliveryCount}{" "}
+                        {group.pendingDeliveryCount === 1
+                          ? "delivery"
+                          : "deliveries"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {group.bankDetails && (
+                    <div className={styles.form} style={{ gap: "10px" }}>
                       <div>
                         <button
                           type="button"
@@ -139,25 +229,18 @@ export function PayoutsClient({
                             }))
                           }
                         >
-                          {revealed ? "Hide bank account" : "Reveal bank account"}
+                          {revealed ? "Hide bank account" : "Reveal bank details"}
                         </button>
-                        {revealed && (
-                          <div
-                            className={styles.metaList}
-                            style={{ marginTop: "8px" }}
-                          >
-                            <span>
-                              <strong>{group.bankDetails.bankName}</strong>
-                            </span>
-                            <span>
-                              Account: {group.bankDetails.accountNumber}
-                            </span>
-                            <span>Name: {group.bankDetails.accountName}</span>
-                          </div>
-                        )}
                       </div>
-                    )}
-                  </div>
+                      {revealed && (
+                        <div className={styles.bankRevealBox}>
+                          <strong>{group.bankDetails.bankName}</strong>
+                          <span>Account: {group.bankDetails.accountNumber}</span>
+                          <span>Name: {group.bankDetails.accountName}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className={styles.field}>
                     <label
@@ -197,41 +280,90 @@ export function PayoutsClient({
               );
             })}
           </div>
-        )}
-      </section>
+        )
+      ) : (
+        <section className={styles.card}>
+          <div className={styles.cardTop}>
+            <h2 className={styles.cardTitle}>
+              Settled payout batches ({settledPayouts.length})
+            </h2>
+          </div>
 
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>
-          Settled payout history ({settledPayouts.length})
-        </h2>
-        {settledPayouts.length === 0 ? (
-          <p className={styles.subtitle}>No store payouts recorded yet.</p>
-        ) : (
-          settledPayouts.map((batch) => (
-            <div key={batch.id} className={styles.requestRow}>
-              <div>
-                <strong>{batch.storeName}</strong> ·{" "}
-                <span className={styles.badgeOk}>
-                  {formatKobo(batch.totalAmountKobo)}
-                </span>
-                <div className={styles.metaList}>
-                  <span>
-                    Ref: {batch.bankTransferReference} · {batch.redemptionCount}{" "}
-                    {batch.redemptionCount === 1 ? "sale" : "sales"}
-                    {batch.deliveryCount > 0
-                      ? ` · ${batch.deliveryCount} ${batch.deliveryCount === 1 ? "delivery" : "deliveries"}`
-                      : ""}{" "}
-                    · {formatDateTime(batch.paidAt)}
-                  </span>
-                </div>
+          {settledPayouts.length === 0 ? (
+            <p className={styles.subtitle}>No store payouts recorded yet.</p>
+          ) : (
+            <>
+              <div className={styles.mobileCards}>
+                {settledPayouts.map((batch) => (
+                  <article key={batch.id} className={styles.requestRow}>
+                    <div>
+                      <strong>{batch.storeName}</strong> ·{" "}
+                      <span className={styles.badgeOk}>
+                        {formatKobo(batch.totalAmountKobo)}
+                      </span>
+                      <div className={styles.metaList}>
+                        <span>
+                          Ref: {batch.bankTransferReference} ·{" "}
+                          {batch.redemptionCount}{" "}
+                          {batch.redemptionCount === 1 ? "sale" : "sales"}
+                          {batch.deliveryCount > 0
+                            ? ` · ${batch.deliveryCount} ${batch.deliveryCount === 1 ? "delivery" : "deliveries"}`
+                            : ""}
+                        </span>
+                        <span>
+                          {batch.bankName} ••••{batch.bankLast4} ·{" "}
+                          {formatDateTime(batch.paidAt)}
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                ))}
               </div>
-              <span className={styles.badgeNeutral}>
-                {batch.bankName} ••••{batch.bankLast4}
-              </span>
-            </div>
-          ))
-        )}
-      </section>
+
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Partner store</th>
+                      <th>Activity</th>
+                      <th>Bank account</th>
+                      <th>Transfer reference</th>
+                      <th>Settled at</th>
+                      <th className={styles.numCell}>Amount paid</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {settledPayouts.map((batch) => (
+                      <tr key={batch.id}>
+                        <td>
+                          <strong>{batch.storeName}</strong>
+                        </td>
+                        <td>
+                          {batch.redemptionCount}{" "}
+                          {batch.redemptionCount === 1 ? "sale" : "sales"}
+                          {batch.deliveryCount > 0
+                            ? ` · ${batch.deliveryCount} ${batch.deliveryCount === 1 ? "delivery" : "deliveries"}`
+                            : ""}
+                        </td>
+                        <td>
+                          {batch.bankName} ••••{batch.bankLast4}
+                        </td>
+                        <td>{batch.bankTransferReference}</td>
+                        <td>{formatDateTime(batch.paidAt)}</td>
+                        <td className={styles.numCell}>
+                          <span className={styles.badgeOk}>
+                            {formatKobo(batch.totalAmountKobo)}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

@@ -11,6 +11,8 @@
 
 export const WHATSAPP_TEMPLATES = {
   newDelivery: "gumdrup_new_delivery",
+  ownerCycleReminder: "gumdrup_owner_cycle_reminder",
+  giverCycleReminder: "gumdrup_giver_cycle_reminder",
 } as const;
 
 export type WhatsAppTemplateName =

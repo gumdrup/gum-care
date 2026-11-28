@@ -19,6 +19,7 @@ export interface OwnerHistoryHandlerDeps {
 const preferencesSchema = z.object({
   showTopCarerPublicly: z.boolean().optional(),
   selfBuyOptedIn: z.boolean().optional(),
+  selfBuyWhatsappOptedIn: z.boolean().optional(),
 });
 
 export async function handleGetOwnerHistory(

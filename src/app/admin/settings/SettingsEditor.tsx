@@ -123,11 +123,14 @@ function formatTimestamp(iso: string): string {
   }
 }
 
+type SettingsTab = "pricing" | "stores" | "cycle" | "audit";
+
 export function SettingsEditor({
   initialSettings,
   initialAuditLogs,
 }: SettingsEditorProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<SettingsTab>("pricing");
   const [draft, setDraft] = useState<FormDraft>(() => toDraft(initialSettings));
   const [auditLogs, setAuditLogs] =
     useState<SerializedAuditEntry[]>(initialAuditLogs);
@@ -229,181 +232,238 @@ export function SettingsEditor({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className={styles.form} noValidate>
-        {/* Care Credits Pricing */}
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>Care Credits service charge</h2>
-            <span className={styles.appliesTag}>New contributions</span>
-          </div>
-          <p className={styles.cardDesc}>
-            100% of every gifted item subtotal converts into Care Credits (0%
-            taken from partner stores, ₦0 packaging/delivery fees). Contributors
-            pay this service charge with a minimum floor so gateway fees stay
-            covered on small gifts.
-          </p>
+      {/* Settings Tabs */}
+      <div className={styles.tabBar} role="tablist" aria-label="Settings sections">
+        {(
+          [
+            { id: "pricing", label: "Pricing & Payouts" },
+            { id: "stores", label: "Stores & Baskets" },
+            { id: "cycle", label: "Cycle & Limits" },
+            { id: "audit", label: `Audit Log (${auditLogs.length})` },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={
+              activeTab === tab.id ? styles.tabBtnActive : styles.tabBtn
+            }
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-          <div className={styles.fieldGrid}>
-            <div className={styles.field}>
-              <label htmlFor="service-fee-pct" className={styles.label}>
-                Service charge (%)
-              </label>
-              <input
-                id="service-fee-pct"
-                type="number"
-                step="0.5"
-                min="0"
-                max="30"
-                className={styles.input}
-                value={draft.serviceFeePercent}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    serviceFeePercent: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="service-fee-min" className={styles.label}>
-                Minimum service charge floor (₦)
-              </label>
-              <input
-                id="service-fee-min"
-                type="number"
-                step="50"
-                min="0"
-                className={styles.input}
-                value={draft.serviceFeeMinNaira}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    serviceFeeMinNaira: e.target.value,
-                  }))
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Personal Shopper & Concierge Payouts */}
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>
-              Personal Shopper &amp; Store Concierge
-            </h2>
-            <span className={styles.appliesTag}>
-              New Personal Shopper orders
-            </span>
-          </div>
-          <p className={styles.cardDesc}>
-            Optional single-store doorstep upgrade. Partner stores receive the
-            concierge fee plus the matching distance-tiered flat delivery
-            allowance when marked delivered.
-          </p>
-
-          <div className={styles.fieldGrid}>
-            <div className={styles.field}>
-              <label htmlFor="ps-fee" className={styles.label}>
-                Personal Shopper upgrade fee (₦)
-              </label>
-              <input
-                id="ps-fee"
-                type="number"
-                step="500"
-                min="0"
-                className={styles.input}
-                value={draft.personalShopperFeeNaira}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    personalShopperFeeNaira: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="concierge-fee" className={styles.label}>
-                Store concierge payout (₦)
-              </label>
-              <input
-                id="concierge-fee"
-                type="number"
-                step="500"
-                min="0"
-                className={styles.input}
-                value={draft.storeConciergeFeeNaira}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    storeConciergeFeeNaira: e.target.value,
-                  }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className={styles.field}>
-            <span className={styles.label}>
-              Distance-tiered store delivery allowances
-            </span>
-            <div className={styles.stack} style={{ gap: "10px" }}>
-              {draft.deliveryAllowanceTiers.map((tier, idx) => (
-                <div key={idx} className={styles.fieldGrid}>
-                  <div className={styles.field}>
-                    <label
-                      htmlFor={`tier-km-${idx}`}
-                      className={styles.cardDesc}
-                    >
-                      Up to distance (km)
-                    </label>
-                    <input
-                      id={`tier-km-${idx}`}
-                      type="number"
-                      min="1"
-                      max="200"
-                      className={styles.input}
-                      value={tier.maxKm}
-                      onChange={(e) =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          deliveryAllowanceTiers:
-                            prev.deliveryAllowanceTiers.map((t, i) =>
-                              i === idx ? { ...t, maxKm: e.target.value } : t,
-                            ),
-                        }))
-                      }
-                    />
+      {activeTab !== "audit" && (
+        <form onSubmit={handleSubmit} className={styles.form} noValidate>
+          {activeTab === "pricing" && (
+            <div className={styles.stack}>
+              <div className={styles.cardsGrid}>
+                {/* Care Credits Pricing */}
+                <section className={styles.card}>
+                  <div className={styles.cardHeader}>
+                    <h2 className={styles.cardTitle}>
+                      Care Credits service charge
+                    </h2>
+                    <span className={styles.appliesTag}>New contributions</span>
                   </div>
-                  <div className={styles.field}>
-                    <label
-                      htmlFor={`tier-amt-${idx}`}
-                      className={styles.cardDesc}
-                    >
-                      Flat delivery allowance (₦)
-                    </label>
-                    <div style={{ display: "flex", gap: "8px" }}>
+                  <p className={styles.cardDesc}>
+                    100% of every gifted item subtotal converts into Care Credits
+                    (0% taken from partner stores, ₦0 packaging/delivery fees).
+                    Contributors pay this service charge with a minimum floor.
+                  </p>
+
+                  <div className={styles.fieldGrid}>
+                    <div className={styles.field}>
+                      <label htmlFor="service-fee-pct" className={styles.label}>
+                        Service charge (%)
+                      </label>
                       <input
-                        id={`tier-amt-${idx}`}
+                        id="service-fee-pct"
                         type="number"
-                        step="100"
+                        step="0.5"
                         min="0"
+                        max="30"
                         className={styles.input}
-                        value={tier.allowanceNaira}
+                        value={draft.serviceFeePercent}
                         onChange={(e) =>
                           setDraft((prev) => ({
                             ...prev,
-                            deliveryAllowanceTiers:
-                              prev.deliveryAllowanceTiers.map((t, i) =>
-                                i === idx
-                                  ? { ...t, allowanceNaira: e.target.value }
-                                  : t,
-                              ),
+                            serviceFeePercent: e.target.value,
                           }))
                         }
                       />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="service-fee-min" className={styles.label}>
+                        Minimum floor (₦)
+                      </label>
+                      <input
+                        id="service-fee-min"
+                        type="number"
+                        step="50"
+                        min="0"
+                        className={styles.input}
+                        value={draft.serviceFeeMinNaira}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            serviceFeeMinNaira: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Personal Shopper & Concierge Payouts */}
+                <section className={styles.card}>
+                  <div className={styles.cardHeader}>
+                    <h2 className={styles.cardTitle}>
+                      Personal Shopper &amp; Concierge
+                    </h2>
+                    <span className={styles.appliesTag}>New upgrades</span>
+                  </div>
+                  <p className={styles.cardDesc}>
+                    Optional single-store doorstep upgrade. Partner stores
+                    receive the concierge fee plus the matching distance-tiered
+                    flat delivery allowance on delivery.
+                  </p>
+
+                  <div className={styles.fieldGrid}>
+                    <div className={styles.field}>
+                      <label htmlFor="ps-fee" className={styles.label}>
+                        Customer upgrade fee (₦)
+                      </label>
+                      <input
+                        id="ps-fee"
+                        type="number"
+                        step="500"
+                        min="0"
+                        className={styles.input}
+                        value={draft.personalShopperFeeNaira}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            personalShopperFeeNaira: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="concierge-fee" className={styles.label}>
+                        Store concierge payout (₦)
+                      </label>
+                      <input
+                        id="concierge-fee"
+                        type="number"
+                        step="500"
+                        min="0"
+                        className={styles.input}
+                        value={draft.storeConciergeFeeNaira}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            storeConciergeFeeNaira: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Distance Tiers Card */}
+              <section className={styles.card}>
+                <div className={styles.cardHeader}>
+                  <div>
+                    <h2 className={styles.cardTitle}>
+                      Distance-tiered store delivery allowances
+                    </h2>
+                    <p className={styles.cardDesc}>
+                      Flat rider allowance paid to the partner store based on
+                      straight-line distance to the customer.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        deliveryAllowanceTiers: [
+                          ...prev.deliveryAllowanceTiers,
+                          { maxKm: "35", allowanceNaira: "7500" },
+                        ],
+                      }))
+                    }
+                  >
+                    + Add distance tier
+                  </button>
+                </div>
+
+                <div className={styles.stack} style={{ gap: "10px" }}>
+                  {draft.deliveryAllowanceTiers.map((tier, idx) => (
+                    <div key={idx} className={styles.tierRow}>
+                      <div className={styles.field}>
+                        <label
+                          htmlFor={`tier-km-${idx}`}
+                          className={styles.label}
+                        >
+                          Up to distance (km)
+                        </label>
+                        <input
+                          id={`tier-km-${idx}`}
+                          type="number"
+                          min="1"
+                          max="200"
+                          className={styles.input}
+                          value={tier.maxKm}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              deliveryAllowanceTiers:
+                                prev.deliveryAllowanceTiers.map((t, i) =>
+                                  i === idx ? { ...t, maxKm: e.target.value } : t,
+                                ),
+                            }))
+                          }
+                        />
+                      </div>
+
+                      <div className={styles.field}>
+                        <label
+                          htmlFor={`tier-amt-${idx}`}
+                          className={styles.label}
+                        >
+                          Flat delivery allowance (₦)
+                        </label>
+                        <input
+                          id={`tier-amt-${idx}`}
+                          type="number"
+                          step="100"
+                          min="0"
+                          className={styles.input}
+                          value={tier.allowanceNaira}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              deliveryAllowanceTiers:
+                                prev.deliveryAllowanceTiers.map((t, i) =>
+                                  i === idx
+                                    ? { ...t, allowanceNaira: e.target.value }
+                                    : t,
+                                ),
+                            }))
+                          }
+                        />
+                      </div>
+
                       {draft.deliveryAllowanceTiers.length > 1 && (
                         <button
                           type="button"
@@ -422,295 +482,348 @@ export function SettingsEditor({
                         </button>
                       )}
                     </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-              <div>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      deliveryAllowanceTiers: [
-                        ...prev.deliveryAllowanceTiers,
-                        { maxKm: "35", allowanceNaira: "7500" },
-                      ],
-                    }))
-                  }
-                >
-                  + Add distance tier
-                </button>
+              </section>
+            </div>
+          )}
+
+          {activeTab === "stores" && (
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h2 className={styles.cardTitle}>
+                  Partner stores &amp; basket rules
+                </h2>
+                <span className={styles.appliesTag}>
+                  Store discovery &amp; lists
+                </span>
               </div>
-            </div>
-          </div>
-        </section>
 
-        {/* Partner Stores & Basket Caps */}
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>
-              Partner stores &amp; basket rules
-            </h2>
-            <span className={styles.appliesTag}>Store discovery &amp; lists</span>
-          </div>
-
-          <div className={styles.fieldGrid}>
-            <div className={styles.field}>
-              <label htmlFor="store-radius" className={styles.label}>
-                Store discovery radius (km)
-              </label>
-              <input
-                id="store-radius"
-                type="number"
-                min="1"
-                max="200"
-                className={styles.input}
-                value={draft.storeDiscoveryRadiusKm}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    storeDiscoveryRadiusKm: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="store-slots" className={styles.label}>
-                Default partner store product slots
-              </label>
-              <input
-                id="store-slots"
-                type="number"
-                min="1"
-                max="100"
-                className={styles.input}
-                value={draft.defaultStoreProductSlots}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    defaultStoreProductSlots: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="items-per-list" className={styles.label}>
-                Max items per care basket
-              </label>
-              <input
-                id="items-per-list"
-                type="number"
-                min="1"
-                max="50"
-                className={styles.input}
-                value={draft.itemsPerList}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    itemsPerList: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="items-per-basket" className={styles.label}>
-                Max items per single checkout
-              </label>
-              <input
-                id="items-per-basket"
-                type="number"
-                min="1"
-                max="50"
-                className={styles.input}
-                value={draft.itemsPerBasket}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    itemsPerBasket: e.target.value,
-                  }))
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Cycle Window, Holds & Account Limits */}
-        <section className={styles.card}>
-          <div className={styles.cardHeader}>
-            <h2 className={styles.cardTitle}>
-              Cycle timing, holds &amp; account limits
-            </h2>
-            <span className={styles.appliesTag}>Schedules &amp; checkouts</span>
-          </div>
-
-          <div className={styles.fieldGrid}>
-            <div className={styles.field}>
-              <label htmlFor="cutoff-days" className={styles.label}>
-                Gifting cutoff before period (days)
-              </label>
-              <input
-                id="cutoff-days"
-                type="number"
-                min="0"
-                max="14"
-                className={styles.input}
-                value={draft.giftingCutoffDaysBeforePeriod}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    giftingCutoffDaysBeforePeriod: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="reminder-lead" className={styles.label}>
-                Reminder lead time (days)
-              </label>
-              <input
-                id="reminder-lead"
-                type="number"
-                min="1"
-                max="30"
-                className={styles.input}
-                value={draft.reminderLeadTimeDays}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    reminderLeadTimeDays: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="hold-initial" className={styles.label}>
-                Initial cart hold (minutes)
-              </label>
-              <input
-                id="hold-initial"
-                type="number"
-                min="1"
-                max="120"
-                className={styles.input}
-                value={draft.holdInitialMinutes}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    holdInitialMinutes: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="hold-ext" className={styles.label}>
-                Payment hold extension (minutes)
-              </label>
-              <input
-                id="hold-ext"
-                type="number"
-                min="1"
-                max="180"
-                className={styles.input}
-                value={draft.holdExtensionMinutes}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    holdExtensionMinutes: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="header-max-mb" className={styles.label}>
-                Header image size limit (MB)
-              </label>
-              <input
-                id="header-max-mb"
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="10"
-                className={styles.input}
-                value={draft.headerImageMaxSizeMb}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    headerImageMaxSizeMb: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor="username-days" className={styles.label}>
-                Username change cooldown (days)
-              </label>
-              <input
-                id="username-days"
-                type="number"
-                min="1"
-                max="365"
-                className={styles.input}
-                value={draft.usernameChangeLimitDays}
-                onChange={(e) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    usernameChangeLimitDays: e.target.value,
-                  }))
-                }
-              />
-            </div>
-          </div>
-        </section>
-
-        <div className={styles.submitRow}>
-          <button
-            type="submit"
-            className={styles.saveButton}
-            disabled={isPending}
-          >
-            {isPending ? "Saving settings…" : "Save settings"}
-          </button>
-        </div>
-      </form>
-
-      {/* Audit log */}
-      <section className={styles.card}>
-        <h2 className={styles.cardTitle}>Recent settings changes</h2>
-        {auditLogs.length === 0 ? (
-          <p className={styles.cardDesc}>No settings changes recorded yet.</p>
-        ) : (
-          <div className={styles.auditList}>
-            {auditLogs.map((entry) => (
-              <div key={entry.id} className={styles.auditRow}>
-                <div>
-                  <strong>
-                    {SETTING_METADATA[entry.settingKey]?.label ??
-                      entry.settingKey}
-                  </strong>
-                  <div className={styles.cardDesc}>
-                    {formatAuditValue(entry.settingKey, entry.oldValue)} →{" "}
-                    <strong>
-                      {formatAuditValue(entry.settingKey, entry.newValue)}
-                    </strong>
-                  </div>
+              <div className={styles.fieldGrid}>
+                <div className={styles.field}>
+                  <label htmlFor="store-radius" className={styles.label}>
+                    Store discovery radius (km)
+                  </label>
+                  <input
+                    id="store-radius"
+                    type="number"
+                    min="1"
+                    max="200"
+                    className={styles.input}
+                    value={draft.storeDiscoveryRadiusKm}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        storeDiscoveryRadiusKm: e.target.value,
+                      }))
+                    }
+                  />
                 </div>
-                <div className={styles.cardDesc}>
-                  {entry.actorEmail} · {formatTimestamp(entry.changedAt)}
+
+                <div className={styles.field}>
+                  <label htmlFor="store-slots" className={styles.label}>
+                    Default partner store product slots
+                  </label>
+                  <input
+                    id="store-slots"
+                    type="number"
+                    min="1"
+                    max="100"
+                    className={styles.input}
+                    value={draft.defaultStoreProductSlots}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        defaultStoreProductSlots: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="items-per-list" className={styles.label}>
+                    Max distinct items per care basket
+                  </label>
+                  <input
+                    id="items-per-list"
+                    type="number"
+                    min="1"
+                    max="50"
+                    className={styles.input}
+                    value={draft.itemsPerList}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        itemsPerList: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="items-per-basket" className={styles.label}>
+                    Max items per single checkout
+                  </label>
+                  <input
+                    id="items-per-basket"
+                    type="number"
+                    min="1"
+                    max="50"
+                    className={styles.input}
+                    value={draft.itemsPerBasket}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        itemsPerBasket: e.target.value,
+                      }))
+                    }
+                  />
                 </div>
               </div>
-            ))}
+            </section>
+          )}
+
+          {activeTab === "cycle" && (
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <h2 className={styles.cardTitle}>
+                  Cycle timing, holds &amp; account limits
+                </h2>
+                <span className={styles.appliesTag}>
+                  Schedules &amp; checkouts
+                </span>
+              </div>
+
+              <div className={styles.fieldGrid}>
+                <div className={styles.field}>
+                  <label htmlFor="cutoff-days" className={styles.label}>
+                    Gifting cutoff before period (days)
+                  </label>
+                  <input
+                    id="cutoff-days"
+                    type="number"
+                    min="0"
+                    max="14"
+                    className={styles.input}
+                    value={draft.giftingCutoffDaysBeforePeriod}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        giftingCutoffDaysBeforePeriod: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="reminder-lead" className={styles.label}>
+                    Reminder lead time (days)
+                  </label>
+                  <input
+                    id="reminder-lead"
+                    type="number"
+                    min="1"
+                    max="30"
+                    className={styles.input}
+                    value={draft.reminderLeadTimeDays}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        reminderLeadTimeDays: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="hold-initial" className={styles.label}>
+                    Initial cart hold (minutes)
+                  </label>
+                  <input
+                    id="hold-initial"
+                    type="number"
+                    min="1"
+                    max="120"
+                    className={styles.input}
+                    value={draft.holdInitialMinutes}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        holdInitialMinutes: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="hold-ext" className={styles.label}>
+                    Payment hold extension (minutes)
+                  </label>
+                  <input
+                    id="hold-ext"
+                    type="number"
+                    min="1"
+                    max="180"
+                    className={styles.input}
+                    value={draft.holdExtensionMinutes}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        holdExtensionMinutes: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="header-max-mb" className={styles.label}>
+                    Header image size limit (MB)
+                  </label>
+                  <input
+                    id="header-max-mb"
+                    type="number"
+                    step="0.5"
+                    min="0.5"
+                    max="10"
+                    className={styles.input}
+                    value={draft.headerImageMaxSizeMb}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        headerImageMaxSizeMb: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label htmlFor="username-days" className={styles.label}>
+                    Username change cooldown (days)
+                  </label>
+                  <input
+                    id="username-days"
+                    type="number"
+                    min="1"
+                    max="365"
+                    className={styles.input}
+                    value={draft.usernameChangeLimitDays}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        usernameChangeLimitDays: e.target.value,
+                      }))
+                    }
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
+          <div className={styles.submitRow}>
+            <span className={styles.cardDesc}>
+              Changes apply across all tabs when you save and propagate within
+              60 seconds.
+            </span>
+            <button
+              type="submit"
+              className={styles.saveButton}
+              disabled={isPending}
+            >
+              {isPending ? "Saving settings…" : "Save all settings"}
+            </button>
           </div>
-        )}
-      </section>
+        </form>
+      )}
+
+      {activeTab === "audit" && (
+        <section className={styles.card}>
+          <div className={styles.cardHeader}>
+            <h2 className={styles.cardTitle}>Recent settings changes</h2>
+            <span className={styles.appliesTag}>
+              Last {auditLogs.length} entries
+            </span>
+          </div>
+
+          {auditLogs.length === 0 ? (
+            <p className={styles.emptyState}>
+              No settings changes recorded yet.
+            </p>
+          ) : (
+            <>
+              <ul className={styles.auditCards}>
+                {auditLogs.map((entry) => (
+                  <li key={entry.id} className={styles.auditCard}>
+                    <div className={styles.auditCardTop}>
+                      <strong>
+                        {SETTING_METADATA[entry.settingKey]?.label ??
+                          entry.settingKey}
+                      </strong>
+                      <span className={styles.auditActor}>
+                        {entry.actorEmail}
+                      </span>
+                      <span className={styles.auditTime}>
+                        {formatTimestamp(entry.changedAt)}
+                      </span>
+                    </div>
+                    <div className={styles.auditDiff}>
+                      <div>
+                        <span className={styles.diffLabel}>Before</span>
+                        <span className={styles.diffCode}>
+                          {formatAuditValue(entry.settingKey, entry.oldValue)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className={styles.diffLabel}>After</span>
+                        <strong className={styles.diffCode}>
+                          {formatAuditValue(entry.settingKey, entry.newValue)}
+                        </strong>
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              <div className={styles.auditTableWrap}>
+                <table className={styles.auditTable}>
+                  <thead>
+                    <tr>
+                      <th>Setting</th>
+                      <th>Previous</th>
+                      <th>New value</th>
+                      <th>Changed by</th>
+                      <th>When</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {auditLogs.map((entry) => (
+                      <tr key={entry.id}>
+                        <td>
+                          <strong>
+                            {SETTING_METADATA[entry.settingKey]?.label ??
+                              entry.settingKey}
+                          </strong>
+                        </td>
+                        <td>
+                          <span className={styles.diffCode}>
+                            {formatAuditValue(entry.settingKey, entry.oldValue)}
+                          </span>
+                        </td>
+                        <td>
+                          <strong className={styles.diffCode}>
+                            {formatAuditValue(entry.settingKey, entry.newValue)}
+                          </strong>
+                        </td>
+                        <td>{entry.actorEmail}</td>
+                        <td>{formatTimestamp(entry.changedAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

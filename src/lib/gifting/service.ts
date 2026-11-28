@@ -733,6 +733,12 @@ export const checkoutInputSchema = z
       .email("Enter a valid email address.")
       .max(254, "Email address is too long."),
     remindNextCycle: z.boolean().default(false),
+    reminderWhatsappPhone: z
+      .string()
+      .trim()
+      .max(24, "WhatsApp number is too long.")
+      .optional()
+      .transform((value) => (value && value.length > 0 ? value : undefined)),
   })
   .superRefine((value, ctx) => {
     if (!value.anonymous && !value.giverName) {
@@ -763,6 +769,8 @@ export interface ItemsCheckoutRequest {
   /** Optional Personal Shopper & Delivery upgrade (single-store baskets only; can be bought alone or with items). */
   includePersonalShopper?: boolean;
   remindNextCycle?: boolean;
+  /** Optional WhatsApp phone captured when giver opts into next-cycle WhatsApp reminders. */
+  reminderWhatsappPhone?: string | null;
   /** Hold token used to claim or extend item holds during payment. */
   holdToken?: string;
   /** When true (giver cart flow), every item must already be actively held by holdToken. */
@@ -958,6 +966,10 @@ export async function createCheckoutForItems(
       ? null
       : (request.giverName?.trim() || null);
   const remindNextCycle = !isOwner && Boolean(request.remindNextCycle);
+  const reminderWhatsappPhone =
+    remindNextCycle && request.reminderWhatsappPhone?.trim()
+      ? request.reminderWhatsappPhone.trim()
+      : null;
 
   const provider = deps.provider ?? getPaymentProvider();
   const order: OrderDocument = {
@@ -991,7 +1003,12 @@ export async function createCheckoutForItems(
     totalKobo: totals.totalKobo,
     snapshot,
     reminderConsent: remindNextCycle
-      ? { given: true, textVersion: REMINDER_CONSENT_TEXT_VERSION, at: now }
+      ? {
+          given: true,
+          textVersion: REMINDER_CONSENT_TEXT_VERSION,
+          at: now,
+          ...(reminderWhatsappPhone ? { whatsappPhone: reminderWhatsappPhone } : {}),
+        }
       : null,
     provider: provider.name,
     providerSessionId: null,
@@ -1068,6 +1085,7 @@ export async function createCheckout(
       packagingOptionId: input.packagingOptionId ?? null,
       includePersonalShopper: input.includePersonalShopper,
       remindNextCycle: input.remindNextCycle,
+      reminderWhatsappPhone: input.reminderWhatsappPhone ?? null,
       holdToken: token || undefined,
       requireExistingHold: heldProductIds.length > 0,
       returnOrigin: options.returnOrigin,
@@ -1279,6 +1297,7 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
       orderId,
       email: order.giver.email,
       emailNormalized: order.giver.email.trim().toLowerCase(),
+      whatsappPhone: order.reminderConsent.whatsappPhone ?? null,
       ownerUserId: order.ownerUserId,
       lastProductIds: order.lines.map((l) => l.productId),
       textVersion: order.reminderConsent.textVersion,
