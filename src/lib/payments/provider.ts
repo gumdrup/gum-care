@@ -25,6 +25,10 @@ export interface PaymentEvent {
   reference: string;
   amountKobo: number;
   providerPaymentId: string | null;
+  /** Optional processor/gateway fee reported by the payment provider (integer kobo). */
+  processorChargeKobo?: number;
+  /** Optional net settlement amount reported by the payment provider (integer kobo). */
+  netSettledKobo?: number;
 }
 
 export type WebhookVerification =

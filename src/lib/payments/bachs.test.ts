@@ -137,6 +137,39 @@ describe("Bachs payment provider adapter", () => {
       },
     });
 
+    // 1b. collection.succeeded carrying processor fee & net settlement amount
+    const withFeeBody = JSON.stringify({
+      id: "evt_col_fee_1",
+      type: "collection.succeeded",
+      data: {
+        charge_id: "chg_fee_1",
+        amount: "10500.00",
+        fee: "157.50",
+        currency: "NGN",
+        metadata: { reference: "ord_fee_1" },
+      },
+    });
+    const withFeeSig = signBachsWebhookBody(withFeeBody, fixedTs, secret);
+    const verifiedFee = provider.verifyWebhook(
+      withFeeBody,
+      new Headers({
+        [BACHS_TIMESTAMP_HEADER]: fixedTs,
+        [BACHS_SIGNATURE_HEADER]: withFeeSig,
+      }),
+    );
+    expect(verifiedFee).toEqual({
+      ok: true,
+      event: {
+        eventId: "evt_col_fee_1",
+        type: "payment.succeeded",
+        reference: "ord_fee_1",
+        amountKobo: 1_050_000,
+        providerPaymentId: "chg_fee_1",
+        processorChargeKobo: 15_750,
+        netSettledKobo: 1_034_250,
+      },
+    });
+
     // 2. checkout.completed using X-Bachs-Signature-V2 header
     const completedBody = JSON.stringify({
       id: "evt_chk_2",

@@ -27,6 +27,13 @@ function isDuplicateKeyError(error: unknown): boolean {
   );
 }
 
+export interface OrderSettlementFinancials {
+  paidAmountKobo: number;
+  processorChargeKobo: number;
+  netSettledKobo: number;
+  providerPaymentId: string | null;
+}
+
 export interface UpsertPackageInput {
   userId: string;
   cycleStartDate: string;
@@ -103,7 +110,11 @@ export interface GiftStore {
   findOrderByReference(reference: string): Promise<OrderDocument | null>;
   setOrderSession(reference: string, providerSessionId: string): Promise<void>;
   /** Atomic pending -> paid. Returns null if the order was not pending. */
-  markOrderPaid(reference: string, now: Date): Promise<OrderDocument | null>;
+  markOrderPaid(
+    reference: string,
+    now: Date,
+    settlement?: OrderSettlementFinancials,
+  ): Promise<OrderDocument | null>;
   /** Atomic pending -> failed. Returns null if the order was not pending. */
   markOrderFailed(reference: string): Promise<OrderDocument | null>;
   markOrderNeedsReview(reference: string): Promise<void>;
@@ -429,12 +440,25 @@ export function createMongoGiftStore(): GiftStore {
       await orders.updateOne({ reference }, { $set: { providerSessionId } });
     },
 
-    async markOrderPaid(reference, now) {
+    async markOrderPaid(reference, now, settlement) {
       const db = await getDb();
       const { orders } = getCollections(db);
       return orders.findOneAndUpdate(
         { reference, status: "pending" },
-        { $set: { status: "paid", paidAt: now } },
+        {
+          $set: {
+            status: "paid",
+            paidAt: now,
+            ...(settlement
+              ? {
+                  paidAmountKobo: settlement.paidAmountKobo,
+                  processorChargeKobo: settlement.processorChargeKobo,
+                  netSettledKobo: settlement.netSettledKobo,
+                  providerPaymentId: settlement.providerPaymentId,
+                }
+              : {}),
+          },
+        },
         { returnDocument: "after" },
       );
     },

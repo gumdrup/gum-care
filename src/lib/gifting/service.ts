@@ -925,6 +925,8 @@ export async function createCheckoutForItems(
   });
 
   const snapshot: OrderFeeSnapshot = {
+    serviceFeePercent: ctx.settings.serviceFeePercent,
+    serviceFeeMinKobo: ctx.settings.serviceFeeMinKobo,
     serviceFeeTiers: { ...ctx.settings.serviceFeeTiers },
     deliveryFeeKobo: 0,
     packagingFeeKobo: 0,
@@ -1001,6 +1003,11 @@ export async function createCheckoutForItems(
     personalShopperStoreId,
     personalShopperStoreName,
     totalKobo: totals.totalKobo,
+    actualProductCostKobo: totals.itemsSubtotalKobo,
+    paidAmountKobo: null,
+    processorChargeKobo: null,
+    netSettledKobo: null,
+    providerPaymentId: null,
     snapshot,
     reminderConsent: remindNextCycle
       ? {
@@ -1396,7 +1403,16 @@ export async function handlePaymentWebhook(
 
   // pending -> paid is atomic, but settling is also idempotent, so a repeated or
   // concurrent webhook can never double-mark an item or double-charge.
-  const paid = (await store.markOrderPaid(order.reference, now)) ?? order;
+  const processorChargeKobo = event.processorChargeKobo ?? 0;
+  const netSettledKobo =
+    event.netSettledKobo ?? Math.max(0, event.amountKobo - processorChargeKobo);
+  const paid =
+    (await store.markOrderPaid(order.reference, now, {
+      paidAmountKobo: event.amountKobo,
+      processorChargeKobo,
+      netSettledKobo,
+      providerPaymentId: event.providerPaymentId ?? null,
+    })) ?? order;
   if (paid.status === "pending" || paid.status === "failed" || paid.status === "needs_review") {
     return { status: 200, body: { ok: true, ignored: `order_${paid.status}` } };
   }

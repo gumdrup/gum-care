@@ -92,6 +92,34 @@ export function canActorAccessLocation(
   return true;
 }
 
+const LAST_ACTIVE_TOUCH_INTERVAL_MS = 10 * 60 * 1000;
+const lastActiveTouchByUser = new Map<string, number>();
+
+function touchUserLastActive(userId: string): void {
+  if (process.env.NODE_ENV === "test") return;
+  const nowMs = Date.now();
+  const prev = lastActiveTouchByUser.get(userId) ?? 0;
+  if (nowMs - prev < LAST_ACTIVE_TOUCH_INTERVAL_MS) return;
+  lastActiveTouchByUser.set(userId, nowMs);
+
+  void (async () => {
+    try {
+      const { ObjectId } = await import("mongodb");
+      if (!ObjectId.isValid(userId)) return;
+      const { getDb } = await import("@/lib/db/client");
+      const { getCollections } = await import("@/lib/db/collections");
+      const db = await getDb();
+      const { users } = getCollections(db);
+      await users.updateOne(
+        { _id: new ObjectId(userId) },
+        { $set: { lastActiveAt: new Date(nowMs) } },
+      );
+    } catch {
+      // Never block or fail a request on background activity tracking.
+    }
+  })();
+}
+
 /**
  * Resolves the signed-in actor and their live role/location assignments.
  * Returns null if unauthenticated.
@@ -106,6 +134,10 @@ export async function getAuthenticatedActor(
 
   if (!user?.id || !user.email || !user.authProvider) {
     return null;
+  }
+
+  if (!deps.getSession) {
+    touchUserLastActive(user.id);
   }
 
   const access = await resolveAccessForAccount(

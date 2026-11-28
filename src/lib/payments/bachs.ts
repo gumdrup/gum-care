@@ -301,6 +301,37 @@ export function createBachsPaymentProvider(
         asNonEmptyString(data.checkout_id) ||
         null;
 
+      const extractSettlementFinancials = (
+        grossKobo: number,
+      ): { processorChargeKobo?: number; netSettledKobo?: number } => {
+        const feeKobo =
+          parseBachsAmountToKobo(
+            data.fee ??
+              data.fees ??
+              data.processor_fee ??
+              data.processing_fee ??
+              data.charge_fee ??
+              data.fee_amount,
+          ) ?? null;
+        const netKobo =
+          parseBachsAmountToKobo(
+            data.net_amount ?? data.settled_amount ?? data.settlement_amount,
+          ) ?? null;
+
+        const out: { processorChargeKobo?: number; netSettledKobo?: number } = {};
+        if (feeKobo !== null) {
+          out.processorChargeKobo = feeKobo;
+        } else if (netKobo !== null && grossKobo >= netKobo) {
+          out.processorChargeKobo = grossKobo - netKobo;
+        }
+        if (netKobo !== null) {
+          out.netSettledKobo = netKobo;
+        } else if (feeKobo !== null && grossKobo >= feeKobo) {
+          out.netSettledKobo = grossKobo - feeKobo;
+        }
+        return out;
+      };
+
       if (eventType === "collection.succeeded" || eventType === "collection.underpaid") {
         const amountKobo = parseBachsAmountToKobo(data.amount ?? data.amount_total);
         if (!reference || amountKobo === null) {
@@ -318,6 +349,7 @@ export function createBachsPaymentProvider(
             reference,
             amountKobo,
             providerPaymentId,
+            ...extractSettlementFinancials(amountKobo),
           },
         };
       }
@@ -356,6 +388,7 @@ export function createBachsPaymentProvider(
             reference,
             amountKobo,
             providerPaymentId,
+            ...extractSettlementFinancials(amountKobo),
           },
         };
       }

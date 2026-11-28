@@ -27,6 +27,7 @@ async function upsertUserRecord(params: {
       $set: {
         email: emailNormalized,
         lastAuthProvider: params.authProvider,
+        lastActiveAt: now,
         updatedAt: now,
         ...(params.name ? { name: params.name } : {}),
       },

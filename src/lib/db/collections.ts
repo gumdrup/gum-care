@@ -42,6 +42,8 @@ export interface UserDocument {
   emailNormalized: string;
   name?: string | null;
   lastAuthProvider: "google" | "email-code";
+  /** Updated on sign-in and throttled on authenticated requests for 24h activity metrics. */
+  lastActiveAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -577,6 +579,10 @@ export interface OrderLine {
 
 /** Settings values the order was charged under, so later setting changes never alter it. */
 export interface OrderFeeSnapshot {
+  /** Care Credits service charge % in effect at checkout time. */
+  serviceFeePercent?: number;
+  /** Minimum service charge floor (kobo) in effect at checkout time. */
+  serviceFeeMinKobo?: number;
   serviceFeeTiers: {
     firstTierLimitKobo: number;
     firstTierRatePercent: number;
@@ -624,6 +630,16 @@ export interface OrderDocument {
   personalShopperStoreId?: string | null;
   personalShopperStoreName?: string | null;
   totalKobo: number;
+  /** Immutable actual product cost / Care Credits liability at checkout time (integer kobo). */
+  actualProductCostKobo?: number;
+  /** Exact gross amount confirmed paid by the payment processor webhook (integer kobo). */
+  paidAmountKobo?: number | null;
+  /** Exact processor/gateway fee reported by Bachs on settlement (integer kobo). */
+  processorChargeKobo?: number | null;
+  /** Net cash received after processor charge: paidAmountKobo - processorChargeKobo (integer kobo). */
+  netSettledKobo?: number | null;
+  /** Payment processor's charge/transaction identifier recorded at settlement. */
+  providerPaymentId?: string | null;
   snapshot: OrderFeeSnapshot;
   reminderConsent: {
     given: boolean;
