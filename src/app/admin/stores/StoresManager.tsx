@@ -2,6 +2,8 @@
 
 import { useState, useTransition, type FormEvent } from "react";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
+import type { PartnerApplicationStatus } from "@/lib/db/collections";
+import type { PartnerApplicationDto } from "@/lib/inquiries/service";
 import type { ResolvedPlace } from "@/lib/location/places";
 import type {
   GroupedStoreRequestDto,
@@ -11,22 +13,25 @@ import {
   resolveStoreRequestAction,
   savePartnerStoreAction,
   togglePartnerStoreAction,
+  updatePartnerApplicationStatusAction,
 } from "./actions";
 import styles from "./stores.module.css";
 
 interface StoresManagerProps {
   initialStores: PartnerStoreAdminDto[];
   initialRequests: GroupedStoreRequestDto[];
+  initialApplications?: PartnerApplicationDto[];
   defaultSlotCap: number;
   discoveryRadiusKm: number;
 }
 
-type StoreTab = "stores" | "requests";
+type StoreTab = "stores" | "applications" | "requests";
 type StoreStatusFilter = "all" | "active" | "disabled";
 
 export function StoresManager({
   initialStores,
   initialRequests,
+  initialApplications = [],
   defaultSlotCap,
   discoveryRadiusKm,
 }: StoresManagerProps) {
@@ -36,6 +41,8 @@ export function StoresManager({
   const [stores, setStores] = useState<PartnerStoreAdminDto[]>(initialStores);
   const [requests, setRequests] =
     useState<GroupedStoreRequestDto[]>(initialRequests);
+  const [applications, setApplications] =
+    useState<PartnerApplicationDto[]>(initialApplications);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
 
@@ -94,6 +101,45 @@ export function StoresManager({
     setSuccess(null);
     setFormOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function openAddFromApplication(app: PartnerApplicationDto) {
+    setEditingId(undefined);
+    setName(app.storeName);
+    setBranchName(app.branchName || app.area);
+    setPlace(null);
+    setPhone(app.phone);
+    setWhatsappPhone(app.whatsappPhone || app.phone);
+    setManagerEmail(app.email);
+    setStaffEmailsText("");
+    setBankName("");
+    setAccountNumber("");
+    setAccountName("");
+    setSlotOverride("");
+    setActive(true);
+    setError(null);
+    setSuccess(
+      `Prefilled from ${app.storeName}'s application — select their address in Location autocomplete to finish onboarding.`,
+    );
+    setFormOpen(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleUpdateApplication(
+    app: PartnerApplicationDto,
+    status: PartnerApplicationStatus,
+  ) {
+    setError(null);
+    setSuccess(null);
+    startTransition(async () => {
+      const result = await updatePartnerApplicationStatusAction(app.id, status);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setApplications(result.applications);
+      setSuccess(`Marked "${app.storeName}" application as ${status}.`);
+    });
   }
 
   function openEdit(store: PartnerStoreAdminDto) {
@@ -243,6 +289,9 @@ export function StoresManager({
   }
 
   const activeStoreCount = stores.filter((s) => s.active).length;
+  const newApplicationsCount = applications.filter(
+    (a) => a.status === "new",
+  ).length;
   const totalRequestDemand = requests.reduce((sum, r) => sum + r.count, 0);
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredStores = stores.filter((store) => {
@@ -302,6 +351,18 @@ export function StoresManager({
             onClick={() => setActiveTab("stores")}
           >
             Partner Stores ({stores.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "applications"}
+            className={
+              activeTab === "applications" ? styles.tabBtnActive : styles.tabBtn
+            }
+            onClick={() => setActiveTab("applications")}
+          >
+            Partner Applications ({applications.length}
+            {newApplicationsCount > 0 ? ` · ${newApplicationsCount} new` : ""})
           </button>
           <button
             type="button"
@@ -563,7 +624,213 @@ export function StoresManager({
         </section>
       )}
 
-      {activeTab === "requests" ? (
+      {activeTab === "applications" ? (
+        <section className={styles.card}>
+          <div>
+            <h2 className={styles.cardTitle}>
+              Partner store applications ({applications.length})
+            </h2>
+            <p className={styles.hint}>
+              Inbound applications submitted via /partner-with-us by pharmacies
+              and supermarkets.
+            </p>
+          </div>
+
+          {applications.length === 0 ? (
+            <p className={styles.subtitle}>
+              No inbound partner applications yet.
+            </p>
+          ) : (
+            <>
+              <div className={styles.mobileCards}>
+                {applications.map((app) => (
+                  <article key={app.id} className={styles.requestRow}>
+                    <div className={styles.cardTop}>
+                      <strong>
+                        {app.storeName}
+                        {app.branchName ? ` — ${app.branchName}` : ""}
+                      </strong>
+                      <span
+                        className={
+                          app.status === "onboarded"
+                            ? styles.badgeOk
+                            : app.status === "new"
+                              ? styles.badgeWarn
+                              : styles.badgeNeutral
+                        }
+                      >
+                        {app.status}
+                      </span>
+                    </div>
+                    <div className={styles.metaList}>
+                      <span>
+                        {app.storeType.replace("_", " ")} · {app.area},{" "}
+                        {app.city}
+                      </span>
+                      <span>
+                        {app.contactName} · {app.email}
+                      </span>
+                      <span>
+                        Phone: {app.phone} · WhatsApp: {app.whatsappPhone}
+                      </span>
+                      {app.notes && <span>Notes: {app.notes}</span>}
+                    </div>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        className={styles.primaryBtn}
+                        onClick={() => openAddFromApplication(app)}
+                      >
+                        Onboard
+                      </button>
+                      {app.status !== "onboarded" && (
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          disabled={isPending}
+                          onClick={() =>
+                            handleUpdateApplication(app, "onboarded")
+                          }
+                        >
+                          Mark onboarded
+                        </button>
+                      )}
+                      {app.status === "new" && (
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          disabled={isPending}
+                          onClick={() =>
+                            handleUpdateApplication(app, "reviewed")
+                          }
+                        >
+                          Mark reviewed
+                        </button>
+                      )}
+                      {app.status !== "dismissed" && (
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          disabled={isPending}
+                          onClick={() =>
+                            handleUpdateApplication(app, "dismissed")
+                          }
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                ))}
+              </div>
+
+              <div className={styles.tableWrap}>
+                <table className={styles.dataTable}>
+                  <thead>
+                    <tr>
+                      <th>Store &amp; location</th>
+                      <th>Contact</th>
+                      <th>Phone &amp; WhatsApp</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {applications.map((app) => (
+                      <tr key={app.id}>
+                        <td>
+                          <strong>
+                            {app.storeName}
+                            {app.branchName ? ` — ${app.branchName}` : ""}
+                          </strong>
+                          <span className={styles.subText}>
+                            {app.storeType.replace("_", " ")} · {app.area},{" "}
+                            {app.city}
+                            {app.estimatedSkus ? ` · ${app.estimatedSkus}` : ""}
+                          </span>
+                          {app.notes && (
+                            <span className={styles.subText}>{app.notes}</span>
+                          )}
+                        </td>
+                        <td>
+                          <strong>{app.contactName}</strong>
+                          <span className={styles.subText}>{app.email}</span>
+                        </td>
+                        <td>
+                          {app.phone}
+                          <span className={styles.subText}>
+                            WA: {app.whatsappPhone}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={
+                              app.status === "onboarded"
+                                ? styles.badgeOk
+                                : app.status === "new"
+                                  ? styles.badgeWarn
+                                  : styles.badgeNeutral
+                            }
+                          >
+                            {app.status}
+                          </span>
+                        </td>
+                        <td>
+                          <div className={styles.tableActions}>
+                            <button
+                              type="button"
+                              className={styles.compactPrimaryBtn}
+                              onClick={() => openAddFromApplication(app)}
+                            >
+                              Onboard
+                            </button>
+                            {app.status !== "onboarded" && (
+                              <button
+                                type="button"
+                                className={styles.compactBtn}
+                                disabled={isPending}
+                                onClick={() =>
+                                  handleUpdateApplication(app, "onboarded")
+                                }
+                              >
+                                Mark onboarded
+                              </button>
+                            )}
+                            {app.status === "new" && (
+                              <button
+                                type="button"
+                                className={styles.compactBtn}
+                                disabled={isPending}
+                                onClick={() =>
+                                  handleUpdateApplication(app, "reviewed")
+                                }
+                              >
+                                Reviewed
+                              </button>
+                            )}
+                            {app.status !== "dismissed" && (
+                              <button
+                                type="button"
+                                className={styles.compactBtn}
+                                disabled={isPending}
+                                onClick={() =>
+                                  handleUpdateApplication(app, "dismissed")
+                                }
+                              >
+                                Dismiss
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </section>
+      ) : activeTab === "requests" ? (
         <section className={styles.card}>
           <div>
             <h2 className={styles.cardTitle}>

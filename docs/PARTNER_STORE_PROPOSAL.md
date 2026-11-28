@@ -5,6 +5,7 @@ theme: gumdrup-editorial
 ---
 
 # Gumdrup × Partner Stores
+
 ## Turn Monthly Period Care Into Guaranteed, Pre-Funded Sales
 
 **0% commission · 100% of your shelf price · Zero POS integration required**
@@ -27,8 +28,8 @@ Speaker Notes:
 - Today, partners, friends, and family want to show up for the women they love—but don't know what brands she uses or when to buy them.
 - **Gumdrup unlocks gifted & pre-funded monthly spend** and routes it directly into trusted local pharmacies and supermarkets near her.
 
-| Monthly Demand | Funded By Her Circle | Redeemed At Your Counter |
-| :--- | :--- | :--- |
+| Monthly Demand           | Funded By Her Circle                             | Redeemed At Your Counter                                  |
+| :----------------------- | :----------------------------------------------- | :-------------------------------------------------------- |
 | Repeats every 28–35 days | Partners, friends, family & self-funded stipends | Walk-in Care Pass redemptions or store concierge delivery |
 
 ---
@@ -50,13 +51,13 @@ Speaker Notes:
 
 ### The Zero-Commission Promise
 
-| What Other Platforms Do | The Gumdrup Partner Promise |
-| :--- | :--- |
-| Take 15%–30% merchant commission | **0% commission** — you keep **100% of your retail shelf price** |
-| Force discounts or promo subsidies | **Zero discounting** — you set and update your own shelf prices |
-| Complex POS / ERP integrations | **Zero hardware needed** — runs in any phone or counter browser |
+| What Other Platforms Do                 | The Gumdrup Partner Promise                                                            |
+| :-------------------------------------- | :------------------------------------------------------------------------------------- |
+| Take 15%–30% merchant commission        | **0% commission** — you keep **100% of your retail shelf price**                       |
+| Force discounts or promo subsidies      | **Zero discounting** — you set and update your own shelf prices                        |
+| Complex POS / ERP integrations          | **Zero hardware needed** — runs in any phone or counter browser                        |
 | Lost sales when one SKU is out of stock | **Flexible counter swap** — she can pick any in-stock brand/item with her Care Credits |
-| One-off bargain hunters | **Recurring monthly traffic** — plus extra counter spend when she tops up her basket |
+| One-off bargain hunters                 | **Recurring monthly traffic** — plus extra counter spend when she tops up her basket   |
 
 > **How Gumdrup makes money:** Givers pay a small transparent service charge at checkout—so your store never pays a kobo in commission.
 
@@ -86,11 +87,13 @@ Speaker Notes:
 When a customer's basket comes from your store, she (or a loved one) can optionally add **Personal Shopper & Delivery**.
 
 **What your store earns on every delivered order:**
+
 - **100% of the till spend** (verified via her Care Pass 4-digit PIN)
 - **+ Flat Concierge Incentive** (e.g., **₦5,000** paid to your store for picking & packing)
 - **+ Distance-Tiered Delivery Allowance** (flat rider allowance based on distance to drop-off)
 
 **How your team gets notified (3-layer alert system):**
+
 1. Instant **WhatsApp template alert** to your store's WhatsApp line with a one-tap **View Order** link
 2. Live **Partner Dashboard chime** + browser notification in your shared store queue
 3. Automatic **20-minute escalation** if unclaimed, so no paid order is ever missed

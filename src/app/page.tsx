@@ -675,6 +675,21 @@ export default async function HomePage() {
             <Link href="/my-list" className={styles.footerLink}>
               Create my list
             </Link>
+            <Link href="/partner-with-us" className={styles.footerLink}>
+              Partner with us
+            </Link>
+            <Link href="/contact" className={styles.footerLink}>
+              Contact us
+            </Link>
+            <Link href="/terms" className={styles.footerLink}>
+              Terms of use
+            </Link>
+            <Link href="/privacy" className={styles.footerLink}>
+              Privacy policy
+            </Link>
+            <Link href="/refund-policy" className={styles.footerLink}>
+              Refund policy
+            </Link>
             <Link href="/auth/signin" className={styles.footerLink}>
               Sign in
             </Link>
@@ -683,14 +698,31 @@ export default async function HomePage() {
                 Care history &amp; privacy
               </Link>
             )}
+            <a
+              href="https://instagram.com/gumdrupcare"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.footerLink}
+            >
+              Instagram
+            </a>
+            <a
+              href="https://tiktok.com/@gumdrupcare"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.footerLink}
+            >
+              TikTok
+            </a>
             <ThemeToggle variant="surface" />
           </nav>
         </div>
 
         <div className={styles.footerBottom}>
           <p className={styles.footerCopy}>
-            © {new Date().getFullYear()} Gumdrup. Built with care and privacy
-            first.
+            © {new Date().getFullYear()} Heracules Design &amp; Tech Ltd.
+            Gumdrup is a product of Heracules Design &amp; Tech Ltd · Built with
+            care and privacy first.
           </p>
         </div>
       </footer>

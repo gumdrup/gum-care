@@ -56,6 +56,8 @@ async function createAllIndexes(db: Db): Promise<void> {
     addressAccessLogs,
     packageAlerts,
     reminderDeliveries,
+    contactInquiries,
+    partnerApplications,
   } = getCollections(db);
 
   await Promise.all([
@@ -328,6 +330,14 @@ async function createAllIndexes(db: Db): Promise<void> {
     reminderDeliveries.createIndex(
       { packageId: 1, kind: 1, channel: 1, recipientEmailNormalized: 1 },
       { unique: true, name: "reminder_deliveries_pkg_kind_channel_recipient_unique" },
+    ),
+    contactInquiries.createIndex(
+      { createdAt: -1 },
+      { name: "contact_inquiries_created_desc" },
+    ),
+    partnerApplications.createIndex(
+      { status: 1, createdAt: -1 },
+      { name: "partner_applications_status_created_desc" },
     ),
   ]);
 }

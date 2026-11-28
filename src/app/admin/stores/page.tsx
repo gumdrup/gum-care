@@ -1,5 +1,6 @@
 import { forbidden, redirect } from "next/navigation";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
+import { listPartnerApplications } from "@/lib/inquiries/service";
 import { getSettings } from "@/lib/settings/service";
 import {
   listGroupedStoreRequests,
@@ -23,9 +24,10 @@ export default async function AdminStoresPage() {
     throw error;
   }
 
-  const [stores, requests, settings] = await Promise.all([
+  const [stores, requests, applications, settings] = await Promise.all([
     listPartnerStores(),
     listGroupedStoreRequests(),
+    listPartnerApplications(),
     getSettings(),
   ]);
 
@@ -42,6 +44,7 @@ export default async function AdminStoresPage() {
       <StoresManager
         initialStores={stores}
         initialRequests={requests}
+        initialApplications={applications}
         defaultSlotCap={settings.defaultStoreProductSlots}
         discoveryRadiusKm={settings.storeDiscoveryRadiusKm}
       />

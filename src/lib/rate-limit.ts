@@ -107,3 +107,9 @@ export const webhookLimiter = createRateLimiter({
   limit: 120,
   windowMs: 60_000,
 });
+
+/** Public contact and partner application forms (10/min/IP). */
+export const publicFormLimiter = createRateLimiter({
+  limit: 10,
+  windowMs: 60_000,
+});

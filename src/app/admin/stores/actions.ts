@@ -2,6 +2,12 @@
 
 import { ZodError } from "zod";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
+import type { PartnerApplicationStatus } from "@/lib/db/collections";
+import {
+  listPartnerApplications,
+  updatePartnerApplicationStatus,
+  type PartnerApplicationDto,
+} from "@/lib/inquiries/service";
 import {
   listGroupedStoreRequests,
   listPartnerStores,
@@ -89,5 +95,28 @@ export async function resolveStoreRequestAction(
       return { ok: false, error: error.message };
     }
     return { ok: false, error: "Could not update store request." };
+  }
+}
+
+export async function updatePartnerApplicationStatusAction(
+  id: string,
+  status: PartnerApplicationStatus,
+): Promise<
+  | { ok: true; applications: PartnerApplicationDto[] }
+  | { ok: false; error: string }
+> {
+  try {
+    await requireActor({ allowedRoles: ["root"] });
+    const updated = await updatePartnerApplicationStatus(id, status);
+    if (!updated) {
+      return { ok: false, error: "Partner application not found." };
+    }
+    const applications = await listPartnerApplications();
+    return { ok: true, applications };
+  } catch (error) {
+    if (isAuthorizationError(error)) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Could not update application status." };
   }
 }

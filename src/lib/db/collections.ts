@@ -34,6 +34,8 @@ export const COLLECTION_NAMES = {
   addressAccessLogs: "address_access_logs",
   packageAlerts: "package_alerts",
   reminderDeliveries: "reminder_deliveries",
+  contactInquiries: "contact_inquiries",
+  partnerApplications: "partner_applications",
 } as const;
 
 export interface UserDocument {
@@ -775,6 +777,54 @@ export interface PackageAlertDocument {
   sentAt: Date;
 }
 
+export type ContactInquiryTopic =
+  | "general"
+  | "support"
+  | "refund"
+  | "privacy"
+  | "press";
+
+export interface ContactInquiryDocument {
+  _id?: ObjectId;
+  name: string;
+  email: string;
+  topic: ContactInquiryTopic;
+  orderReference?: string | null;
+  message: string;
+  status: "open" | "resolved";
+  createdAt: Date;
+}
+
+export type PartnerStoreType =
+  | "pharmacy"
+  | "supermarket"
+  | "health_beauty"
+  | "other";
+
+export type PartnerApplicationStatus =
+  | "new"
+  | "reviewed"
+  | "onboarded"
+  | "dismissed";
+
+export interface PartnerApplicationDocument {
+  _id?: ObjectId;
+  storeName: string;
+  branchName: string;
+  storeType: PartnerStoreType;
+  city: string;
+  area: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  whatsappPhone: string;
+  estimatedSkus?: string | null;
+  notes?: string | null;
+  status: PartnerApplicationStatus;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export function getCollections(db: Db): {
   users: Collection<UserDocument>;
   adminAssignments: Collection<AdminAssignmentDocument>;
@@ -809,6 +859,8 @@ export function getCollections(db: Db): {
   addressAccessLogs: Collection<AddressAccessLogDocument>;
   packageAlerts: Collection<PackageAlertDocument>;
   reminderDeliveries: Collection<ReminderDeliveryDocument>;
+  contactInquiries: Collection<ContactInquiryDocument>;
+  partnerApplications: Collection<PartnerApplicationDocument>;
 } {
   return {
     users: db.collection<UserDocument>(COLLECTION_NAMES.users),
@@ -889,6 +941,12 @@ export function getCollections(db: Db): {
     ),
     reminderDeliveries: db.collection<ReminderDeliveryDocument>(
       COLLECTION_NAMES.reminderDeliveries,
+    ),
+    contactInquiries: db.collection<ContactInquiryDocument>(
+      COLLECTION_NAMES.contactInquiries,
+    ),
+    partnerApplications: db.collection<PartnerApplicationDocument>(
+      COLLECTION_NAMES.partnerApplications,
     ),
   };
 }
