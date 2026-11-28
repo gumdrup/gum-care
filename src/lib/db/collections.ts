@@ -254,6 +254,8 @@ export interface GeoPoint {
 export interface PartnerStoreDocument {
   _id?: ObjectId;
   slug: string;
+  /** Google Place ID (or directory placeId) linking this store uniquely. */
+  placeId?: string | null;
   name: string;
   branchName: string;
   city: string;
@@ -301,8 +303,11 @@ export type StoreRequestStatus = "open" | "onboarded" | "dismissed";
 
 export interface StoreRequestDocument {
   _id?: ObjectId;
+  /** Canonical Places API placeId used to consolidate duplicate requests. */
+  placeId?: string | null;
   storeName: string;
   storeNameNormalized: string;
+  formattedAddress?: string | null;
   area: string;
   areaNormalized: string;
   city: string;

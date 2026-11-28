@@ -8,6 +8,9 @@ interface LocationAutocompleteProps {
   label?: string;
   placeholder?: string;
   hint?: string;
+  mode?: "location" | "store";
+  biasLat?: number | null;
+  biasLng?: number | null;
   value: ResolvedPlace | null;
   onSelect: (place: ResolvedPlace | null) => void;
 }
@@ -16,24 +19,41 @@ export function LocationAutocomplete({
   label = "Enter your location to see partner stores near you",
   placeholder = "Search your street, estate, or area (e.g. Gwarinpa, Wuse II, Lekki)...",
   hint,
+  mode = "location",
+  biasLat = null,
+  biasLng = null,
   value,
   onSelect,
 }: LocationAutocompleteProps) {
   const inputId = useId();
   const listboxId = useId();
-  const [query, setQuery] = useState(value?.formattedAddress ?? "");
+  const displayValue =
+    mode === "store" && value?.name
+      ? `${value.name} — ${value.area}`
+      : (value?.formattedAddress ?? "");
+  const [query, setQuery] = useState(displayValue);
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const hadValueRef = useRef(Boolean(value));
 
   useEffect(() => {
-    if (value?.formattedAddress) {
-      setQuery(value.formattedAddress);
+    if (value) {
+      setQuery(
+        mode === "store" && value.name
+          ? `${value.name} — ${value.area}`
+          : value.formattedAddress,
+      );
+      hadValueRef.current = true;
+    } else if (hadValueRef.current) {
+      setQuery("");
+      setSuggestions([]);
+      hadValueRef.current = false;
     }
-  }, [value?.formattedAddress]);
+  }, [mode, value]);
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {
@@ -51,7 +71,7 @@ export function LocationAutocomplete({
 
   useEffect(() => {
     const trimmed = query.trim();
-    if (trimmed.length < 2 || trimmed === value?.formattedAddress) {
+    if (trimmed.length < 2 || (value && trimmed === displayValue)) {
       setSuggestions([]);
       setLoading(false);
       return;
@@ -62,10 +82,17 @@ export function LocationAutocomplete({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch(
-          `/api/places/autocomplete?q=${encodeURIComponent(trimmed)}`,
-          { signal: controller.signal },
-        );
+        const params = new URLSearchParams({ q: trimmed });
+        if (mode === "store") params.set("mode", "store");
+        if (typeof biasLat === "number" && Number.isFinite(biasLat)) {
+          params.set("lat", String(biasLat));
+        }
+        if (typeof biasLng === "number" && Number.isFinite(biasLng)) {
+          params.set("lng", String(biasLng));
+        }
+        const res = await fetch(`/api/places/autocomplete?${params.toString()}`, {
+          signal: controller.signal,
+        });
         if (!res.ok) {
           setSuggestions([]);
           return;
@@ -88,13 +115,13 @@ export function LocationAutocomplete({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [query, value?.formattedAddress]);
+  }, [biasLat, biasLng, displayValue, mode, query, value]);
 
   async function handleChoose(suggestion: PlaceSuggestion) {
     setOpen(false);
     setResolving(true);
     setError(null);
-    setQuery(suggestion.description);
+    setQuery(suggestion.primaryText || suggestion.description);
     try {
       const res = await fetch(
         `/api/places/details?placeId=${encodeURIComponent(suggestion.placeId)}`,
@@ -104,11 +131,19 @@ export function LocationAutocomplete({
         error?: string;
       };
       if (!res.ok || !payload.place) {
-        setError(payload.error ?? "Could not load coordinates for that place.");
+        setError(payload.error ?? "Could not load details for that place.");
         return;
       }
-      setQuery(payload.place.formattedAddress);
-      onSelect(payload.place);
+      const enriched: ResolvedPlace = {
+        ...payload.place,
+        name: payload.place.name || suggestion.primaryText,
+      };
+      setQuery(
+        mode === "store" && enriched.name
+          ? `${enriched.name} — ${enriched.area}`
+          : enriched.formattedAddress,
+      );
+      onSelect(enriched);
     } catch {
       setError("Network error while confirming location.");
     } finally {
@@ -136,7 +171,8 @@ export function LocationAutocomplete({
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            if (value && e.target.value !== value.formattedAddress) {
+            if (value && e.target.value !== displayValue) {
+              hadValueRef.current = false;
               onSelect(null);
             }
           }}
@@ -175,7 +211,14 @@ export function LocationAutocomplete({
       {value && (
         <div className={styles.selectedSummary}>
           <span>
-            Selected: <strong>{value.area}</strong> · {value.city}
+            Selected:{" "}
+            <strong>
+              {mode === "store" && value.name ? value.name : value.area}
+            </strong>{" "}
+            ·{" "}
+            {mode === "store" && value.name
+              ? `${value.area}, ${value.city}`
+              : value.city}
           </span>
           <button
             type="button"
@@ -183,6 +226,7 @@ export function LocationAutocomplete({
             onClick={() => {
               setQuery("");
               setSuggestions([]);
+              hadValueRef.current = false;
               onSelect(null);
             }}
           >

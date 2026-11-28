@@ -178,6 +178,10 @@ async function createAllIndexes(db: Db): Promise<void> {
       { status: 1, createdAt: -1 },
       { name: "store_requests_status_created" },
     ),
+    storeRequests.createIndex(
+      { placeId: 1, status: 1 },
+      { name: "store_requests_place_status" },
+    ),
     wishlists.createIndex(
       { userId: 1 },
       { unique: true, name: "wishlists_user_id_unique" },

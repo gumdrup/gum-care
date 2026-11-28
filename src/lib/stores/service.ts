@@ -29,6 +29,7 @@ export class StoreServiceError extends Error {
 export interface PartnerStoreAdminDto {
   id: string;
   slug: string;
+  placeId: string | null;
   name: string;
   branchName: string;
   displayName: string;
@@ -66,17 +67,22 @@ export interface NearbyPartnerStoreDto {
 }
 
 export interface GroupedStoreRequestDto {
+  placeId: string | null;
   storeName: string;
   storeNameNormalized: string;
+  formattedAddress: string;
   area: string;
   areaNormalized: string;
   city: string;
+  lat: number | null;
+  lng: number | null;
   count: number;
   latestAt: string;
 }
 
 export const savePartnerStoreSchema = z.object({
   id: z.string().trim().optional(),
+  placeId: z.string().trim().max(200).nullable().optional(),
   name: z
     .string()
     .trim()
@@ -143,11 +149,17 @@ export const savePartnerStoreSchema = z.object({
 });
 
 export const submitStoreRequestSchema = z.object({
+  placeId: z
+    .string()
+    .trim()
+    .min(2, "Select a store from the search suggestions.")
+    .max(200),
   storeName: z
     .string()
     .trim()
     .min(2, "Enter the store or pharmacy name.")
-    .max(100),
+    .max(120),
+  formattedAddress: z.string().trim().max(240).default(""),
   area: z
     .string()
     .trim()
@@ -157,6 +169,12 @@ export const submitStoreRequestSchema = z.object({
   lat: z.number().finite().min(-90).max(90).nullable().optional(),
   lng: z.number().finite().min(-180).max(180).nullable().optional(),
 });
+
+export interface ResolveStoreRequestTarget {
+  placeId?: string | null;
+  storeNameNormalized?: string;
+  areaNormalized?: string;
+}
 
 export interface PartnerStoreRepository {
   listAll(): Promise<PartnerStoreDocument[]>;
@@ -170,8 +188,7 @@ export interface PartnerStoreRepository {
   insertStoreRequest(doc: StoreRequestDocument): Promise<void>;
   listStoreRequests(status?: StoreRequestStatus): Promise<StoreRequestDocument[]>;
   resolveStoreRequestGroup(
-    storeNameNormalized: string,
-    areaNormalized: string,
+    target: ResolveStoreRequestTarget,
     status: Exclude<StoreRequestStatus, "open">,
     now: Date,
   ): Promise<number>;
@@ -214,6 +231,7 @@ function serializeStoreAdmin(
   return {
     id: doc._id ? doc._id.toHexString() : doc.slug,
     slug: doc.slug,
+    placeId: doc.placeId ?? null,
     name: doc.name,
     branchName: doc.branchName,
     displayName: formatStoreDisplayName(doc.name, doc.branchName),
@@ -306,18 +324,19 @@ export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
         .toArray();
     },
 
-    async resolveStoreRequestGroup(
-      storeNameNormalized,
-      areaNormalized,
-      status,
-      now,
-    ) {
+    async resolveStoreRequestGroup(target, status, now) {
       const db = await getDb();
       const { storeRequests } = getCollections(db);
-      const result = await storeRequests.updateMany(
-        { storeNameNormalized, areaNormalized, status: "open" },
-        { $set: { status, resolvedAt: now } },
-      );
+      const filter = target.placeId
+        ? { placeId: target.placeId, status: "open" as const }
+        : {
+            storeNameNormalized: target.storeNameNormalized ?? "",
+            areaNormalized: target.areaNormalized ?? "",
+            status: "open" as const,
+          };
+      const result = await storeRequests.updateMany(filter, {
+        $set: { status, resolvedAt: now },
+      });
       return result.modifiedCount;
     },
   };
@@ -385,6 +404,7 @@ export async function savePartnerStore(
     }
 
     const updated = await repo.update(parsed.id, {
+      ...(parsed.placeId !== undefined ? { placeId: parsed.placeId } : {}),
       name: parsed.name,
       branchName: parsed.branchName,
       city: parsed.city,
@@ -424,6 +444,7 @@ export async function savePartnerStore(
   const encrypted = encryptBankDetails(parsed.bankDetails, deps.encryptionKey);
   const created = await repo.insert({
     slug: slugifyStore(parsed.name, parsed.branchName),
+    placeId: parsed.placeId ?? null,
     name: parsed.name,
     branchName: parsed.branchName,
     city: parsed.city,
@@ -444,6 +465,14 @@ export async function savePartnerStore(
     createdAt: now,
     updatedAt: now,
   });
+
+  if (parsed.placeId) {
+    await repo.resolveStoreRequestGroup(
+      { placeId: parsed.placeId },
+      "onboarded",
+      now,
+    );
+  }
 
   return serializeStoreAdmin(created, settings.defaultStoreProductSlots);
 }
@@ -543,8 +572,10 @@ export async function submitStoreRequest(
   const now = (deps.now ?? (() => new Date()))();
 
   await repo.insertStoreRequest({
+    placeId: parsed.placeId,
     storeName: parsed.storeName,
     storeNameNormalized: parsed.storeName.replace(/\s+/g, " ").toLowerCase(),
+    formattedAddress: parsed.formattedAddress || null,
     area: parsed.area,
     areaNormalized: parsed.area.replace(/\s+/g, " ").toLowerCase(),
     city: parsed.city,
@@ -567,7 +598,9 @@ export async function listGroupedStoreRequests(
 
   const groups = new Map<string, GroupedStoreRequestDto>();
   for (const doc of openDocs) {
-    const key = `${doc.storeNameNormalized}::${doc.areaNormalized}`;
+    const key = doc.placeId
+      ? `place:${doc.placeId}`
+      : `legacy:${doc.storeNameNormalized}::${doc.areaNormalized}`;
     const existing = groups.get(key);
     const iso = doc.createdAt.toISOString();
     if (existing) {
@@ -575,11 +608,15 @@ export async function listGroupedStoreRequests(
       if (iso > existing.latestAt) existing.latestAt = iso;
     } else {
       groups.set(key, {
+        placeId: doc.placeId ?? null,
         storeName: doc.storeName,
         storeNameNormalized: doc.storeNameNormalized,
+        formattedAddress: doc.formattedAddress ?? "",
         area: doc.area,
         areaNormalized: doc.areaNormalized,
         city: doc.city,
+        lat: doc.lat ?? null,
+        lng: doc.lng ?? null,
         count: 1,
         latestAt: iso,
       });
@@ -592,16 +629,18 @@ export async function listGroupedStoreRequests(
 }
 
 export async function resolveStoreRequest(
-  storeNameNormalized: string,
-  areaNormalized: string,
+  target: ResolveStoreRequestTarget,
   status: "onboarded" | "dismissed",
   deps: PartnerStoreServiceDeps = {},
 ): Promise<number> {
   const repo = deps.store ?? createMongoPartnerStoreRepository();
   const now = (deps.now ?? (() => new Date()))();
   return repo.resolveStoreRequestGroup(
-    storeNameNormalized.trim().toLowerCase(),
-    areaNormalized.trim().toLowerCase(),
+    {
+      placeId: target.placeId?.trim() || null,
+      storeNameNormalized: target.storeNameNormalized?.trim().toLowerCase(),
+      areaNormalized: target.areaNormalized?.trim().toLowerCase(),
+    },
     status,
     now,
   );

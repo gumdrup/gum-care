@@ -50,11 +50,31 @@ export function StoresManager({
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
 
-  function openAdd(prefill?: { storeName?: string; area?: string }) {
+  function openAdd(prefill?: GroupedStoreRequestDto) {
     setEditingId(undefined);
     setName(prefill?.storeName ?? "");
     setBranchName(prefill?.area ?? "");
-    setPlace(null);
+    setPlace(
+      prefill?.placeId &&
+        prefill.lat !== null &&
+        prefill.lng !== null &&
+        prefill.formattedAddress
+        ? {
+            placeId: prefill.placeId,
+            name: prefill.storeName,
+            formattedAddress: prefill.formattedAddress,
+            area: prefill.area,
+            city: prefill.city || prefill.area,
+            citySlug: (prefill.city || prefill.area)
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-"),
+            countryCode: "NG",
+            lat: prefill.lat,
+            lng: prefill.lng,
+          }
+        : null,
+    );
     setPhone("");
     setWhatsappPhone("");
     setManagerEmail("");
@@ -75,7 +95,8 @@ export function StoresManager({
     setName(store.name);
     setBranchName(store.branchName);
     setPlace({
-      placeId: `store:${store.id}`,
+      placeId: store.placeId ?? `store:${store.id}`,
+      name: store.name,
       formattedAddress: store.formattedAddress,
       area: store.area,
       city: store.city,
@@ -129,6 +150,7 @@ export function StoresManager({
     startTransition(async () => {
       const result = await savePartnerStoreAction({
         id: editingId,
+        placeId: place.placeId.startsWith("store:") ? undefined : place.placeId,
         name: name.trim(),
         branchName: branchName.trim(),
         city: place.city,
@@ -194,8 +216,11 @@ export function StoresManager({
     setSuccess(null);
     startTransition(async () => {
       const result = await resolveStoreRequestAction(
-        req.storeNameNormalized,
-        req.areaNormalized,
+        {
+          placeId: req.placeId,
+          storeNameNormalized: req.storeNameNormalized,
+          areaNormalized: req.areaNormalized,
+        },
         status,
       );
       if (!result.ok) {
@@ -467,7 +492,11 @@ export function StoresManager({
 
           {requests.map((req) => (
             <div
-              key={`${req.storeNameNormalized}::${req.areaNormalized}`}
+              key={
+                req.placeId
+                  ? `place:${req.placeId}`
+                  : `${req.storeNameNormalized}::${req.areaNormalized}`
+              }
               className={styles.requestRow}
             >
               <div>
@@ -476,14 +505,17 @@ export function StoresManager({
                 <span className={styles.badgeNeutral}>
                   {req.count} {req.count === 1 ? "request" : "requests"}
                 </span>
+                {req.formattedAddress && (
+                  <div className={styles.metaList}>
+                    <span>{req.formattedAddress}</span>
+                  </div>
+                )}
               </div>
               <div className={styles.actions}>
                 <button
                   type="button"
                   className={styles.primaryBtn}
-                  onClick={() =>
-                    openAdd({ storeName: req.storeName, area: req.area })
-                  }
+                  onClick={() => openAdd(req)}
                 >
                   Onboard
                 </button>

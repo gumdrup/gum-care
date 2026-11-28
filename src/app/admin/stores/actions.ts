@@ -11,6 +11,7 @@ import {
   togglePartnerStoreActive,
   type GroupedStoreRequestDto,
   type PartnerStoreAdminDto,
+  type ResolveStoreRequestTarget,
 } from "@/lib/stores/service";
 
 export type StoreActionResult =
@@ -72,13 +73,12 @@ export async function togglePartnerStoreAction(
 }
 
 export async function resolveStoreRequestAction(
-  storeNameNormalized: string,
-  areaNormalized: string,
+  target: ResolveStoreRequestTarget,
   status: "onboarded" | "dismissed",
 ): Promise<StoreActionResult> {
   try {
     await requireActor({ allowedRoles: ["root"] });
-    await resolveStoreRequest(storeNameNormalized, areaNormalized, status);
+    await resolveStoreRequest(target, status);
     const [stores, requests] = await Promise.all([
       listPartnerStores(),
       listGroupedStoreRequests(),

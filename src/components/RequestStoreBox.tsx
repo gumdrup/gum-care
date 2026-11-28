@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { LocationAutocomplete } from "@/components/LocationAutocomplete";
+import type { ResolvedPlace } from "@/lib/location/places";
 import styles from "./request-store-box.module.css";
 
 interface RequestStoreBoxProps {
@@ -18,44 +20,32 @@ export function RequestStoreBox({
   lng = null,
   hasNearbyStores = true,
 }: RequestStoreBoxProps) {
-  const storeInputId = useId();
-  const areaInputId = useId();
   const panelId = useId();
 
   const [open, setOpen] = useState(false);
-  const [storeName, setStoreName] = useState("");
-  const [area, setArea] = useState(defaultArea);
+  const [selectedStore, setSelectedStore] = useState<ResolvedPlace | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "err";
     text: string;
   } | null>(null);
 
-  useEffect(() => {
-    if (defaultArea) {
-      setArea(defaultArea);
-    }
-  }, [defaultArea]);
-
   async function handleSubmit() {
     setFeedback(null);
-    const trimmedStore = storeName.trim();
-    const trimmedArea = area.trim();
 
-    if (trimmedStore.length < 2) {
+    if (!selectedStore) {
       setFeedback({
         kind: "err",
-        text: "Enter the name of the pharmacy or supermarket you'd like to shop at.",
+        text: "Search and select the pharmacy or supermarket from the suggestions first.",
       });
       return;
     }
-    if (trimmedArea.length < 2) {
-      setFeedback({
-        kind: "err",
-        text: "Enter the area or neighbourhood where the store is located.",
-      });
-      return;
-    }
+
+    const storeName = selectedStore.name?.trim() || selectedStore.area;
+    const storeArea = selectedStore.area || defaultArea.trim() || selectedStore.city;
+    const storeCity = selectedStore.city || defaultCity.trim() || storeArea;
 
     setBusy(true);
     try {
@@ -63,12 +53,13 @@ export function RequestStoreBox({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          storeName: trimmedStore,
-          area: trimmedArea,
-          city: defaultCity.trim() || trimmedArea,
-          ...(typeof lat === "number" && typeof lng === "number"
-            ? { lat, lng }
-            : {}),
+          placeId: selectedStore.placeId,
+          storeName,
+          formattedAddress: selectedStore.formattedAddress,
+          area: storeArea,
+          city: storeCity,
+          lat: selectedStore.lat,
+          lng: selectedStore.lng,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -79,10 +70,10 @@ export function RequestStoreBox({
         });
         return;
       }
-      setStoreName("");
+      setSelectedStore(null);
       setFeedback({
         kind: "ok",
-        text: `Thanks! We've logged "${trimmedStore}" in ${trimmedArea} for our partnership team.`,
+        text: `Thanks! We've logged "${storeName}" (${storeArea}) for our partnership team.`,
       });
     } catch {
       setFeedback({
@@ -146,50 +137,29 @@ export function RequestStoreBox({
             </h3>
             <p className={styles.desc}>
               {hasNearbyStores
-                ? "Even with partner stores already nearby, your request helps us prioritise which stores to partner with next."
-                : "Every request helps us decide which pharmacies and supermarkets to partner with first in your area."}
+                ? "Search and pick the exact pharmacy or supermarket branch so we can tally requests accurately and prioritise partnering with them."
+                : "Search and pick your go-to pharmacy or supermarket branch. Every request helps us decide which stores to partner with first."}
             </p>
           </div>
 
-          <div className={styles.grid}>
-            <div className={styles.field}>
-              <label htmlFor={storeInputId} className={styles.label}>
-                Store name
-              </label>
-              <input
-                id={storeInputId}
-                type="text"
-                maxLength={100}
-                className={styles.input}
-                placeholder="e.g. H-Medix, Ebeano, HealthPlus..."
-                value={storeName}
-                disabled={busy}
-                onChange={(e) => setStoreName(e.target.value)}
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label htmlFor={areaInputId} className={styles.label}>
-                Area / neighbourhood
-              </label>
-              <input
-                id={areaInputId}
-                type="text"
-                maxLength={80}
-                className={styles.input}
-                placeholder="e.g. Gwarinpa, Wuse II, Lekki..."
-                value={area}
-                disabled={busy}
-                onChange={(e) => setArea(e.target.value)}
-              />
-            </div>
-          </div>
+          <LocationAutocomplete
+            mode="store"
+            biasLat={lat}
+            biasLng={lng}
+            label="Search pharmacy or supermarket"
+            placeholder="e.g. H-Medix Wuse II, HealthPlus Lekki, Ebeano..."
+            value={selectedStore}
+            onSelect={(place) => {
+              setSelectedStore(place);
+              if (place) setFeedback(null);
+            }}
+          />
 
           <div className={styles.actions}>
             <button
               type="button"
               className={styles.submitBtn}
-              disabled={busy}
+              disabled={busy || !selectedStore}
               onClick={handleSubmit}
             >
               {busy ? "Sending request…" : "Send store request"}

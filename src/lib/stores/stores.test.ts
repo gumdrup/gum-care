@@ -150,19 +150,14 @@ function createInMemoryRepos() {
         ? requests.filter((r) => r.status === status)
         : [...requests];
     },
-    async resolveStoreRequestGroup(
-      storeNameNormalized,
-      areaNormalized,
-      status,
-      now,
-    ) {
+    async resolveStoreRequestGroup(target, status, now) {
       let count = 0;
       for (const r of requests) {
-        if (
-          r.storeNameNormalized === storeNameNormalized &&
-          r.areaNormalized === areaNormalized &&
-          r.status === "open"
-        ) {
+        const matches = target.placeId
+          ? r.placeId === target.placeId
+          : r.storeNameNormalized === target.storeNameNormalized &&
+            r.areaNormalized === target.areaNormalized;
+        if (matches && r.status === "open") {
           r.status = status;
           r.resolvedAt = now;
           count += 1;
@@ -320,21 +315,45 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
     );
   });
 
-  it("collates repeated store requests by store + area and marks them onboarded", async () => {
+  it("consolidates repeated store requests strictly by placeId and marks them onboarded", async () => {
     const repos = createInMemoryRepos();
 
     await submitStoreRequest(
-      { storeName: "Ebeano Supermarket", area: "Gwarinpa", city: "Abuja" },
+      {
+        placeId: "ChIJ_ebeano_gwarinpa",
+        storeName: "Prince Ebeano Supermarket",
+        formattedAddress: "3rd Avenue, Gwarinpa, Abuja",
+        area: "Gwarinpa",
+        city: "Abuja",
+        lat: 9.1092,
+        lng: 7.4042,
+      },
       "user-1",
       { store: repos.partnerStoreRepo },
     );
     await submitStoreRequest(
-      { storeName: "ebeano   supermarket", area: "gwarinpa", city: "Abuja" },
+      {
+        placeId: "ChIJ_ebeano_gwarinpa",
+        storeName: "Ebeano Supermarket Gwarinpa",
+        formattedAddress: "3rd Avenue, Gwarinpa, Abuja",
+        area: "Gwarinpa Estate",
+        city: "Abuja",
+        lat: 9.1092,
+        lng: 7.4042,
+      },
       "user-2",
       { store: repos.partnerStoreRepo },
     );
     await submitStoreRequest(
-      { storeName: "MedPlus", area: "Wuse II", city: "Abuja" },
+      {
+        placeId: "ChIJ_medplus_wuse2",
+        storeName: "MedPlus Pharmacy",
+        formattedAddress: "Aminu Kano Crescent, Wuse II, Abuja",
+        area: "Wuse II",
+        city: "Abuja",
+        lat: 9.0765,
+        lng: 7.4793,
+      },
       null,
       { store: repos.partnerStoreRepo },
     );
@@ -343,12 +362,11 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
       store: repos.partnerStoreRepo,
     });
     expect(grouped).toHaveLength(2);
-    expect(grouped[0]?.storeName).toBe("Ebeano Supermarket");
+    expect(grouped[0]?.placeId).toBe("ChIJ_ebeano_gwarinpa");
     expect(grouped[0]?.count).toBe(2);
 
     const resolvedCount = await resolveStoreRequest(
-      grouped[0]!.storeNameNormalized,
-      grouped[0]!.areaNormalized,
+      { placeId: grouped[0]!.placeId },
       "onboarded",
       { store: repos.partnerStoreRepo },
     );
@@ -358,7 +376,7 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
       store: repos.partnerStoreRepo,
     });
     expect(remaining).toHaveLength(1);
-    expect(remaining[0]?.storeName).toBe("MedPlus");
+    expect(remaining[0]?.placeId).toBe("ChIJ_medplus_wuse2");
   });
 
   it("enforces global & per-store product slot caps, supports replacement, review approval, and free price updates", async () => {

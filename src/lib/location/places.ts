@@ -8,6 +8,8 @@ export interface PlaceSuggestion {
 
 export interface ResolvedPlace {
   placeId: string;
+  /** Business/place display name when available (e.g. "H-Medix Pharmacy"). */
+  name?: string;
   formattedAddress: string;
   area: string;
   city: string;
@@ -321,7 +323,97 @@ export function haversineDistanceKm(
 export interface PlacesServiceDeps {
   apiKey?: string;
   fetchFn?: typeof fetch;
+  mode?: "location" | "store";
+  biasLat?: number | null;
+  biasLng?: number | null;
 }
+
+const BUILTIN_STORES: ReadonlyArray<DirectoryPlace> = [
+  {
+    placeId: "dir:store-hmedix-wuse2",
+    name: "H-Medix Pharmacy",
+    primaryText: "H-Medix Pharmacy — Wuse II",
+    secondaryText: "Adetokunbo Ademola Crescent, Wuse II, Abuja",
+    formattedAddress: "Adetokunbo Ademola Crescent, Wuse II, Abuja, Nigeria",
+    area: "Wuse II",
+    city: "Abuja",
+    citySlug: "abuja",
+    countryCode: "NG",
+    lat: 9.0765,
+    lng: 7.4793,
+    keywords: ["h-medix", "hmedix", "pharmacy", "wuse", "abuja"],
+  },
+  {
+    placeId: "dir:store-hmedix-gwarinpa",
+    name: "H-Medix Pharmacy",
+    primaryText: "H-Medix Pharmacy — Gwarinpa",
+    secondaryText: "3rd Avenue, Gwarinpa, Abuja",
+    formattedAddress: "3rd Avenue, Gwarinpa, Abuja, Nigeria",
+    area: "Gwarinpa",
+    city: "Abuja",
+    citySlug: "abuja",
+    countryCode: "NG",
+    lat: 9.1092,
+    lng: 7.4042,
+    keywords: ["h-medix", "hmedix", "pharmacy", "gwarinpa", "abuja"],
+  },
+  {
+    placeId: "dir:store-ebeano-lokogoma",
+    name: "Prince Ebeano Supermarket",
+    primaryText: "Prince Ebeano Supermarket — Lokogoma",
+    secondaryText: "Lokogoma Expressway, Abuja",
+    formattedAddress: "Lokogoma Expressway, Lokogoma, Abuja, Nigeria",
+    area: "Lokogoma",
+    city: "Abuja",
+    citySlug: "abuja",
+    countryCode: "NG",
+    lat: 8.9726,
+    lng: 7.4567,
+    keywords: ["ebeano", "prince ebeano", "supermarket", "lokogoma", "abuja"],
+  },
+  {
+    placeId: "dir:store-healthplus-lekki",
+    name: "HealthPlus Pharmacy",
+    primaryText: "HealthPlus Pharmacy — Lekki Phase 1",
+    secondaryText: "Admiralty Way, Lekki Phase 1, Lagos",
+    formattedAddress: "Admiralty Way, Lekki Phase 1, Lagos, Nigeria",
+    area: "Lekki Phase 1",
+    city: "Lagos",
+    citySlug: "lagos",
+    countryCode: "NG",
+    lat: 6.4478,
+    lng: 3.4723,
+    keywords: ["healthplus", "health plus", "pharmacy", "lekki", "lagos"],
+  },
+  {
+    placeId: "dir:store-medplus-vi",
+    name: "MedPlus Pharmacy",
+    primaryText: "MedPlus Pharmacy — Victoria Island",
+    secondaryText: "Adeola Odeku Street, Victoria Island, Lagos",
+    formattedAddress: "Adeola Odeku Street, Victoria Island, Lagos, Nigeria",
+    area: "Victoria Island",
+    city: "Lagos",
+    citySlug: "lagos",
+    countryCode: "NG",
+    lat: 6.4281,
+    lng: 3.4219,
+    keywords: ["medplus", "med plus", "pharmacy", "victoria island", "vi", "lagos"],
+  },
+  {
+    placeId: "dir:store-marketsquare-ph",
+    name: "Market Square",
+    primaryText: "Market Square — New GRA",
+    secondaryText: "Tombia Extension, New GRA, Port Harcourt",
+    formattedAddress: "Tombia Extension, New GRA, Port Harcourt, Nigeria",
+    area: "New GRA",
+    city: "Port Harcourt",
+    citySlug: "port-harcourt",
+    countryCode: "NG",
+    lat: 4.8242,
+    lng: 7.0036,
+    keywords: ["market square", "supermarket", "gra", "port harcourt"],
+  },
+];
 
 export async function autocompletePlaces(
   rawQuery: string,
@@ -330,9 +422,31 @@ export async function autocompletePlaces(
   const query = rawQuery.trim();
   if (query.length < 2) return [];
 
+  const mode = deps.mode ?? "location";
   const apiKey = deps.apiKey ?? process.env.GOOGLE_MAPS_API_KEY?.trim();
   if (apiKey) {
     const fetchFn = deps.fetchFn ?? fetch;
+    const requestBody: Record<string, unknown> = {
+      input: query,
+      includedRegionCodes: ["ng", "gh", "ke", "za", "gb", "us", "ca"],
+    };
+    if (mode === "store") {
+      requestBody.includedPrimaryTypes = ["establishment"];
+    }
+    if (
+      typeof deps.biasLat === "number" &&
+      Number.isFinite(deps.biasLat) &&
+      typeof deps.biasLng === "number" &&
+      Number.isFinite(deps.biasLng)
+    ) {
+      requestBody.locationBias = {
+        circle: {
+          center: { latitude: deps.biasLat, longitude: deps.biasLng },
+          radius: 30_000,
+        },
+      };
+    }
+
     try {
       const response = await fetchFn(
         "https://places.googleapis.com/v1/places:autocomplete",
@@ -342,10 +456,7 @@ export async function autocompletePlaces(
             "Content-Type": "application/json",
             "X-Goog-Api-Key": apiKey,
           },
-          body: JSON.stringify({
-            input: query,
-            includedRegionCodes: ["ng", "gh", "ke", "za", "gb", "us", "ca"],
-          }),
+          body: JSON.stringify(requestBody),
         },
       );
       if (response.ok) {
@@ -387,9 +498,11 @@ export async function autocompletePlaces(
   }
 
   const q = query.toLowerCase();
-  const matches = BUILTIN_PLACES.filter(
+  const pool = mode === "store" ? BUILTIN_STORES : BUILTIN_PLACES;
+  const matches = pool.filter(
     (entry) =>
       entry.primaryText.toLowerCase().includes(q) ||
+      (entry.name?.toLowerCase().includes(q) ?? false) ||
       entry.city.toLowerCase().includes(q) ||
       entry.formattedAddress.toLowerCase().includes(q) ||
       entry.keywords.some((kw) => kw.includes(q)),
@@ -417,10 +530,13 @@ export async function resolvePlaceDetails(
   const trimmed = placeId.trim();
   if (!trimmed) return null;
 
-  const builtIn = BUILTIN_PLACES.find((entry) => entry.placeId === trimmed);
+  const builtIn =
+    BUILTIN_PLACES.find((entry) => entry.placeId === trimmed) ??
+    BUILTIN_STORES.find((entry) => entry.placeId === trimmed);
   if (builtIn) {
     return {
       placeId: builtIn.placeId,
+      ...(builtIn.name ? { name: builtIn.name } : {}),
       formattedAddress: builtIn.formattedAddress,
       area: builtIn.area,
       city: builtIn.city,
@@ -485,8 +601,10 @@ export async function resolvePlaceDetails(
     const countryCode =
       pick("country")?.shortText?.trim().toUpperCase() || "NG";
 
+    const displayName = data.displayName?.text?.trim();
     return {
       placeId: data.id || trimmed,
+      ...(displayName ? { name: displayName } : {}),
       formattedAddress,
       area,
       city,

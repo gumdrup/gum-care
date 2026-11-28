@@ -107,4 +107,19 @@ describe("location/places", () => {
       lng: 7.4052,
     });
   });
+
+  it("supports store mode autocomplete and resolves store name and placeId", async () => {
+    const storeSuggestions = await autocompletePlaces("H-Medix", {
+      apiKey: "",
+      mode: "store",
+    });
+    expect(storeSuggestions.length).toBeGreaterThan(0);
+
+    const storeDetails = await resolvePlaceDetails(
+      storeSuggestions[0]!.placeId,
+      { apiKey: "" },
+    );
+    expect(storeDetails?.name).toBe("H-Medix Pharmacy");
+    expect(storeDetails?.placeId).toBe(storeSuggestions[0]!.placeId);
+  });
 });
