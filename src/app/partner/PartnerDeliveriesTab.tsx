@@ -40,11 +40,27 @@ function formatShortTime(iso: string): string {
   }).format(d);
 }
 
+type DeliverySubTab = "unclaimed" | "active" | "completed";
+
 export function PartnerDeliveriesTab({
   storeId,
   deliveries,
   onDeliveriesChange,
 }: PartnerDeliveriesTabProps) {
+  const [subTab, setSubTab] = useState<DeliverySubTab>(() => {
+    if (deliveries.some((d) => d.status === "open")) return "unclaimed";
+    if (
+      deliveries.some(
+        (d) =>
+          d.status === "claimed" ||
+          d.status === "shopping" ||
+          d.status === "out_for_delivery",
+      )
+    ) {
+      return "active";
+    }
+    return "unclaimed";
+  });
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -69,6 +85,7 @@ export function PartnerDeliveriesTab({
       }
       onDeliveriesChange(res.deliveries);
       setSuccess(res.message);
+      setSubTab("active");
     });
   }
 
@@ -103,6 +120,9 @@ export function PartnerDeliveriesTab({
       }
       onDeliveriesChange(res.deliveries);
       setSuccess(res.message);
+      if (nextStatus === "delivered") {
+        setSubTab("completed");
+      }
     });
   }
 
@@ -277,7 +297,69 @@ export function PartnerDeliveriesTab({
         </p>
       )}
 
+      <div
+        className={styles.subTabBar}
+        role="tablist"
+        aria-label="Delivery order queues"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "unclaimed"}
+          className={
+            subTab === "unclaimed"
+              ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+              : styles.subTabBtn
+          }
+          onClick={() => setSubTab("unclaimed")}
+        >
+          <span>Unclaimed</span>
+          <span
+            className={
+              openOrders.length > 0 ? styles.badgeWarn : styles.badgeNeutral
+            }
+          >
+            {openOrders.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "active"}
+          className={
+            subTab === "active"
+              ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+              : styles.subTabBtn
+          }
+          onClick={() => setSubTab("active")}
+        >
+          <span>In Progress</span>
+          <span
+            className={
+              activeOrders.length > 0 ? styles.badgeOk : styles.badgeNeutral
+            }
+          >
+            {activeOrders.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "completed"}
+          className={
+            subTab === "completed"
+              ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+              : styles.subTabBtn
+          }
+          onClick={() => setSubTab("completed")}
+        >
+          <span>Completed</span>
+          <span className={styles.badgeNeutral}>{completedOrders.length}</span>
+        </button>
+      </div>
+
       {/* UNCLAIMED ORDERS */}
+      {subTab === "unclaimed" && (
       <section className={styles.card}>
         <div className={styles.cardTop}>
           <h2 className={styles.cardTitle}>
@@ -331,8 +413,10 @@ export function PartnerDeliveriesTab({
           </div>
         )}
       </section>
+      )}
 
       {/* ACTIVE CONCIERGE ORDERS */}
+      {subTab === "active" && (
       <section className={styles.card}>
         <h2 className={styles.cardTitle}>
           Active Personal Shopper orders ({activeOrders.length})
@@ -522,28 +606,56 @@ export function PartnerDeliveriesTab({
 
                     {/* Optional till receipt upload */}
                     <div className={styles.field} style={{ marginTop: "8px" }}>
-                      <label
-                        htmlFor={`receipt-${order.id}`}
-                        className={styles.storeMeta}
-                      >
+                      <span className={styles.storeMeta}>
                         Optional till receipt photo (JPG/PNG/WebP)
-                      </label>
+                      </span>
                       <input
                         id={`receipt-${order.id}`}
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
+                        className={styles.srOnlyInput}
+                        disabled={isBusy}
                         onChange={(e) => handleReceiptUpload(order.id, e)}
                       />
-                      {attachedReceipt && (
-                        <a
-                          href={attachedReceipt}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={styles.storeMeta}
+                      <div className={styles.actions}>
+                        <label
+                          htmlFor={`receipt-${order.id}`}
+                          className={styles.compactUploadLabel}
                         >
-                          View uploaded receipt photo ↗
-                        </a>
-                      )}
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                            <polyline points="17 8 12 3 7 8" />
+                            <line x1="12" y1="3" x2="12" y2="15" />
+                          </svg>
+                          <span>
+                            {busyOrderId === order.id
+                              ? "Uploading…"
+                              : attachedReceipt
+                                ? "Replace receipt photo"
+                                : "Upload till receipt"}
+                          </span>
+                        </label>
+                        {attachedReceipt && (
+                          <a
+                            href={attachedReceipt}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={styles.linkBtn}
+                          >
+                            View uploaded receipt ↗
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -593,32 +705,43 @@ export function PartnerDeliveriesTab({
           </div>
         )}
       </section>
+      )}
 
       {/* COMPLETED DELIVERIES */}
-      {completedOrders.length > 0 && (
+      {subTab === "completed" && (
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>
             Completed deliveries ({completedOrders.length})
           </h2>
-          <div className={styles.list}>
-            {completedOrders.map((order) => (
-              <div key={order.id} className={styles.listRow}>
-                <div>
-                  <strong>{order.recipientName}</strong> · {order.deliveryArea}
-                  <div className={styles.storeMeta}>
-                    Delivered{" "}
-                    {order.deliveredAt ? formatShortTime(order.deliveredAt) : ""}
-                    {order.tillAmountKobo
-                      ? ` · Till: ${formatKobo(order.tillAmountKobo)}`
-                      : ""}
+          {completedOrders.length === 0 ? (
+            <p className={styles.subtitle}>
+              No completed Personal Shopper deliveries yet. Delivered orders
+              will appear here and queue automatically in Store Payouts.
+            </p>
+          ) : (
+            <div className={styles.list}>
+              {completedOrders.map((order) => (
+                <div key={order.id} className={styles.listRow}>
+                  <div>
+                    <strong>{order.recipientName}</strong> ·{" "}
+                    {order.deliveryArea}
+                    <div className={styles.storeMeta}>
+                      Delivered{" "}
+                      {order.deliveredAt
+                        ? formatShortTime(order.deliveredAt)
+                        : ""}
+                      {order.tillAmountKobo
+                        ? ` · Till: ${formatKobo(order.tillAmountKobo)}`
+                        : ""}
+                    </div>
                   </div>
+                  <span className={styles.badgeOk}>
+                    +{formatKobo(order.storePayoutTotalKobo)} payout
+                  </span>
                 </div>
-                <span className={styles.badgeOk}>
-                  +{formatKobo(order.storePayoutTotalKobo)} payout
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
     </div>

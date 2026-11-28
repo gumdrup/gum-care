@@ -111,6 +111,13 @@
   color: var(--color-text);
 }
 
+.storeNameRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .storeMeta {
   font-size: 0.8rem;
   color: var(--color-text-muted);
@@ -455,6 +462,50 @@
   gap: 16px;
 }
 
+.subTabBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  background-color: var(--color-surface);
+  border-radius: 4px;
+}
+
+.subTabBtn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.subTabBtn:hover {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+.subTabBtnActive {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-weight: 700;
+}
+
+.subTabBtnActive:hover {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+}
+
 .alertControlsBar {
   display: flex;
   flex-wrap: wrap;
@@ -536,6 +587,176 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.uploadBox {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.srOnlyInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dropzone {
+  min-height: 112px;
+  padding: 18px 16px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  outline: 1.5px dashed var(--color-border);
+  outline-offset: -4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, outline-color 0.15s ease;
+}
+
+.dropzone:hover {
+  background-color: var(--color-panel);
+  outline-color: var(--color-primary);
+}
+
+.dropzoneActive {
+  background-color: var(--color-panel);
+  outline: 2px dashed var(--color-primary);
+  outline-offset: -4px;
+}
+
+.dropzoneIcon {
+  width: 40px;
+  height: 40px;
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-accent-link);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dropzoneTitle {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.dropzoneHint {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+}
+
+.uploadPreviewCard {
+  background-color: var(--color-bg);
+  border-radius: 4px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.uploadActionsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compactUploadLabel {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.compactUploadLabel:hover {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.uploadFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.uploadThumb {
+  width: 68px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  flex-shrink: 0;
+}
+
+.uploadMeta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.linkBtn {
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+  min-height: 32px;
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.productRowInfo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.catalogThumb,
+.catalogThumbPlaceholder {
+  width: 48px;
+  height: 48px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.catalogThumb {
+  object-fit: cover;
+  background-color: var(--color-bg);
+}
+
+.catalogThumbPlaceholder {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1rem;
 }
 
 .priceInputSmall {

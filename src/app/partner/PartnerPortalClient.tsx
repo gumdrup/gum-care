@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
   useTransition,
+  type ChangeEvent,
+  type DragEvent,
   type FormEvent,
 } from "react";
 import Image from "next/image";
@@ -42,12 +44,13 @@ interface PartnerPortalClientProps {
   initialPassParam?: string | null;
   actorEmail: string;
   isRootAdmin: boolean;
+  isManager: boolean;
   stores: AuthorizedPartnerStore[];
   activeStore: AuthorizedPartnerStore;
   slotLimit: number;
   categories: CareCategoryDto[];
   initialProducts: StoreProductDto[];
-  initialPayoutOverview: PartnerStorePayoutOverviewDto;
+  initialPayoutOverview: PartnerStorePayoutOverviewDto | null;
   initialDeliveries: PartnerDeliveryOrderDto[];
   signOutAction: () => Promise<void>;
 }
@@ -104,6 +107,7 @@ export function PartnerPortalClient({
   initialPassParam = null,
   actorEmail,
   isRootAdmin,
+  isManager,
   stores,
   activeStore,
   slotLimit,
@@ -115,6 +119,9 @@ export function PartnerPortalClient({
 }: PartnerPortalClientProps) {
   const router = useRouter();
   const [tab, setTab] = useState<PartnerTabKey>(initialTab);
+  const [payoutSubTab, setPayoutSubTab] = useState<
+    "redemptions" | "deliveries" | "history"
+  >("redemptions");
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Deliveries & 3-Layer Alert state
@@ -158,6 +165,11 @@ export function PartnerPortalClient({
   const [prodDesc, setProdDesc] = useState("");
   const [prodPriceNaira, setProdPriceNaira] = useState("");
   const [prodPhotoUrl, setProdPhotoUrl] = useState("");
+  const [importUrlDraft, setImportUrlDraft] = useState("");
+  const [showUrlImport, setShowUrlImport] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [isDragOverPhoto, setIsDragOverPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [replaceId, setReplaceId] = useState("");
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [prodError, setProdError] = useState<string | null>(null);
@@ -369,6 +381,93 @@ export function PartnerPortalClient({
     }
   }
 
+  async function uploadProductImageFile(file: File) {
+    setProdError(null);
+    setProdSuccess(null);
+    setUploadingPhoto(true);
+    try {
+      const formData = new FormData();
+      formData.set("storeId", activeStore.id);
+      formData.set("file", file);
+      const res = await fetch("/api/partner/products/image", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setProdError(data.error ?? "Could not upload product photo.");
+        return;
+      }
+      setProdPhotoUrl(data.url);
+      setImportUrlDraft("");
+      setShowUrlImport(false);
+      setProdSuccess("Product photo uploaded to Gumdrup storage.");
+    } catch {
+      setProdError("Network error uploading product photo.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  async function handleProductFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    await uploadProductImageFile(file);
+  }
+
+  function handleProductDragOver(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!uploadingPhoto && !isPending) {
+      setIsDragOverPhoto(true);
+    }
+  }
+
+  function handleProductDragLeave(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragOverPhoto(false);
+  }
+
+  async function handleProductDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setIsDragOverPhoto(false);
+    if (uploadingPhoto || isPending) return;
+    const file = event.dataTransfer.files?.[0];
+    if (!file) return;
+    await uploadProductImageFile(file);
+  }
+
+  async function handleImportProductImageUrl() {
+    const raw = importUrlDraft.trim();
+    if (!raw) return;
+    setProdError(null);
+    setProdSuccess(null);
+    setUploadingPhoto(true);
+    try {
+      const res = await fetch("/api/partner/products/image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ storeId: activeStore.id, imageUrl: raw }),
+      });
+      const data = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setProdError(data.error ?? "Could not import image from that URL.");
+        return;
+      }
+      setProdPhotoUrl(data.url);
+      setImportUrlDraft("");
+      setShowUrlImport(false);
+      setProdSuccess("Image downloaded and saved permanently to Gumdrup.");
+    } catch {
+      setProdError("Network error importing product image URL.");
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
   function handleSubmitProduct(event: FormEvent) {
     event.preventDefault();
     setProdError(null);
@@ -386,7 +485,7 @@ export function PartnerPortalClient({
         name: prodName.trim(),
         brandName: prodBrand.trim() || null,
         description: prodDesc.trim(),
-        photoUrl: prodPhotoUrl.trim(),
+        photoUrl: prodPhotoUrl.trim() || importUrlDraft.trim(),
         priceKobo: Math.round(naira * 100),
         replaceProductId: slotsFull ? replaceId : undefined,
       });
@@ -400,6 +499,8 @@ export function PartnerPortalClient({
       setProdDesc("");
       setProdPriceNaira("");
       setProdPhotoUrl("");
+      setImportUrlDraft("");
+      setShowUrlImport(false);
       setReplaceId("");
       setProdSuccess(res.message);
     });
@@ -500,12 +601,17 @@ export function PartnerPortalClient({
       }
     };
 
-    const intervalId = window.setInterval(pollAlerts, 12_000);
+    const intervalId = window.setInterval(pollAlerts, 60_000);
     return () => {
       mounted = false;
       window.clearInterval(intervalId);
     };
-  }, [activeStore.id, activeStore.displayName, soundAlertsOn, browserPushGranted]);
+  }, [
+    activeStore.id,
+    activeStore.displayName,
+    soundAlertsOn,
+    browserPushGranted,
+  ]);
 
   // Dynamic browser tab title indicator for unclaimed Personal Shopper orders
   useEffect(() => {
@@ -543,8 +649,9 @@ export function PartnerPortalClient({
     },
     products: {
       title: "Store Products",
-      subtitle:
-        "Submit products into Gumdrup's care categories for review. Once approved, update shelf prices anytime without re-approval.",
+      subtitle: isManager
+        ? "Submit products into Gumdrup's care categories for review. Once approved, update shelf prices anytime without re-approval."
+        : "Browse your branch's approved Gumdrup care catalogue and current shelf prices. Only store managers can add or edit products.",
     },
     payouts: {
       title: "Store Payouts",
@@ -579,8 +686,8 @@ export function PartnerPortalClient({
           <Image
             src="/brand/logo-mark-sm.png"
             alt="Gumdrup"
-            width={82}
-            height={36}
+            width={41}
+            height={18}
             priority
           />
           <span>Partner</span>
@@ -628,7 +735,16 @@ export function PartnerPortalClient({
           </div>
 
           <div className={styles.storeBox}>
-            <span className={styles.storeName}>{activeStore.displayName}</span>
+            <div className={styles.storeNameRow}>
+              <span className={styles.storeName}>
+                {activeStore.displayName}
+              </span>
+              <span
+                className={isManager ? styles.badgeOk : styles.badgeNeutral}
+              >
+                {isManager ? "Manager" : "Staff"}
+              </span>
+            </div>
             <span className={styles.storeMeta}>
               {activeStore.area}, {activeStore.city}
             </span>
@@ -702,20 +818,22 @@ export function PartnerPortalClient({
                 {activeSlotsUsed}/{slotLimit}
               </span>
             </button>
-            <button
-              type="button"
-              className={
-                tab === "payouts"
-                  ? `${styles.navBtn} ${styles.navBtnActive}`
-                  : styles.navBtn
-              }
-              onClick={() => {
-                setTab("payouts");
-                setDrawerOpen(false);
-              }}
-            >
-              <span>Store Payouts</span>
-            </button>
+            {isManager && (
+              <button
+                type="button"
+                className={
+                  tab === "payouts"
+                    ? `${styles.navBtn} ${styles.navBtnActive}`
+                    : styles.navBtn
+                }
+                onClick={() => {
+                  setTab("payouts");
+                  setDrawerOpen(false);
+                }}
+              >
+                <span>Store Payouts</span>
+              </button>
+            )}
             {isRootAdmin && (
               <Link href="/admin" className={styles.navBtn}>
                 <span>Root Admin</span>
@@ -756,9 +874,6 @@ export function PartnerPortalClient({
                 </button>
               )}
             </div>
-            <span className={styles.storeMeta}>
-              Auto-checking new deliveries every 12s
-            </span>
           </div>
 
           {unclaimedCount > 0 && (
@@ -1062,197 +1177,352 @@ export function PartnerPortalClient({
                 </p>
               )}
 
-              <section className={styles.card}>
-                <div className={styles.cardTop}>
-                  <h2 className={styles.cardTitle}>Submit a care product</h2>
-                  <span
-                    className={slotsFull ? styles.badgeWarn : styles.badgeOk}
-                  >
-                    {activeSlotsUsed} / {slotLimit} slots used
-                  </span>
-                </div>
-
-                <form className={styles.form} onSubmit={handleSubmitProduct}>
-                  <div className={styles.twoCol}>
-                    <div className={styles.field}>
-                      <label htmlFor="p-name" className={styles.label}>
-                        Product name
-                      </label>
-                      <input
-                        id="p-name"
-                        type="text"
-                        required
-                        className={styles.input}
-                        placeholder="e.g. Always Ultra Night Pads"
-                        value={prodName}
-                        onChange={(e) => setProdName(e.target.value)}
-                      />
-                    </div>
-                    <div className={styles.field}>
-                      <label htmlFor="p-cat" className={styles.label}>
-                        Gumdrup category
-                      </label>
-                      <select
-                        id="p-cat"
-                        className={styles.input}
-                        value={prodCategoryId}
-                        onChange={(e) => setProdCategoryId(e.target.value)}
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {cat.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+              {!isManager ? (
+                <p className={styles.bannerInfo} role="note">
+                  <strong>View-only catalogue:</strong> You can reference live
+                  branch products and prices below. Ask your store manager to
+                  submit new items, update shelf prices, or deactivate products.
+                </p>
+              ) : (
+                <section className={styles.card}>
+                  <div className={styles.cardTop}>
+                    <h2 className={styles.cardTitle}>Submit a care product</h2>
+                    <span
+                      className={slotsFull ? styles.badgeWarn : styles.badgeOk}
+                    >
+                      {activeSlotsUsed} / {slotLimit} slots used
+                    </span>
                   </div>
 
-                  <div className={styles.twoCol}>
-                    <div className={styles.field}>
-                      <label htmlFor="p-brand" className={styles.label}>
-                        Brand (optional)
-                      </label>
-                      <input
-                        id="p-brand"
-                        type="text"
-                        className={styles.input}
-                        placeholder="e.g. Always, Kotex, Nivea"
-                        value={prodBrand}
-                        onChange={(e) => setProdBrand(e.target.value)}
-                      />
-                    </div>
-                    <div className={styles.field}>
-                      <label htmlFor="p-price" className={styles.label}>
-                        Shelf price (₦ Naira)
-                      </label>
-                      <input
-                        id="p-price"
-                        type="number"
-                        min={1}
-                        required
-                        className={styles.input}
-                        placeholder="e.g. 2500"
-                        value={prodPriceNaira}
-                        onChange={(e) => setProdPriceNaira(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className={styles.twoCol}>
-                    <div className={styles.field}>
-                      <label htmlFor="p-desc" className={styles.label}>
-                        Short description (optional)
-                      </label>
-                      <input
-                        id="p-desc"
-                        type="text"
-                        maxLength={240}
-                        className={styles.input}
-                        placeholder="Pack of 8, cotton-soft top layer"
-                        value={prodDesc}
-                        onChange={(e) => setProdDesc(e.target.value)}
-                      />
-                    </div>
-                    <div className={styles.field}>
-                      <label htmlFor="p-photo" className={styles.label}>
-                        Product photo URL (optional)
-                      </label>
-                      <input
-                        id="p-photo"
-                        type="url"
-                        className={styles.input}
-                        placeholder="https://..."
-                        value={prodPhotoUrl}
-                        onChange={(e) => setProdPhotoUrl(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  {slotsFull && (
-                    <div className={styles.field}>
-                      <label htmlFor="p-replace" className={styles.label}>
-                        Slots are full ({activeSlotsUsed}/{slotLimit}) — pick an
-                        existing item to replace
-                      </label>
-                      <select
-                        id="p-replace"
-                        required
-                        className={styles.input}
-                        value={replaceId}
-                        onChange={(e) => setReplaceId(e.target.value)}
-                      >
-                        <option value="">Choose product to deactivate…</option>
-                        {products
-                          .filter(
-                            (p) =>
-                              p.active &&
-                              (p.approvalStatus === "approved" ||
-                                p.approvalStatus === "pending"),
-                          )
-                          .map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({formatKobo(p.priceKobo)})
+                  <form className={styles.form} onSubmit={handleSubmitProduct}>
+                    <div className={styles.twoCol}>
+                      <div className={styles.field}>
+                        <label htmlFor="p-name" className={styles.label}>
+                          Product name
+                        </label>
+                        <input
+                          id="p-name"
+                          type="text"
+                          required
+                          className={styles.input}
+                          placeholder="e.g. Always Ultra Night Pads"
+                          value={prodName}
+                          onChange={(e) => setProdName(e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <label htmlFor="p-cat" className={styles.label}>
+                          Gumdrup category
+                        </label>
+                        <select
+                          id="p-cat"
+                          className={styles.input}
+                          value={prodCategoryId}
+                          onChange={(e) => setProdCategoryId(e.target.value)}
+                        >
+                          {categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
                             </option>
                           ))}
-                      </select>
+                        </select>
+                      </div>
                     </div>
-                  )}
 
-                  <div className={styles.actions}>
-                    <button
-                      type="submit"
-                      className={styles.primaryBtn}
-                      disabled={isPending || categories.length === 0}
-                    >
-                      {isPending
-                        ? "Submitting…"
-                        : slotsFull
-                          ? "Replace & submit for review"
-                          : "Submit for Gumdrup review"}
-                    </button>
-                  </div>
-                </form>
-              </section>
+                    <div className={styles.twoCol}>
+                      <div className={styles.field}>
+                        <label htmlFor="p-brand" className={styles.label}>
+                          Brand (optional)
+                        </label>
+                        <input
+                          id="p-brand"
+                          type="text"
+                          className={styles.input}
+                          placeholder="e.g. Always, Kotex, Nivea"
+                          value={prodBrand}
+                          onChange={(e) => setProdBrand(e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <label htmlFor="p-price" className={styles.label}>
+                          Shelf price (₦ Naira)
+                        </label>
+                        <input
+                          id="p-price"
+                          type="number"
+                          min={1}
+                          required
+                          className={styles.input}
+                          placeholder="e.g. 2500"
+                          value={prodPriceNaira}
+                          onChange={(e) => setProdPriceNaira(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className={styles.twoCol}>
+                      <div className={styles.field}>
+                        <label htmlFor="p-desc" className={styles.label}>
+                          Short description (optional)
+                        </label>
+                        <input
+                          id="p-desc"
+                          type="text"
+                          maxLength={240}
+                          className={styles.input}
+                          placeholder="Pack of 8, cotton-soft top layer"
+                          value={prodDesc}
+                          onChange={(e) => setProdDesc(e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.field}>
+                        <span className={styles.label}>
+                          Product photo (max 5 MB)
+                        </span>
+                        <input
+                          ref={photoInputRef}
+                          id="p-photo-file"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingPhoto || isPending}
+                          className={styles.srOnlyInput}
+                          onChange={handleProductFileUpload}
+                        />
+
+                        {prodPhotoUrl ? (
+                          <div className={styles.uploadPreviewCard}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={prodPhotoUrl}
+                              alt="Uploaded product preview"
+                              className={styles.uploadThumb}
+                            />
+                            <div className={styles.uploadMeta}>
+                              <span className={styles.badgeOk}>
+                                Saved on Gumdrup
+                              </span>
+                              <div className={styles.uploadActionsRow}>
+                                <button
+                                  type="button"
+                                  className={styles.linkBtn}
+                                  disabled={uploadingPhoto || isPending}
+                                  onClick={() => photoInputRef.current?.click()}
+                                >
+                                  Replace photo
+                                </button>
+                                <span className={styles.storeMeta}>·</span>
+                                <button
+                                  type="button"
+                                  className={styles.linkBtn}
+                                  disabled={uploadingPhoto || isPending}
+                                  onClick={() => setProdPhotoUrl("")}
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className={styles.uploadBox}>
+                            <label
+                              htmlFor="p-photo-file"
+                              className={
+                                isDragOverPhoto
+                                  ? `${styles.dropzone} ${styles.dropzoneActive}`
+                                  : styles.dropzone
+                              }
+                              onDragEnter={handleProductDragOver}
+                              onDragOver={handleProductDragOver}
+                              onDragLeave={handleProductDragLeave}
+                              onDrop={handleProductDrop}
+                            >
+                              <span
+                                className={styles.dropzoneIcon}
+                                aria-hidden="true"
+                              >
+                                <svg
+                                  width="22"
+                                  height="22"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="1.9"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                >
+                                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                  <polyline points="17 8 12 3 7 8" />
+                                  <line x1="12" y1="3" x2="12" y2="15" />
+                                </svg>
+                              </span>
+                              <span className={styles.dropzoneTitle}>
+                                {uploadingPhoto
+                                  ? "Optimising & uploading photo…"
+                                  : isDragOverPhoto
+                                    ? "Drop photo to upload"
+                                    : "Drop a product photo here, or tap to browse"}
+                              </span>
+                              <span className={styles.dropzoneHint}>
+                                JPG, PNG, or WebP · Auto-converted to WebP on
+                                Gumdrup
+                              </span>
+                            </label>
+
+                            <div className={styles.uploadFooter}>
+                              <button
+                                type="button"
+                                className={styles.linkBtn}
+                                onClick={() => setShowUrlImport((v) => !v)}
+                              >
+                                {showUrlImport
+                                  ? "Hide URL import"
+                                  : "Or import from an image URL"}
+                              </button>
+                            </div>
+
+                            {showUrlImport && (
+                              <div className={styles.priceEditRow}>
+                                <input
+                                  type="url"
+                                  className={styles.input}
+                                  placeholder="https://..."
+                                  value={importUrlDraft}
+                                  onChange={(e) =>
+                                    setImportUrlDraft(e.target.value)
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  className={styles.secondaryBtn}
+                                  disabled={
+                                    uploadingPhoto || !importUrlDraft.trim()
+                                  }
+                                  onClick={handleImportProductImageUrl}
+                                >
+                                  {uploadingPhoto ? "Importing…" : "Import"}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {slotsFull && (
+                      <div className={styles.field}>
+                        <label htmlFor="p-replace" className={styles.label}>
+                          Slots are full ({activeSlotsUsed}/{slotLimit}) — pick
+                          an existing item to replace
+                        </label>
+                        <select
+                          id="p-replace"
+                          required
+                          className={styles.input}
+                          value={replaceId}
+                          onChange={(e) => setReplaceId(e.target.value)}
+                        >
+                          <option value="">
+                            Choose product to deactivate…
+                          </option>
+                          {products
+                            .filter(
+                              (p) =>
+                                p.active &&
+                                (p.approvalStatus === "approved" ||
+                                  p.approvalStatus === "pending"),
+                            )
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({formatKobo(p.priceKobo)})
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className={styles.actions}>
+                      <button
+                        type="submit"
+                        className={styles.primaryBtn}
+                        disabled={
+                          isPending || uploadingPhoto || categories.length === 0
+                        }
+                      >
+                        {uploadingPhoto
+                          ? "Uploading photo…"
+                          : isPending
+                            ? "Submitting…"
+                            : slotsFull
+                              ? "Replace & submit for review"
+                              : "Submit for Gumdrup review"}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
 
               <section className={styles.card}>
-                <h2 className={styles.cardTitle}>
-                  Your store catalogue ({products.length})
-                </h2>
+                <div className={styles.cardTop}>
+                  <h2 className={styles.cardTitle}>
+                    Your store catalogue ({products.length})
+                  </h2>
+                  {!isManager && (
+                    <span className={styles.badgeNeutral}>View only</span>
+                  )}
+                </div>
 
                 {products.length === 0 ? (
                   <p className={styles.subtitle}>
-                    No products submitted yet. Add your first care product
-                    above.
+                    {isManager
+                      ? "No products submitted yet. Add your first care product above."
+                      : "No products listed for this branch yet."}
                   </p>
                 ) : (
                   <div className={styles.list}>
                     {products.map((product) => (
                       <div key={product.id} className={styles.listRow}>
-                        <div>
-                          <strong>{product.name}</strong>{" "}
-                          <span
-                            className={
-                              !product.active
-                                ? styles.badgeNeutral
-                                : product.approvalStatus === "approved"
-                                  ? styles.badgeOk
-                                  : styles.badgeWarn
-                            }
-                          >
-                            {!product.active
-                              ? "Inactive"
-                              : product.approvalStatus}
-                          </span>
-                          <div className={styles.storeMeta}>
-                            {product.categoryName} · Current price:{" "}
-                            <strong>{formatKobo(product.priceKobo)}</strong>
-                            {product.rejectionReason
-                              ? ` · Note: ${product.rejectionReason}`
-                              : ""}
+                        <div className={styles.productRowInfo}>
+                          {product.photoUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={product.photoUrl}
+                              alt={product.name}
+                              className={styles.catalogThumb}
+                            />
+                          ) : (
+                            <div
+                              className={styles.catalogThumbPlaceholder}
+                              aria-hidden="true"
+                            >
+                              {product.name.slice(0, 1).toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <strong>{product.name}</strong>{" "}
+                            <span
+                              className={
+                                !product.active
+                                  ? styles.badgeNeutral
+                                  : product.approvalStatus === "approved"
+                                    ? styles.badgeOk
+                                    : styles.badgeWarn
+                              }
+                            >
+                              {!product.active
+                                ? "Inactive"
+                                : product.approvalStatus}
+                            </span>
+                            <div className={styles.storeMeta}>
+                              {product.categoryName} · Current price:{" "}
+                              <strong>{formatKobo(product.priceKobo)}</strong>
+                              {product.rejectionReason
+                                ? ` · Note: ${product.rejectionReason}`
+                                : ""}
+                            </div>
                           </div>
                         </div>
 
-                        {product.active && (
+                        {isManager && product.active && (
                           <div className={styles.priceEditRow}>
                             <input
                               type="number"
@@ -1296,8 +1566,8 @@ export function PartnerPortalClient({
             </>
           )}
 
-          {/* TAB 3: STORE PAYOUTS */}
-          {tab === "payouts" && (
+          {/* TAB 3: STORE PAYOUTS (Managers only) */}
+          {tab === "payouts" && isManager && initialPayoutOverview && (
             <>
               <div className={styles.metricsGrid}>
                 <div className={styles.metricCard}>
@@ -1327,86 +1597,153 @@ export function PartnerPortalClient({
                 </div>
               </div>
 
-              <section className={styles.card}>
-                <h2 className={styles.cardTitle}>
-                  Pending Care Pass redemptions
-                </h2>
-                {initialPayoutOverview.pendingRedemptions.length === 0 ? (
-                  <p className={styles.subtitle}>
-                    No unpaid redemptions queued right now. Every verified Care
-                    Pass sale appears here immediately at 100% value.
-                  </p>
-                ) : (
-                  <div className={styles.list}>
-                    {initialPayoutOverview.pendingRedemptions.map((item) => (
-                      <div key={item.id} className={styles.listRow}>
-                        <div>
-                          <strong>{item.receiptCode}</strong> ·{" "}
-                          {item.recipientFirstName}
-                          <div className={styles.storeMeta}>
-                            {formatDateTime(item.completedAt)}
-                          </div>
-                        </div>
-                        <strong>{formatKobo(item.amountKobo)}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+              <div
+                className={styles.subTabBar}
+                role="tablist"
+                aria-label="Store payout sections"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={payoutSubTab === "redemptions"}
+                  className={
+                    payoutSubTab === "redemptions"
+                      ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+                      : styles.subTabBtn
+                  }
+                  onClick={() => setPayoutSubTab("redemptions")}
+                >
+                  <span>Pending Redemptions</span>
+                  <span className={styles.badgeNeutral}>
+                    {initialPayoutOverview.pendingRedemptions.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={payoutSubTab === "deliveries"}
+                  className={
+                    payoutSubTab === "deliveries"
+                      ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+                      : styles.subTabBtn
+                  }
+                  onClick={() => setPayoutSubTab("deliveries")}
+                >
+                  <span>Pending Deliveries</span>
+                  <span className={styles.badgeNeutral}>
+                    {initialPayoutOverview.pendingDeliveries.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={payoutSubTab === "history"}
+                  className={
+                    payoutSubTab === "history"
+                      ? `${styles.subTabBtn} ${styles.subTabBtnActive}`
+                      : styles.subTabBtn
+                  }
+                  onClick={() => setPayoutSubTab("history")}
+                >
+                  <span>Payout History</span>
+                  <span className={styles.badgeNeutral}>
+                    {initialPayoutOverview.payoutHistory.length}
+                  </span>
+                </button>
+              </div>
 
-              {initialPayoutOverview.pendingDeliveries.length > 0 && (
+              {payoutSubTab === "redemptions" && (
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>
+                    Pending Care Pass redemptions
+                  </h2>
+                  {initialPayoutOverview.pendingRedemptions.length === 0 ? (
+                    <p className={styles.subtitle}>
+                      No unpaid redemptions queued right now. Every verified
+                      Care Pass sale appears here immediately at 100% value.
+                    </p>
+                  ) : (
+                    <div className={styles.list}>
+                      {initialPayoutOverview.pendingRedemptions.map((item) => (
+                        <div key={item.id} className={styles.listRow}>
+                          <div>
+                            <strong>{item.receiptCode}</strong> ·{" "}
+                            {item.recipientFirstName}
+                            <div className={styles.storeMeta}>
+                              {formatDateTime(item.completedAt)}
+                            </div>
+                          </div>
+                          <strong>{formatKobo(item.amountKobo)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {payoutSubTab === "deliveries" && (
                 <section className={styles.card}>
                   <h2 className={styles.cardTitle}>
                     Pending Personal Shopper concierge &amp; delivery payouts
                   </h2>
-                  <div className={styles.list}>
-                    {initialPayoutOverview.pendingDeliveries.map((del) => (
-                      <div key={del.id} className={styles.listRow}>
-                        <div>
-                          <strong>{del.deliveryArea}</strong> ·{" "}
-                          {del.distanceKm.toFixed(1)} km
-                          <div className={styles.storeMeta}>
-                            Concierge {formatKobo(del.conciergeFeeKobo)} +
-                            Delivery allowance{" "}
-                            {formatKobo(del.deliveryAllowanceKobo)} ·{" "}
-                            {formatDateTime(del.deliveredAt)}
+                  {initialPayoutOverview.pendingDeliveries.length === 0 ? (
+                    <p className={styles.subtitle}>
+                      No unpaid Personal Shopper deliveries queued right now.
+                      Completed deliveries appear here automatically with your
+                      concierge share and distance delivery allowance.
+                    </p>
+                  ) : (
+                    <div className={styles.list}>
+                      {initialPayoutOverview.pendingDeliveries.map((del) => (
+                        <div key={del.id} className={styles.listRow}>
+                          <div>
+                            <strong>{del.deliveryArea}</strong> ·{" "}
+                            {del.distanceKm.toFixed(1)} km
+                            <div className={styles.storeMeta}>
+                              Concierge {formatKobo(del.conciergeFeeKobo)} +
+                              Delivery allowance{" "}
+                              {formatKobo(del.deliveryAllowanceKobo)} ·{" "}
+                              {formatDateTime(del.deliveredAt)}
+                            </div>
                           </div>
+                          <strong>{formatKobo(del.totalKobo)}</strong>
                         </div>
-                        <strong>{formatKobo(del.totalKobo)}</strong>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
               )}
 
-              <section className={styles.card}>
-                <h2 className={styles.cardTitle}>Bank payout history</h2>
-                {initialPayoutOverview.payoutHistory.length === 0 ? (
-                  <p className={styles.subtitle}>
-                    Completed bank transfers from Gumdrup will appear here with
-                    their transfer references.
-                  </p>
-                ) : (
-                  <div className={styles.list}>
-                    {initialPayoutOverview.payoutHistory.map((batch) => (
-                      <div key={batch.id} className={styles.listRow}>
-                        <div>
-                          <strong>{batch.bankTransferReference}</strong>{" "}
-                          <span className={styles.badgeOk}>Paid</span>
-                          <div className={styles.storeMeta}>
-                            {batch.redemptionCount}{" "}
-                            {batch.redemptionCount === 1
-                              ? "redemption"
-                              : "redemptions"}{" "}
-                            · {formatDateTime(batch.paidAt)}
+              {payoutSubTab === "history" && (
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>Bank payout history</h2>
+                  {initialPayoutOverview.payoutHistory.length === 0 ? (
+                    <p className={styles.subtitle}>
+                      Completed bank transfers from Gumdrup will appear here
+                      with their transfer references.
+                    </p>
+                  ) : (
+                    <div className={styles.list}>
+                      {initialPayoutOverview.payoutHistory.map((batch) => (
+                        <div key={batch.id} className={styles.listRow}>
+                          <div>
+                            <strong>{batch.bankTransferReference}</strong>{" "}
+                            <span className={styles.badgeOk}>Paid</span>
+                            <div className={styles.storeMeta}>
+                              {batch.redemptionCount}{" "}
+                              {batch.redemptionCount === 1
+                                ? "redemption"
+                                : "redemptions"}{" "}
+                              · {formatDateTime(batch.paidAt)}
+                            </div>
                           </div>
+                          <strong>{formatKobo(batch.totalAmountKobo)}</strong>
                         </div>
-                        <strong>{formatKobo(batch.totalAmountKobo)}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
             </>
           )}
         </main>

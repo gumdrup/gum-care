@@ -68,7 +68,9 @@ export default async function PartnerPortalPage({
       getSettings(),
       listActiveCareCategories(),
       listStoreProductsForStore(staff.activeStore.id),
-      listStorePayoutOverviewForStore(staff.activeStore.id),
+      staff.isManager
+        ? listStorePayoutOverviewForStore(staff.activeStore.id)
+        : Promise.resolve(null),
       listPartnerDeliveriesForStore(staff.activeStore.id),
     ]);
 
@@ -79,9 +81,9 @@ export default async function PartnerPortalPage({
 
   const initialTab: PartnerTabKey =
     rawTab === "products" ||
-    rawTab === "payouts" ||
     rawTab === "redeem" ||
-    rawTab === "deliveries"
+    rawTab === "deliveries" ||
+    (rawTab === "payouts" && staff.isManager)
       ? rawTab
       : "redeem";
 
@@ -96,6 +98,7 @@ export default async function PartnerPortalPage({
       initialPassParam={rawPass ?? null}
       actorEmail={staff.actor.email}
       isRootAdmin={staff.actor.role === "root"}
+      isManager={staff.isManager}
       stores={staff.stores}
       activeStore={staff.activeStore}
       slotLimit={slotLimit}

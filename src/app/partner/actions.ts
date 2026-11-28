@@ -2,7 +2,14 @@
 
 import { ZodError } from "zod";
 import { isAuthorizationError } from "@/lib/auth/guard";
-import { requirePartnerStoreStaff } from "@/lib/partner/auth";
+import {
+  mirrorExternalProductImageUrl,
+  ProductImageError,
+} from "@/lib/media/product-image";
+import {
+  requirePartnerStoreManager,
+  requirePartnerStoreStaff,
+} from "@/lib/partner/auth";
 import {
   advancePersonalShopperOrderStatus,
   attachTillRedemptionToDelivery,
@@ -32,7 +39,11 @@ function mapError(error: unknown, fallback: string): { ok: false; error: string 
   if (isAuthorizationError(error)) {
     return { ok: false, error: error.message };
   }
-  if (error instanceof StoreServiceError || error instanceof PersonalShopperError) {
+  if (
+    error instanceof StoreServiceError ||
+    error instanceof PersonalShopperError ||
+    error instanceof ProductImageError
+  ) {
     return { ok: false, error: error.message };
   }
   if (error instanceof ZodError) {
@@ -52,7 +63,14 @@ export async function submitPartnerProductAction(input: {
   replaceProductId?: string;
 }): Promise<PartnerProductActionResult> {
   try {
-    const staff = await requirePartnerStoreStaff(input.storeId);
+    const staff = await requirePartnerStoreManager(input.storeId);
+    const rawPhotoUrl = (input.photoUrl ?? "").trim();
+    const safePhotoUrl = rawPhotoUrl
+      ? await mirrorExternalProductImageUrl({
+          storeId: staff.activeStore.id,
+          url: rawPhotoUrl,
+        })
+      : "";
     await submitStoreProduct(
       {
         storeId: staff.activeStore.id,
@@ -60,7 +78,7 @@ export async function submitPartnerProductAction(input: {
         name: input.name,
         description: input.description,
         brandName: input.brandName ?? null,
-        photoUrl: input.photoUrl ?? "",
+        photoUrl: safePhotoUrl,
         priceKobo: input.priceKobo,
         replaceProductId: input.replaceProductId || undefined,
       },
@@ -83,7 +101,7 @@ export async function updatePartnerProductPriceAction(input: {
   priceKobo: number;
 }): Promise<PartnerProductActionResult> {
   try {
-    const staff = await requirePartnerStoreStaff(input.storeId);
+    const staff = await requirePartnerStoreManager(input.storeId);
     await updateStoreProductPrice({
       storeId: staff.activeStore.id,
       productId: input.productId,
@@ -105,7 +123,7 @@ export async function deactivatePartnerProductAction(input: {
   productId: string;
 }): Promise<PartnerProductActionResult> {
   try {
-    const staff = await requirePartnerStoreStaff(input.storeId);
+    const staff = await requirePartnerStoreManager(input.storeId);
     await deactivateStoreProduct({
       storeId: staff.activeStore.id,
       productId: input.productId,

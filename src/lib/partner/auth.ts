@@ -11,6 +11,8 @@ import {
   type PartnerStoreRepository,
 } from "@/lib/stores/service";
 
+export type PartnerStoreRole = "manager" | "staff";
+
 export interface AuthorizedPartnerStore {
   id: string;
   name: string;
@@ -21,15 +23,33 @@ export interface AuthorizedPartnerStore {
   bankName: string;
   bankLast4: string;
   maxProductSlotsOverride: number | null;
+  role: PartnerStoreRole;
 }
 
 export interface PartnerStaffContext {
   actor: AuthenticatedActor;
   stores: AuthorizedPartnerStore[];
   activeStore: AuthorizedPartnerStore;
+  isManager: boolean;
 }
 
-function serializeAuthorizedStore(doc: PartnerStoreDocument): AuthorizedPartnerStore {
+function resolveStoreRole(
+  doc: PartnerStoreDocument,
+  actor: AuthenticatedActor,
+): PartnerStoreRole {
+  if (actor.role === "root") return "manager";
+  if (
+    doc.managerEmail.trim().toLowerCase() === actor.email.trim().toLowerCase()
+  ) {
+    return "manager";
+  }
+  return "staff";
+}
+
+function serializeAuthorizedStore(
+  doc: PartnerStoreDocument,
+  actor: AuthenticatedActor,
+): AuthorizedPartnerStore {
   return {
     id: doc._id ? doc._id.toHexString() : doc.slug,
     name: doc.name,
@@ -40,6 +60,7 @@ function serializeAuthorizedStore(doc: PartnerStoreDocument): AuthorizedPartnerS
     bankName: doc.bankName,
     bankLast4: doc.bankLast4,
     maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
+    role: resolveStoreRole(doc, actor),
   };
 }
 
@@ -69,7 +90,7 @@ export async function requirePartnerStoreStaff(
     );
   }
 
-  const stores = docs.map(serializeAuthorizedStore);
+  const stores = docs.map((doc) => serializeAuthorizedStore(doc, actor));
   const activeStore =
     (requestedStoreId
       ? stores.find((s) => s.id === requestedStoreId)
@@ -83,5 +104,29 @@ export async function requirePartnerStoreStaff(
     );
   }
 
-  return { actor, stores, activeStore };
+  return {
+    actor,
+    stores,
+    activeStore,
+    isManager: activeStore.role === "manager",
+  };
+}
+
+/**
+ * Authorises a signed-in store manager (or root admin) for manager-only store
+ * capabilities such as Store Payouts and managing Store Products.
+ */
+export async function requirePartnerStoreManager(
+  requestedStoreId?: string | null,
+  deps: { auth?: AuthGuardDeps; storeRepo?: PartnerStoreRepository } = {},
+): Promise<PartnerStaffContext> {
+  const ctx = await requirePartnerStoreStaff(requestedStoreId, deps);
+  if (!ctx.isManager) {
+    throw new AuthorizationError(
+      403,
+      "FORBIDDEN",
+      "Only a store manager can perform this action.",
+    );
+  }
+  return ctx;
 }
