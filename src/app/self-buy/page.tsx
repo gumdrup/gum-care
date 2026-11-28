@@ -12,7 +12,7 @@ import { SelfBuyClient } from "./SelfBuyClient";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Fill your care pack · Gumdrup",
+  title: "Set aside for myself · Gumdrup",
   robots: { index: false, follow: false },
 };
 
@@ -23,6 +23,8 @@ export default async function SelfBuyPage({
 }) {
   const params = await searchParams;
   const rawToken = Array.isArray(params.token) ? params.token[0] : params.token;
+
+  const actor = await getAuthenticatedActor().catch(() => null);
 
   let ownerUserId: string | null = null;
   let ownerEmail: string | null = null;
@@ -37,35 +39,39 @@ export default async function SelfBuyPage({
     }
   }
 
+  // Signed-in owner without a foreign token goes straight to the instant tab inside /my-list.
+  if (actor && (!ownerUserId || actor.userId === ownerUserId)) {
+    redirect("/my-list?tab=self-buy");
+  }
+
   if (!ownerUserId || !ownerEmail) {
-    const actor = await getAuthenticatedActor();
-    if (!actor) {
-      if (rawToken) {
-        return (
-          <div className={styles.page}>
-            <main className={styles.container}>
-              <section className={styles.card} style={{ marginTop: "32px" }}>
-                <h1 className={styles.title}>This link has expired</h1>
-                <p className={styles.muted}>
-                  Sign in to your Gumdrup account to review any unpaid items on
-                  your care list.
-                </p>
-                <Link href="/auth/signin?callbackUrl=/self-buy" className={styles.primaryLink}>
-                  Sign in to Gumdrup
-                </Link>
-              </section>
-            </main>
-          </div>
-        );
-      }
-      redirect("/auth/signin?callbackUrl=/self-buy");
+    if (rawToken) {
+      return (
+        <div className={styles.page}>
+          <main className={styles.container}>
+            <section className={styles.card} style={{ marginTop: "32px" }}>
+              <h1 className={styles.title}>This link has expired</h1>
+              <p className={styles.muted}>
+                Sign in to your Gumdrup account to review any uncovered items in
+                your care basket.
+              </p>
+              <Link
+                href="/auth/signin?callbackUrl=/my-list?tab=self-buy"
+                className={styles.primaryLink}
+              >
+                Sign in to Gumdrup
+              </Link>
+            </section>
+          </main>
+        </div>
+      );
     }
-    ownerUserId = actor.userId;
-    ownerEmail = actor.email;
+    redirect("/auth/signin?callbackUrl=/my-list?tab=self-buy");
   }
 
   const view = await getSelfBuyCheckoutView({ ownerUserId, ownerEmail });
 
+  // Signed-out visitor arriving directly via an email reminder token.
   return (
     <div className={styles.page}>
       <header className={styles.topbar}>
@@ -84,13 +90,13 @@ export default async function SelfBuyPage({
       <main className={styles.container}>
         {!view ? (
           <section className={styles.card}>
-            <h1 className={styles.title}>Finish setting up your list first</h1>
+            <h1 className={styles.title}>Finish setting up your basket first</h1>
             <p className={styles.muted}>
-              Add your delivery address, cycle dates, and items on your list
-              before checking out.
+              Add your location, cycle dates, and items in your basket before
+              setting aside Care Credits.
             </p>
             <Link href="/my-list" className={styles.primaryLink}>
-              Go to my list
+              Go to My Basket
             </Link>
           </section>
         ) : (

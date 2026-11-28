@@ -584,7 +584,7 @@ describe("Phase 3 gifting service", () => {
     expect(order.snapshot.deliveryFeeKobo).toBe(250_000);
     expect(order.packagingFeeKobo).toBe(200_000);
     expect(order.packagingOptionName).toBe("Classic Care Box");
-    expect(order.giver.note).toBeNull();
+    expect(order.giver.note).toBe("Hope this makes your week gentler");
 
     const signed = sign({
       eventId: "evt_unique_1",

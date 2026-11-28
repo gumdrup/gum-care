@@ -9,14 +9,12 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { PhoneInput } from "@/components/PhoneInput";
 import { RequestStoreBox } from "@/components/RequestStoreBox";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
 import type { ResolvedPlace } from "@/lib/location/places";
@@ -27,14 +25,24 @@ import {
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
+import type {
+  OwnerHistoryView,
+  SelfBuyCheckoutView,
+} from "@/lib/records/service";
 import { analyzeBasketStores } from "@/lib/stores/basket";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
+import { SelfBuyClient } from "@/app/self-buy/SelfBuyClient";
 import {
   BasketItemGrid,
   type OwnerCatalogueItem,
 } from "./BasketItemGrid";
 import { ONBOARDING_DRAFT_STORAGE_KEY } from "./GuestOnboardingFlow";
+import { HistoryClient } from "./history/HistoryClient";
+import {
+  OwnerWorkspaceShell,
+  type ListSectionKey,
+} from "./OwnerWorkspaceShell";
 import {
   claimUsernameAction,
   completeOnboardingAction,
@@ -46,12 +54,7 @@ import {
 } from "./actions";
 import styles from "./my-list.module.css";
 
-export type ListSectionKey =
-  | "basket"
-  | "details"
-  | "link"
-  | "cycle"
-  | "delivery";
+export type { ListSectionKey };
 
 const LIST_SECTIONS: Array<{
   key: ListSectionKey;
@@ -83,6 +86,18 @@ const LIST_SECTIONS: Array<{
     label: "Location & Stores",
     subtitle: "Your location, partner stores near you, and private delivery notes.",
   },
+  {
+    key: "history",
+    label: "Past Baskets & Notes",
+    subtitle:
+      "Your funded cycles newest first — who showed up for you, their kind notes, your Top Carer, and privacy controls.",
+  },
+  {
+    key: "self-buy",
+    label: "Set aside for myself",
+    subtitle:
+      "Got extra cash or a stipend? Pre-fund items into your Care Credits ahead of your cycle so they're safely waiting when you head to the store.",
+  },
 ];
 
 interface MyListWorkspaceProps {
@@ -91,6 +106,8 @@ interface MyListWorkspaceProps {
   signOutAction: () => Promise<void>;
   initialSection?: ListSectionKey;
   initialProfile: ProfileSummaryForOwner;
+  initialHistory: OwnerHistoryView;
+  initialSelfBuyView: SelfBuyCheckoutView | null;
   openCities: OpenCityOption[];
   initialCityCatalogue: OwnerCatalogueItem[];
   initialNearbyStores?: NearbyPartnerStoreDto[];
@@ -107,6 +124,8 @@ export function MyListWorkspace({
   signOutAction,
   initialSection = "basket",
   initialProfile,
+  initialHistory,
+  initialSelfBuyView,
   initialCityCatalogue,
   initialNearbyStores = [],
   initialStoreProducts = [],
@@ -118,19 +137,9 @@ export function MyListWorkspace({
   const router = useRouter();
   const [activeSection, setActiveSection] =
     useState<ListSectionKey>(initialSection);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [isPending, startTransition] = useTransition();
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setDrawerOpen(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
 
   // Section 1: Account & username
   const [name, setName] = useState(initialProfile.name);
@@ -611,172 +620,24 @@ export function MyListWorkspace({
 
   function selectSection(key: ListSectionKey) {
     setActiveSection(key);
-    setDrawerOpen(false);
     setErrorMessage(null);
     setSuccessMessage(null);
   }
 
   return (
-    <div className={styles.workspaceShell}>
-      {/* Mobile top bar */}
-      <header className={styles.mobileBar}>
-        <button
-          type="button"
-          className={styles.menuButton}
-          aria-label="Open menu"
-          aria-expanded={drawerOpen}
-          aria-controls="my-list-sidebar"
-          onClick={() => setDrawerOpen(true)}
-        >
-          <svg
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-        </button>
-
-        <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
-          <Image
-            src="/brand/logo-mark-sm.png"
-            alt="Gumdrup"
-            width={84}
-            height={37}
-            priority
-            className={styles.brandLogo}
-          />
-        </Link>
-
-        <span className={styles.sectionPill}>{activeMeta.label}</span>
-      </header>
-
-      {drawerOpen && (
-        <button
-          type="button"
-          className={styles.backdrop}
-          aria-label="Close menu"
-          onClick={() => setDrawerOpen(false)}
-        />
-      )}
-
-      <div className={styles.layoutBody}>
-        <aside
-          id="my-list-sidebar"
-          className={
-            drawerOpen
-              ? `${styles.sidebar} ${styles.sidebarOpen}`
-              : styles.sidebar
-          }
-          aria-label="Your list sections"
-        >
-          <div className={styles.sidebarHeader}>
-            <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
-              <Image
-                src="/brand/logo-mark-sm.png"
-                alt="Gumdrup"
-                width={94}
-                height={41}
-                priority
-                className={styles.brandLogo}
-              />
-            </Link>
-            <button
-              type="button"
-              className={styles.closeButton}
-              aria-label="Close menu"
-              onClick={() => setDrawerOpen(false)}
-            >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M6 6l12 12M18 6l-12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <div className={styles.sidebarAccount}>
-            <strong className={styles.sidebarName}>
-              {profile.name || "Your list"}
-            </strong>
-            <span className={styles.sidebarEmail}>{userEmail}</span>
-          </div>
-
-          <nav className={styles.sidebarNav}>
-            <div className={styles.navGroup}>
-              <span className={styles.navGroupLabel}>My list</span>
-              {LIST_SECTIONS.map((section) => (
-                <button
-                  key={section.key}
-                  type="button"
-                  aria-current={
-                    activeSection === section.key ? "page" : undefined
-                  }
-                  className={
-                    activeSection === section.key
-                      ? `${styles.sidebarLink} ${styles.sidebarLinkActive}`
-                      : styles.sidebarLink
-                  }
-                  onClick={() => selectSection(section.key)}
-                >
-                  <span>{section.label}</span>
-                  {section.key === "basket" && (
-                    <span className={styles.sidebarCount}>
-                      {selectedIds.length}/{itemsPerListCap}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
-            <div className={styles.navGroup}>
-              <span className={styles.navGroupLabel}>More</span>
-              <Link href="/my-list/history" className={styles.sidebarLink}>
-                History &amp; Top Carer
-              </Link>
-              {profile.readyForSelfBuy && (
-                <Link href="/self-buy" className={styles.sidebarLink}>
-                  Buy it for myself
-                </Link>
-              )}
-              {isAdmin && (
-                <Link href="/admin" className={styles.sidebarLink}>
-                  Admin
-                </Link>
-              )}
-            </div>
-          </nav>
-
-          <div className={styles.sidebarFooter}>
-            <ThemeToggle variant="bg" />
-            <form action={signOutAction} className={styles.signOutForm}>
-              <button type="submit" className={styles.signOutButton}>
-                Sign out
-              </button>
-            </form>
-          </div>
-        </aside>
-
-        <main className={styles.workspaceMain}>
-          <header className={styles.workspaceIntro}>
-            <span className={styles.microLabel}>My Gumdrup studio</span>
-            <h1 className={styles.pageTitle}>{activeMeta.label}</h1>
-            <p className={styles.pageSubtitle}>{activeMeta.subtitle}</p>
-          </header>
-
-          <div className={styles.stack}>
+    <OwnerWorkspaceShell
+      activeKey={activeSection}
+      title={activeMeta.label}
+      subtitle={activeMeta.subtitle}
+      userName={profile.name}
+      userEmail={userEmail}
+      isAdmin={isAdmin}
+      readyForSelfBuy={profile.readyForSelfBuy}
+      basketCountLabel={`${selectedIds.length}/${itemsPerListCap}`}
+      onSelectSection={selectSection}
+      signOutAction={signOutAction}
+    >
+      <div className={styles.stack}>
             {errorMessage && (
               <div role="alert" className={styles.bannerWarning}>
                 {errorMessage}
@@ -882,13 +743,71 @@ export function MyListWorkspace({
                       </label>
 
                       {profile.readyForSelfBuy && (
-                        <Link href="/self-buy" className={styles.secondaryButton}>
-                          Pay for unpaid items now
-                        </Link>
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          onClick={() => selectSection("self-buy")}
+                        >
+                          Set aside for myself
+                        </button>
                       )}
                     </div>
                   )}
                 </section>
+
+                {profile.careCredits &&
+                  (profile.careCredits.availableKobo > 0 ||
+                    profile.careCredits.rolledInKobo > 0) && (
+                    <section
+                      className={styles.creditsStrip}
+                      aria-label="Your Care Credits"
+                    >
+                      <div className={styles.creditsMetrics}>
+                        <div>
+                          <span className={styles.metaLabel}>
+                            Available Care Credits
+                          </span>
+                          <strong className={styles.creditsAmount}>
+                            ₦
+                            {Math.round(
+                              profile.careCredits.availableKobo / 100,
+                            ).toLocaleString("en-NG")}
+                          </strong>
+                        </div>
+                        {profile.careCredits.rolledInKobo > 0 && (
+                          <div>
+                            <span className={styles.metaLabel}>
+                              Rolled from last cycle
+                            </span>
+                            <strong>
+                              ₦
+                              {Math.round(
+                                profile.careCredits.rolledInKobo / 100,
+                              ).toLocaleString("en-NG")}
+                            </strong>
+                          </div>
+                        )}
+                      </div>
+                      <div className={styles.rowActions}>
+                        <button
+                          type="button"
+                          className={styles.secondaryButton}
+                          onClick={() => selectSection("history")}
+                        >
+                          View notes &amp; past baskets
+                        </button>
+                        {profile.readyForSelfBuy && (
+                          <button
+                            type="button"
+                            className={styles.primaryButton}
+                            onClick={() => selectSection("self-buy")}
+                          >
+                            Set aside more
+                          </button>
+                        )}
+                      </div>
+                    </section>
+                  )}
 
                 {profile.waitlistedCity ? (
                   <section
@@ -1008,6 +927,8 @@ export function MyListWorkspace({
                         items={visibleBasketItems}
                         cityName={profile.city}
                         selectedMap={selectedMap}
+                        lockedPaidIds={profile.lockedPaidProductIds}
+                        rolloverCoveredIds={profile.rolloverCoveredProductIds}
                         maxItems={itemsPerListCap}
                         onChange={(nextMap) => {
                           setErrorMessage(null);
@@ -1533,9 +1454,41 @@ export function MyListWorkspace({
                 </section>
               </>
             )}
+
+            {/* SECTION: PAST BASKETS & NOTES */}
+            {activeSection === "history" && (
+              <HistoryClient initialHistory={initialHistory} />
+            )}
+
+            {/* SECTION: SET ASIDE FOR MYSELF */}
+            {activeSection === "self-buy" &&
+              (initialSelfBuyView ? (
+                <SelfBuyClient
+                  view={initialSelfBuyView}
+                  signedToken={null}
+                  hideHeader
+                  initialSelfBuyOptedIn={profile.selfBuyReminderOptedIn}
+                  onGoToHistory={() => selectSection("history")}
+                />
+              ) : (
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>
+                    Finish setting up your basket first
+                  </h2>
+                  <p className={styles.hint}>
+                    Add your location, cycle dates, and items on your basket
+                    before setting aside Care Credits.
+                  </p>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={() => selectSection("basket")}
+                  >
+                    Go to My Basket
+                  </button>
+                </section>
+              ))}
           </div>
-        </main>
-      </div>
-    </div>
+    </OwnerWorkspaceShell>
   );
 }

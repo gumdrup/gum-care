@@ -35,6 +35,18 @@ import {
   isProfileReadyForDelivery,
   isProfileReadyForPublicSharing,
 } from "@/lib/profile/service";
+import {
+  recordContributionCredit,
+  type CareCreditsDeps,
+} from "@/lib/credits/ledger";
+import {
+  allocateRolloverAcrossBasket,
+  ensureCycleRolloverForOwner,
+} from "@/lib/credits/rollover";
+import {
+  findApprovedStoreProductsByIds,
+  type StoreProductDto,
+} from "@/lib/stores/products";
 import { normalizeUsername } from "@/lib/username/rules";
 import {
   createMongoGiftStore,
@@ -61,6 +73,8 @@ export interface GiftingDeps {
   settingsDeps?: SettingsServiceDeps;
   catalogueDeps?: CatalogueServiceDeps;
   packagingDeps?: PackagingServiceDeps;
+  creditsDeps?: CareCreditsDeps;
+  findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   provider?: PaymentProvider;
   now?: () => Date;
   randomId?: () => string;
@@ -241,32 +255,64 @@ async function loadContext(
     listCatalogueForCity(readyProfile.citySlug, deps.catalogueDeps),
   ]);
   const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
+  const missingStoreIds = (wishlist?.items ?? [])
+    .map((entry) => entry.productId)
+    .filter((id) => !byId.has(id));
+  const storeProductsList =
+    missingStoreIds.length > 0
+      ? deps.findApprovedStoreProductsByIds
+        ? await deps.findApprovedStoreProductsByIds(missingStoreIds)
+        : !deps.store
+          ? await findApprovedStoreProductsByIds(missingStoreIds)
+          : []
+      : [];
+  const storeProductById = new Map(storeProductsList.map((p) => [p.id, p]));
+
   const listedProductIds: string[] = [];
   const catalogue = new Map<string, ResolvedWishlistCatalogueEntry>();
 
   for (const entry of wishlist?.items ?? []) {
     const item = byId.get(entry.productId);
-    if (!item) continue;
+    if (item) {
+      if (item.brands.length > 0) {
+        const brand = entry.brandId
+          ? item.brands.find((b) => b.id === entry.brandId)
+          : null;
+        if (!brand) continue;
+        listedProductIds.push(item.id);
+        catalogue.set(item.id, {
+          ...item,
+          name: formatProductWithBrand(item.name, brand.name),
+          priceKobo: brand.priceKobo,
+          selectedBrandId: brand.id,
+          selectedBrandName: brand.name,
+        });
+      } else {
+        listedProductIds.push(item.id);
+        catalogue.set(item.id, {
+          ...item,
+          selectedBrandId: null,
+          selectedBrandName: null,
+        });
+      }
+      continue;
+    }
 
-    if (item.brands.length > 0) {
-      const brand = entry.brandId
-        ? item.brands.find((b) => b.id === entry.brandId)
-        : null;
-      if (!brand) continue;
-      listedProductIds.push(item.id);
-      catalogue.set(item.id, {
-        ...item,
-        name: formatProductWithBrand(item.name, brand.name),
-        priceKobo: brand.priceKobo,
-        selectedBrandId: brand.id,
-        selectedBrandName: brand.name,
-      });
-    } else {
-      listedProductIds.push(item.id);
-      catalogue.set(item.id, {
-        ...item,
+    const storeProd = storeProductById.get(entry.productId);
+    if (storeProd) {
+      listedProductIds.push(storeProd.id);
+      catalogue.set(storeProd.id, {
+        id: storeProd.id,
+        slug: storeProd.id,
+        name: storeProd.brandName
+          ? formatProductWithBrand(storeProd.name, storeProd.brandName)
+          : storeProd.name,
+        description: storeProd.description,
+        photoUrl: storeProd.photoUrl,
+        priceKobo: storeProd.priceKobo,
+        brands: [],
         selectedBrandId: null,
-        selectedBrandName: null,
+        selectedBrandName: storeProd.brandName,
       });
     }
   }
@@ -303,7 +349,12 @@ function activeHoldsFor(
   );
 }
 
-export type GiftItemState = "available" | "in_your_cart" | "being_gifted" | "gifted";
+export type GiftItemState =
+  | "available"
+  | "in_your_cart"
+  | "being_gifted"
+  | "gifted"
+  | "covered_by_rollover";
 
 export interface GiftPageItem {
   id: string;
@@ -409,6 +460,39 @@ function buildCart(params: {
   };
 }
 
+async function computeRolloverCoveredSet(
+  ctx: GiftContext,
+  items: GiftItemDocument[],
+  deps: GiftingDeps,
+): Promise<Set<string>> {
+  if (!deps.creditsDeps && deps.store) {
+    return new Set();
+  }
+  const outcome = await ensureCycleRolloverForOwner(
+    {
+      ownerUserId: ctx.profile.userId,
+      activePackageId: ctx.packageId,
+      activeCycleStartDate: ctx.pkg.cycleStartDate,
+    },
+    deps.creditsDeps,
+  );
+  if (outcome.activeCycleSummary.rolledInKobo <= 0) {
+    return new Set();
+  }
+  const paidProductIds = new Set(
+    items.filter((slot) => slot.status === "gifted").map((slot) => slot.productId),
+  );
+  const allocation = allocateRolloverAcrossBasket({
+    items: ctx.listedProductIds.flatMap((id) => {
+      const entry = ctx.catalogue.get(id);
+      return entry ? [{ productId: entry.id, priceKobo: entry.priceKobo }] : [];
+    }),
+    rolledInKobo: outcome.activeCycleSummary.rolledInKobo,
+    paidProductIds,
+  });
+  return new Set(allocation.rolloverCoveredProductIds);
+}
+
 async function buildPageData(
   ctx: GiftContext,
   token: string | null,
@@ -420,6 +504,7 @@ async function buildPageData(
     store.listItems(ctx.packageId),
     resolveActivePackagingOptions(deps),
   ]);
+  const rolloverCoveredSet = await computeRolloverCoveredSet(ctx, items, deps);
   const byProduct = new Map(items.map((i) => [i.productId, i]));
 
   const pageItems: GiftPageItem[] = ctx.listedProductIds.flatMap((id) => {
@@ -430,6 +515,8 @@ async function buildPageData(
     let state: GiftItemState = "available";
     if (slot?.status === "gifted") {
       state = "gifted";
+    } else if (rolloverCoveredSet.has(id)) {
+      state = "covered_by_rollover";
     } else if (
       slot?.status === "held" &&
       slot.holdExpiresAt &&
@@ -544,6 +631,14 @@ export async function holdItem(
   }
 
   const items = await store.listItems(ctx.packageId);
+  const rolloverCoveredSet = await computeRolloverCoveredSet(ctx, items, deps);
+  if (rolloverCoveredSet.has(productId)) {
+    throw new GiftingError(
+      409,
+      "ITEM_ALREADY_COVERED",
+      "That item is already covered by rolled-over Care Credits from her last cycle.",
+    );
+  }
   const mine = activeHoldsFor(items, token, now);
   const alreadyMine = mine.some((m) => m.productId === productId);
   if (!alreadyMine && mine.length >= ctx.settings.itemsPerBasket) {
@@ -584,6 +679,7 @@ export const checkoutInputSchema = z
     anonymous: z.boolean(),
     topCarerOptIn: z.boolean().default(false),
     giverName: z.string().trim().max(60, "Name is too long.").optional(),
+    note: z.string().trim().max(240, "Note must be 240 characters or fewer.").optional(),
     packagingOptionId: z.string().trim().max(100).optional(),
     email: z
       .string()
@@ -615,6 +711,8 @@ export interface ItemsCheckoutRequest {
   anonymous?: boolean;
   topCarerOptIn?: boolean;
   giverName?: string | null;
+  /** Optional digital note read by the recipient inside her paid basket & Care History. */
+  note?: string | null;
   /** Packaging option selected by the first contributor; ignored once basket packaging is covered. */
   packagingOptionId?: string | null;
   remindNextCycle?: boolean;
@@ -671,6 +769,14 @@ export async function createCheckoutForItems(
     ctx.settings.holdDurations.paymentExtensionMinutes,
   );
   const items = await store.listItems(ctx.packageId);
+  const rolloverCoveredSet = await computeRolloverCoveredSet(ctx, items, deps);
+  if (uniqueProductIds.some((id) => rolloverCoveredSet.has(id))) {
+    throw new GiftingError(
+      409,
+      "ITEM_ALREADY_COVERED",
+      "One or more selected items are already covered by Care Credits from the last cycle.",
+    );
+  }
 
   if (request.requireExistingHold) {
     const activeIds = new Set(activeHoldsFor(items, holdToken, now).map((i) => i.productId));
@@ -800,7 +906,7 @@ export async function createCheckoutForItems(
       displayName,
       anonymous,
       topCarerOptIn: !isOwner && anonymous ? Boolean(request.topCarerOptIn) : false,
-      note: null,
+      note: isOwner ? null : (request.note?.trim() || null),
       email,
     },
     lines,
@@ -889,6 +995,7 @@ export async function createCheckout(
       anonymous: input.anonymous,
       topCarerOptIn: input.topCarerOptIn,
       giverName: input.giverName ?? null,
+      note: input.note ?? null,
       packagingOptionId: input.packagingOptionId ?? null,
       remindNextCycle: input.remindNextCycle,
       holdToken: token,
@@ -936,7 +1043,11 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
 
   // A payment that lands after the cutoff goes into her next package automatically.
   let targetPackageId = order.packageId;
+  let targetCycleStartDate = "";
   const original = await store.findPackageById(order.packageId);
+  if (original) {
+    targetCycleStartDate = original.cycleStartDate;
+  }
   if (original && lagosDate(now) > original.giftingCutoffDate) {
     const profile = await store.findProfileByUserId(order.ownerUserId);
     if (profile && isReadyForOwner(profile)) {
@@ -953,12 +1064,14 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
         now,
       });
       targetPackageId = packageIdOf(next);
+      targetCycleStartDate = next.cycleStartDate;
     }
   }
 
   const orderId = orderIdOf(order);
   const updatedLines: OrderLine[] = [];
   let giftedCount = 0;
+  let newlyGiftedSubtotalKobo = 0;
 
   for (const line of order.lines) {
     if (line.status !== "pending") {
@@ -981,6 +1094,7 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
 
     if (won) {
       giftedCount += 1;
+      newlyGiftedSubtotalKobo += line.priceKobo;
       updatedLines.push({ ...line, status: "gifted", packageId: targetPackageId });
     } else {
       // Late payment: the hold expired and someone else took the item. Refund this line.
@@ -1041,6 +1155,22 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
     lines: updatedLines,
     packageId: targetPackageId,
   });
+
+  // Credit 100% of gifted item subtotal into her Care Credits ledger (idempotent per order+package).
+  if (newlyGiftedSubtotalKobo > 0 && (!deps.store || deps.creditsDeps)) {
+    await recordContributionCredit(
+      {
+        ownerUserId: order.ownerUserId,
+        packageId: targetPackageId,
+        cycleStartDate: targetCycleStartDate || lagosDate(now),
+        amountKobo: newlyGiftedSubtotalKobo,
+        orderReference: order.reference,
+        payerType: order.payerType ?? "giver",
+        note: order.giver.note,
+      },
+      deps.creditsDeps,
+    );
+  }
 
   if (order.reminderConsent?.given) {
     await store.insertReminderConsent({

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import type { OwnerHistoryView } from "@/lib/records/service";
 import styles from "./history.module.css";
@@ -22,6 +21,7 @@ function formatDate(isoDate: string): string {
 
 export function HistoryClient({ initialHistory }: HistoryClientProps) {
   const [history, setHistory] = useState(initialHistory);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [savingPref, setSavingPref] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -30,10 +30,11 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
 
-  async function updatePref(patch: {
-    showTopCarerPublicly?: boolean;
-    selfBuyOptedIn?: boolean;
-  }) {
+  function togglePackage(packageId: string) {
+    setExpandedIds((prev) => ({ ...prev, [packageId]: !prev[packageId] }));
+  }
+
+  async function updatePref(patch: { showTopCarerPublicly?: boolean }) {
     setSavingPref(true);
     setMessage(null);
     setError(null);
@@ -81,14 +82,6 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
 
   return (
     <div className={styles.stack}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>Your care history</h1>
-        <p className={styles.subtitle}>
-          Past care packages newest first — who showed up for you, your Top Carer,
-          and your privacy controls.
-        </p>
-      </header>
-
       {message && (
         <p className={styles.bannerOk} role="status">
           {message}
@@ -99,6 +92,109 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
           {error}
         </p>
       )}
+
+      <section className={styles.stack}>
+        <h2 className={styles.sectionTitle}>Past &amp; current baskets</h2>
+        {history.packages.length === 0 ? (
+          <div className={styles.card}>
+            <p className={styles.muted}>
+              No funded baskets yet. Once items from your basket are covered by
+              loved ones or set aside by you, they&apos;ll appear here along
+              with any kind notes.
+            </p>
+          </div>
+        ) : (
+          history.packages.map((pkg) => {
+            const isOpen = Boolean(expandedIds[pkg.packageId]);
+            const panelId = `basket-panel-${pkg.packageId}`;
+            const countLabel =
+              pkg.items.length > 0
+                ? `${pkg.items.length} ${pkg.items.length === 1 ? "item" : "items"} purchased`
+                : "Rollover Care Credits carried in";
+
+            return (
+              <article key={pkg.packageId} className={styles.card}>
+                <button
+                  type="button"
+                  className={styles.pkgToggleBtn}
+                  aria-expanded={isOpen}
+                  aria-controls={panelId}
+                  onClick={() => togglePackage(pkg.packageId)}
+                >
+                  <div className={styles.pkgHeaderInfo}>
+                    <h3 className={styles.pkgTitle}>
+                      Cycle {formatDate(pkg.cycleStartDate)}
+                    </h3>
+                    <span className={styles.pkgSummaryMeta}>{countLabel}</span>
+                  </div>
+                  <div className={styles.pkgHeaderRight}>
+                    {pkg.hasRolledInCredits && (
+                      <span className={styles.badge}>Rolled-in Credits</span>
+                    )}
+                    <span className={styles.badge}>
+                      {pkg.creditStatusLabel ?? pkg.status.replace(/_/g, " ")}
+                    </span>
+                    <span className={styles.pkgChevron}>
+                      {isOpen ? "Hide" : "View"}
+                    </span>
+                  </div>
+                </button>
+
+                {isOpen && (
+                  <div id={panelId} className={styles.pkgBody}>
+                    {pkg.items.length > 0 ? (
+                      <ul className={styles.itemList}>
+                        {pkg.items.map((item, idx) => (
+                          <li
+                            key={`${item.productId}-${idx}`}
+                            className={styles.itemRow}
+                          >
+                            <div className={styles.itemLeft}>
+                              {item.photoUrl ? (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={item.photoUrl}
+                                  alt={item.name}
+                                  className={styles.itemThumb}
+                                />
+                              ) : (
+                                <div
+                                  className={styles.itemThumbFallback}
+                                  aria-hidden="true"
+                                >
+                                  {item.name.slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                              <div className={styles.itemDetails}>
+                                <strong className={styles.itemName}>
+                                  {item.name}
+                                </strong>
+                                <span className={styles.giverTag}>
+                                  {item.giverLabel}
+                                </span>
+                                {item.note && (
+                                  <p className={styles.noteBubble}>
+                                    &ldquo;{item.note}&rdquo;
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className={styles.muted}>
+                        Rollover Care Credits carried into this cycle — ready to
+                        use on your basket.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })
+        )}
+      </section>
 
       <section className={styles.card}>
         <div className={styles.cardTop}>
@@ -135,78 +231,6 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
           />
           <span>Show my Top Carer badge publicly on my Gumdrup care list</span>
         </label>
-      </section>
-
-      <section className={styles.card}>
-        <div className={styles.cardTop}>
-          <h2 className={styles.sectionTitle}>Buy it for myself</h2>
-          <span className={styles.badge}>
-            {history.selfBuyOptedIn ? "Reminder on" : "Off by default"}
-          </span>
-        </div>
-        <p className={styles.muted}>
-          Opt in to receive one gentle email about 10 days before your ship date
-          with a link to fill any unpaid items yourself. No card is stored and
-          nothing is ever charged automatically.
-        </p>
-
-        <label className={styles.toggleRow}>
-          <input
-            type="checkbox"
-            checked={history.selfBuyOptedIn}
-            disabled={savingPref}
-            onChange={(e) => updatePref({ selfBuyOptedIn: e.target.checked })}
-          />
-          <span>
-            Email me before each ship date if my pack still has unpaid items so I
-            can fill the gaps myself
-          </span>
-        </label>
-
-        {history.username && (
-          <Link href="/self-buy" className={styles.primaryLink}>
-            Review unpaid items &amp; fill gaps now
-          </Link>
-        )}
-      </section>
-
-      <section className={styles.stack}>
-        <h2 className={styles.sectionTitle}>Past &amp; current packages</h2>
-        {history.packages.length === 0 ? (
-          <div className={styles.card}>
-            <p className={styles.muted}>
-              No gifted packages yet. Once items from your list are paid for,
-              they&apos;ll appear here.
-            </p>
-          </div>
-        ) : (
-          history.packages.map((pkg) => (
-            <article key={pkg.packageId} className={styles.card}>
-              <div className={styles.cardTop}>
-                <h3 className={styles.pkgTitle}>
-                  Ships {formatDate(pkg.shipDate)}
-                </h3>
-                <span className={styles.badge}>
-                  {pkg.status.replace(/_/g, " ")}
-                </span>
-              </div>
-
-              <ul className={styles.itemList}>
-                {pkg.items.map((item, idx) => (
-                  <li
-                    key={`${item.productId}-${idx}`}
-                    className={styles.itemRow}
-                  >
-                    <div>
-                      <strong>{item.name}</strong>
-                    </div>
-                    <span className={styles.giverTag}>{item.giverLabel}</span>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))
-        )}
       </section>
 
       <section className={styles.card}>

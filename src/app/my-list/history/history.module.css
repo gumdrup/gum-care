@@ -83,7 +83,7 @@
 
 .card {
   background-color: var(--color-surface);
-  border-radius: var(--radius-lg);
+  border-radius: 4px;
   padding: var(--space-5);
   display: flex;
   flex-direction: column;
@@ -106,24 +106,133 @@
 
 .pkgTitle {
   margin: 0;
-  font-size: 1rem;
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
   font-weight: 500;
+  color: var(--color-text);
+}
+
+.pkgToggleBtn {
+  width: 100%;
+  min-height: 48px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-body);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pkgHeaderInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pkgSummaryMeta {
+  font-size: 0.88rem;
+  color: var(--color-text-muted);
+}
+
+.pkgHeaderRight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pkgChevron {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-accent-link);
+}
+
+.pkgBody {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.itemLeft {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.itemThumb,
+.itemThumbFallback {
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.itemThumb {
+  object-fit: cover;
+  background-color: var(--color-bg);
+}
+
+.itemThumbFallback {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.itemDetails {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.itemName {
+  font-size: 0.96rem;
+  color: var(--color-text);
+}
+
+.noteBubble {
+  margin: 2px 0 0;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  font-style: italic;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: 4px;
   background-color: var(--color-bg);
   color: var(--color-text-muted);
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
 .highlightBox {
   background-color: var(--color-bg);
-  border-radius: var(--radius-md);
+  border-radius: 4px;
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -188,11 +297,13 @@
 
 .giverTag {
   padding: 4px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: 4px;
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
-  font-size: 0.8rem;
-  font-weight: 500;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -200,7 +311,7 @@
 .bannerWarn {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   font-size: 0.9rem;
 }
 
@@ -217,13 +328,15 @@
 .primaryBtn,
 .secondaryBtn,
 .primaryLink {
-  min-height: var(--touch-target);
-  padding: 0 var(--space-5);
+  min-height: 48px;
+  padding: 12px 24px;
   border: none;
-  border-radius: var(--radius-pill);
+  border-radius: 4px;
   font-family: var(--font-body);
-  font-size: 0.92rem;
-  font-weight: 500;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;

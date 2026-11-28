@@ -31,6 +31,10 @@ interface BasketItemGridProps {
   cityName: string;
   /** Map of selected productId -> chosen brandId (or null for unbranded items). */
   selectedMap: Record<string, string | null>;
+  /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
+  lockedPaidIds?: string[];
+  /** Product IDs dynamically covered by rollover credits (editable/unlocked). */
+  rolloverCoveredIds?: string[];
   maxItems: number;
   onChange: (nextMap: Record<string, string | null>) => void;
   onLimitError: (message: string) => void;
@@ -40,10 +44,14 @@ export function BasketItemGrid({
   items,
   cityName,
   selectedMap,
+  lockedPaidIds = [],
+  rolloverCoveredIds = [],
   maxItems,
   onChange,
   onLimitError,
 }: BasketItemGridProps) {
+  const lockedSet = new Set(lockedPaidIds);
+  const rolloverSet = new Set(rolloverCoveredIds);
   const [suggestingForId, setSuggestingForId] = useState<string | null>(null);
   const [suggestDraft, setSuggestDraft] = useState("");
   const [suggestBusy, setSuggestBusy] = useState(false);
@@ -55,6 +63,12 @@ export function BasketItemGrid({
 
   function toggleUnbranded(productId: string) {
     if (productId in selectedMap) {
+      if (lockedSet.has(productId)) {
+        onLimitError(
+          "This item is already paid for in your current cycle and unlocks next cycle.",
+        );
+        return;
+      }
       const next = { ...selectedMap };
       delete next[productId];
       onChange(next);
@@ -70,6 +84,12 @@ export function BasketItemGrid({
   function selectBrand(productId: string, brandId: string) {
     const alreadySelected = productId in selectedMap;
     if (alreadySelected && selectedMap[productId] === brandId) {
+      if (lockedSet.has(productId)) {
+        onLimitError(
+          "This item is already paid for in your current cycle and unlocks next cycle.",
+        );
+        return;
+      }
       const next = { ...selectedMap };
       delete next[productId];
       onChange(next);
@@ -84,6 +104,12 @@ export function BasketItemGrid({
 
   function removeItem(productId: string) {
     if (!(productId in selectedMap)) return;
+    if (lockedSet.has(productId)) {
+      onLimitError(
+        "This item is already paid for in your current cycle and unlocks next cycle.",
+      );
+      return;
+    }
     const next = { ...selectedMap };
     delete next[productId];
     onChange(next);
@@ -156,6 +182,8 @@ export function BasketItemGrid({
       {items.map((item) => {
         const brands = item.brands ?? [];
         const isSelected = item.id in selectedMap;
+        const isLockedPaid = lockedSet.has(item.id);
+        const isRolloverCovered = !isLockedPaid && rolloverSet.has(item.id);
         const selectedBrandId = isSelected ? selectedMap[item.id] : null;
         const selectedBrand = brands.find((b) => b.id === selectedBrandId);
         const feedback = suggestFeedback[item.id];
@@ -187,7 +215,7 @@ export function BasketItemGrid({
                       </span>
                     )}
                   </div>
-                  {(item.storeName || item.categoryName) && (
+                  {(item.storeName || item.categoryName || isLockedPaid || isRolloverCovered) && (
                     <div className={styles.productMetaRow}>
                       {item.storeName && (
                         <span className={styles.productStorePill}>
@@ -199,13 +227,29 @@ export function BasketItemGrid({
                           {item.categoryName}
                         </span>
                       )}
+                      {isLockedPaid && (
+                        <span className={styles.lockedPill}>
+                          Paid · Locked this cycle
+                        </span>
+                      )}
+                      {isRolloverCovered && (
+                        <span className={styles.rolloverPill}>
+                          Covered from last cycle
+                        </span>
+                      )}
                     </div>
                   )}
                   {item.description && (
                     <p className={styles.productDesc}>{item.description}</p>
                   )}
                   <span className={styles.productState}>
-                    {isSelected ? "In your basket" : "Tap to add"}
+                    {isLockedPaid
+                      ? "Locked until next cycle"
+                      : isRolloverCovered
+                        ? "In your basket · Tap to swap"
+                        : isSelected
+                          ? "In your basket"
+                          : "Tap to add"}
                   </span>
                 </div>
               </div>
@@ -230,7 +274,7 @@ export function BasketItemGrid({
               <div className={styles.productBody}>
                 <div className={styles.productTop}>
                   <strong className={styles.productName}>{item.name}</strong>
-                  {isSelected && (
+                  {isSelected && !isLockedPaid && (
                     <button
                       type="button"
                       className={styles.removeBrandBtn}
@@ -239,7 +283,19 @@ export function BasketItemGrid({
                       Remove
                     </button>
                   )}
+                  {isLockedPaid && (
+                    <span className={styles.lockedPill}>
+                      Paid · Locked this cycle
+                    </span>
+                  )}
                 </div>
+                {isRolloverCovered && (
+                  <div className={styles.productMetaRow}>
+                    <span className={styles.rolloverPill}>
+                      Covered from last cycle
+                    </span>
+                  </div>
+                )}
                 {item.description && (
                   <p className={styles.productDesc}>{item.description}</p>
                 )}

@@ -6,6 +6,10 @@ import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
+import {
+  getOwnerHistory,
+  getSelfBuyCheckoutView,
+} from "@/lib/records/service";
 import { getSettings } from "@/lib/settings/service";
 import { listApprovedProductsForStores } from "@/lib/stores/products";
 import {
@@ -156,7 +160,14 @@ export default async function MyListPage({
     );
   }
 
-  const profile = await getOwnerProfileSummary(actor.userId);
+  const [profile, initialHistory, initialSelfBuyView] = await Promise.all([
+    getOwnerProfileSummary(actor.userId),
+    getOwnerHistory(actor.userId),
+    getSelfBuyCheckoutView({
+      ownerUserId: actor.userId,
+      ownerEmail: actor.email,
+    }),
+  ]);
   const [rawCityCatalogue, nearbyResult] = await Promise.all([
     profile.citySlug && !profile.waitlistedCity
       ? listCatalogueForCity(profile.citySlug)
@@ -214,7 +225,9 @@ export default async function MyListPage({
     rawTab === "details" ||
     rawTab === "link" ||
     rawTab === "cycle" ||
-    rawTab === "delivery"
+    rawTab === "delivery" ||
+    rawTab === "history" ||
+    rawTab === "self-buy"
       ? rawTab
       : "basket";
 
@@ -225,6 +238,8 @@ export default async function MyListPage({
       signOutAction={handleSignOut}
       initialSection={initialSection}
       initialProfile={profile}
+      initialHistory={initialHistory}
+      initialSelfBuyView={initialSelfBuyView}
       openCities={serializedOpenCities}
       initialCityCatalogue={cityCatalogue}
       initialNearbyStores={nearbyResult.stores}

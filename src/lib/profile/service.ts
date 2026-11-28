@@ -34,6 +34,14 @@ import {
   type StoreProductDto,
 } from "@/lib/stores/products";
 import {
+  type CareCreditsDeps,
+  type CareCreditSummary,
+} from "@/lib/credits/ledger";
+import {
+  allocateRolloverAcrossBasket,
+  ensureCycleRolloverForOwner,
+} from "@/lib/credits/rollover";
+import {
   checkUsernameChangeCooldown,
   normalizeUsername,
   validateUsername,
@@ -220,6 +228,12 @@ export interface ProfileSummaryForOwner {
   sharePath: string | null;
   selectedProductIds: string[];
   selectedItems: SelectedWishlistItem[];
+  /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
+  lockedPaidProductIds: string[];
+  /** Product IDs dynamically covered by rolled-over Care Credits (editable/unlocked). */
+  rolloverCoveredProductIds: string[];
+  /** Active cycle Care Credits balance summary, if a cycle package exists. */
+  careCredits: CareCreditSummary | null;
 }
 
 export interface ProfileStore {
@@ -457,7 +471,36 @@ export interface ProfileServiceDeps {
   cityDeps?: CityServiceDeps;
   catalogueDeps?: CatalogueServiceDeps;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
+  findLockedPaidProductIds?: (userId: string) => Promise<string[]>;
+  creditsDeps?: CareCreditsDeps;
   now?: () => Date;
+}
+
+async function findMongoLockedPaidProductIds(userId: string): Promise<string[]> {
+  const db = await getDb();
+  const { packages, giftItems } = getCollections(db);
+  const openPkg = await packages.findOne(
+    { userId, status: "open" },
+    { sort: { cycleStartDate: -1 } },
+  );
+  if (!openPkg?._id) return [];
+  const gifted = await giftItems
+    .find({ packageId: openPkg._id.toHexString(), status: "gifted" })
+    .toArray();
+  return gifted.map((item) => item.productId);
+}
+
+async function resolveLockedPaidProductIds(
+  userId: string,
+  deps: ProfileServiceDeps,
+): Promise<string[]> {
+  if (deps.findLockedPaidProductIds) {
+    return deps.findLockedPaidProductIds(userId);
+  }
+  if (deps.store) {
+    return [];
+  }
+  return findMongoLockedPaidProductIds(userId);
 }
 
 async function resolveStoreProductsByIds(
@@ -600,6 +643,9 @@ export async function getOwnerProfileSummary(
       sharePath: null,
       selectedProductIds,
       selectedItems,
+      lockedPaidProductIds: [],
+      rolloverCoveredProductIds: [],
+      careCredits: null,
     };
   }
 
@@ -623,6 +669,60 @@ export async function getOwnerProfileSummary(
   const canShare = Boolean(
     schedule && isProfileReadyForPublicSharing(profile),
   );
+
+  const lockedPaidProductIds = await resolveLockedPaidProductIds(userId, deps);
+  let careCredits: CareCreditSummary | null = null;
+  let rolloverCoveredProductIds: string[] = [];
+
+  if (!deps.store || deps.creditsDeps) {
+    const openPkg = await store.findLatestOpenPackage(userId);
+    if (openPkg?._id) {
+      const outcome = await ensureCycleRolloverForOwner(
+        {
+          ownerUserId: userId,
+          activePackageId: openPkg._id.toHexString(),
+          activeCycleStartDate: openPkg.cycleStartDate,
+        },
+        deps.creditsDeps,
+      );
+      careCredits = outcome.activeCycleSummary;
+
+      if (careCredits.rolledInKobo > 0 && selectedItems.length > 0 && profile.citySlug) {
+        const [cityCatalogue, storeProductsById] = await Promise.all([
+          listCatalogueForCity(profile.citySlug, deps.catalogueDeps),
+          resolveStoreProductsByIds(selectedProductIds, deps),
+        ]);
+        const cityById = new Map(cityCatalogue.map((item) => [item.id, item]));
+        const pricedItems = selectedItems.flatMap((entry) => {
+          const catItem = cityById.get(entry.productId);
+          if (catItem) {
+            const brand =
+              entry.brandId && catItem.brands.length > 0
+                ? catItem.brands.find((b) => b.id === entry.brandId)
+                : null;
+            return [
+              {
+                productId: entry.productId,
+                priceKobo: brand ? brand.priceKobo : catItem.priceKobo,
+              },
+            ];
+          }
+          const storeProd = storeProductsById.get(entry.productId);
+          if (storeProd) {
+            return [{ productId: entry.productId, priceKobo: storeProd.priceKobo }];
+          }
+          return [];
+        });
+
+        const allocation = allocateRolloverAcrossBasket({
+          items: pricedItems,
+          rolledInKobo: careCredits.rolledInKobo,
+          paidProductIds: new Set(lockedPaidProductIds),
+        });
+        rolloverCoveredProductIds = allocation.rolloverCoveredProductIds;
+      }
+    }
+  }
 
   return {
     name: profile.name,
@@ -652,6 +752,9 @@ export async function getOwnerProfileSummary(
     sharePath: canShare && profile.username ? `/${profile.username}` : null,
     selectedProductIds,
     selectedItems,
+    lockedPaidProductIds,
+    rolloverCoveredProductIds,
+    careCredits,
   };
 }
 
@@ -1037,6 +1140,18 @@ export async function saveWishlistSelection(
       400,
       "LIST_CAP_EXCEEDED",
       `You can pick at most ${settings.itemsPerList} items on your list.`,
+    );
+  }
+
+  // Enforce strict paid-item locking for the current cycle.
+  // Items covered by rollover are NOT in gift_items as "gifted" and stay editable/unlocked.
+  const lockedPaidIds = await resolveLockedPaidProductIds(userId, deps);
+  const missingLockedId = lockedPaidIds.find((lockedId) => !deduped.has(lockedId));
+  if (missingLockedId) {
+    throw new ProfileDomainError(
+      409,
+      "PAID_ITEM_LOCKED",
+      "Items already paid for in your current cycle cannot be removed until your next cycle. You can still swap unpaid items or add new ones up to your basket limit.",
     );
   }
 

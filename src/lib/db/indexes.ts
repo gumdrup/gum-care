@@ -42,6 +42,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     wishlists,
     packages,
     giftItems,
+    careCreditEntries,
     orders,
     paymentEvents,
     refundDues,
@@ -202,6 +203,14 @@ async function createAllIndexes(db: Db): Promise<void> {
     giftItems.createIndex(
       { holdToken: 1, packageId: 1 },
       { name: "gift_items_hold_token" },
+    ),
+    careCreditEntries.createIndex(
+      { idempotencyKey: 1 },
+      { unique: true, name: "care_credit_entries_idempotency_unique" },
+    ),
+    careCreditEntries.createIndex(
+      { ownerUserId: 1, packageId: 1, createdAt: 1 },
+      { name: "care_credit_entries_owner_package_created" },
     ),
     // Unique payment reference makes the payment webhook idempotent.
     orders.createIndex(

@@ -11,9 +11,18 @@ import styles from "@/app/my-list/history/history.module.css";
 interface SelfBuyClientProps {
   view: SelfBuyCheckoutView;
   signedToken: string | null;
+  hideHeader?: boolean;
+  initialSelfBuyOptedIn?: boolean;
+  onGoToHistory?: () => void;
 }
 
-export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
+export function SelfBuyClient({
+  view,
+  signedToken,
+  hideHeader = false,
+  initialSelfBuyOptedIn,
+  onGoToHistory,
+}: SelfBuyClientProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     view.unpaidItems.map((item) => item.productId),
   );
@@ -23,6 +32,39 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
   const [showWhy, setShowWhy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reminderOptedIn, setReminderOptedIn] = useState(
+    Boolean(initialSelfBuyOptedIn),
+  );
+  const [savingReminder, setSavingReminder] = useState(false);
+  const [reminderMessage, setReminderMessage] = useState<string | null>(null);
+
+  async function handleToggleReminder(nextChecked: boolean) {
+    setSavingReminder(true);
+    setReminderMessage(null);
+    setError(null);
+    try {
+      const response = await fetch("/api/me/history", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selfBuyOptedIn: nextChecked }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        setError(payload.error ?? "Could not update reminder setting.");
+        return;
+      }
+      setReminderOptedIn(nextChecked);
+      setReminderMessage(
+        nextChecked
+          ? "Reminder turned on — we'll send one gentle email before your cycle if anything is uncovered."
+          : "Reminder turned off.",
+      );
+    } catch {
+      setError("Network error while updating reminder setting.");
+    } finally {
+      setSavingReminder(false);
+    }
+  }
 
   function toggleItem(productId: string) {
     setSelectedIds((prev) =>
@@ -97,36 +139,51 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
 
   return (
     <div className={styles.stack}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>Fill the gaps in your care pack</h1>
-        <p className={styles.subtitle}>
-          Ships around <strong>{view.shipDate}</strong> ({view.city} ·{" "}
-          {view.zone}). Nothing is ever charged automatically — untick anything
-          you&apos;d rather skip.
-        </p>
-      </header>
+      {!hideHeader && (
+        <header className={styles.header}>
+          <h1 className={styles.title}>Set aside for myself</h1>
+          <p className={styles.subtitle}>
+            Got extra cash or a stipend? Pre-fund items into your Care Credits
+            ahead of your cycle ({view.city} · {view.zone}) so they&apos;re safely
+            waiting when you head to the store. Nothing is ever charged
+            automatically — untick anything you&apos;d rather skip.
+          </p>
+        </header>
+      )}
 
       {view.nextPackageNotice && (
         <p className={styles.bannerWarn}>
-          Gifting for this round has closed — any items you pay for now will
-          ship in your next care package.
+          This cycle&apos;s gifting window has closed — anything you set aside
+          now will go straight into your next cycle&apos;s Care Credits.
         </p>
       )}
 
       {view.unpaidItems.length === 0 ? (
         <section className={styles.card}>
-          <h2 className={styles.sectionTitle}>Your care pack is all set</h2>
+          <h2 className={styles.sectionTitle}>Your care basket is all covered</h2>
           <p className={styles.muted}>
-            Every item on your list for this package has already been paid for or
-            is currently being gifted.
+            Every item in your basket for this cycle is already covered by loved
+            ones, your own Care Credits, or rollover from last cycle.
           </p>
-          <Link href="/my-list/history" className={styles.primaryLink}>
-            View your history
-          </Link>
+          {onGoToHistory ? (
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              onClick={onGoToHistory}
+            >
+              View your care history
+            </button>
+          ) : (
+            <Link href="/my-list?tab=history" className={styles.primaryLink}>
+              View your care history
+            </Link>
+          )}
         </section>
       ) : (
         <section className={styles.card}>
-          <h2 className={styles.sectionTitle}>Unpaid items on your list</h2>
+          <h2 className={styles.sectionTitle}>
+            Uncovered items in your basket
+          </h2>
           <div className={styles.stack} style={{ gap: "10px" }}>
             {view.unpaidItems.map((item) => {
               const checked = selectedIds.includes(item.productId);
@@ -228,8 +285,45 @@ export function SelfBuyClient({ view, signedToken }: SelfBuyClientProps) {
             disabled={busy || selectedIds.length === 0}
             onClick={handlePay}
           >
-            {busy ? "Starting payment…" : `Pay ${formatKobo(totals.totalKobo)}`}
+            {busy
+              ? "Starting payment…"
+              : `Set aside ${formatKobo(totals.totalKobo)}`}
           </button>
+        </section>
+      )}
+
+      {initialSelfBuyOptedIn !== undefined && !signedToken && (
+        <section className={styles.card}>
+          <div className={styles.cardTop}>
+            <h2 className={styles.sectionTitle}>Cycle reminder</h2>
+            <span className={styles.badge}>
+              {reminderOptedIn ? "Reminder on" : "Off by default"}
+            </span>
+          </div>
+          <p className={styles.muted}>
+            Opt in for one gentle email before your cycle gifting window closes
+            if your basket still has uncovered items. No card is stored and
+            nothing is ever charged automatically.
+          </p>
+
+          <label className={styles.toggleRow}>
+            <input
+              type="checkbox"
+              checked={reminderOptedIn}
+              disabled={savingReminder}
+              onChange={(e) => handleToggleReminder(e.target.checked)}
+            />
+            <span>
+              Email me before my cycle if my basket still has uncovered items so
+              I can set aside Care Credits myself
+            </span>
+          </label>
+
+          {reminderMessage && (
+            <p className={styles.bannerOk} role="status">
+              {reminderMessage}
+            </p>
+          )}
         </section>
       )}
     </div>

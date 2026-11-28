@@ -20,6 +20,7 @@ export const COLLECTION_NAMES = {
   wishlists: "wishlists",
   packages: "packages",
   giftItems: "gift_items",
+  careCreditEntries: "care_credit_entries",
   orders: "orders",
   paymentEvents: "payment_events",
   refundDues: "refund_dues",
@@ -407,6 +408,31 @@ export interface GiftItemDocument {
   updatedAt: Date;
 }
 
+export type CareCreditEntryType =
+  | "contribution"
+  | "rollover_in"
+  | "rollover_out"
+  | "redemption"
+  | "refund_reversal";
+
+export interface CareCreditEntryDocument {
+  _id?: ObjectId;
+  /** Unique idempotency key so duplicate webhooks or concurrent rollovers never double-post. */
+  idempotencyKey: string;
+  ownerUserId: string;
+  packageId: string;
+  cycleStartDate: string;
+  type: CareCreditEntryType;
+  /** Always positive integer kobo; direction is determined by `type`. */
+  amountKobo: number;
+  /** Order reference, redemption id, or paired rollover package id. */
+  sourceRef: string;
+  payerType?: OrderPayerType | null;
+  storeId?: string | null;
+  note?: string | null;
+  createdAt: Date;
+}
+
 export type OrderStatus = "pending" | "paid" | "failed" | "needs_review";
 export type OrderLineStatus = "pending" | "gifted" | "refund_due" | "rolled";
 export type OrderPayerType = "giver" | "owner";
@@ -614,6 +640,7 @@ export function getCollections(db: Db): {
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
+  careCreditEntries: Collection<CareCreditEntryDocument>;
   orders: Collection<OrderDocument>;
   paymentEvents: Collection<PaymentEventDocument>;
   refundDues: Collection<RefundDueDocument>;
@@ -670,6 +697,9 @@ export function getCollections(db: Db): {
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),
     giftItems: db.collection<GiftItemDocument>(COLLECTION_NAMES.giftItems),
+    careCreditEntries: db.collection<CareCreditEntryDocument>(
+      COLLECTION_NAMES.careCreditEntries,
+    ),
     orders: db.collection<OrderDocument>(COLLECTION_NAMES.orders),
     paymentEvents: db.collection<PaymentEventDocument>(
       COLLECTION_NAMES.paymentEvents,

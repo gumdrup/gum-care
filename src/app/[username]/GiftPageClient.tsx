@@ -44,6 +44,7 @@ export function GiftPageClient({
   const [anonymous, setAnonymous] = useState(false);
   const [topCarerOptIn, setTopCarerOptIn] = useState(false);
   const [giverName, setGiverName] = useState("");
+  const [note, setNote] = useState("");
   const [email, setEmail] = useState(prefillEmail ?? "");
   const [remindNextCycle, setRemindNextCycle] = useState(false);
   const [selectedPackagingId, setSelectedPackagingId] = useState<string | null>(
@@ -199,6 +200,7 @@ export function GiftPageClient({
             anonymous,
             topCarerOptIn: anonymous ? topCarerOptIn : false,
             giverName: anonymous ? undefined : giverName.trim(),
+            note: note.trim() || undefined,
             packagingOptionId: effectivePackagingOption?.id,
             email: email.trim(),
             remindNextCycle,
@@ -224,7 +226,11 @@ export function GiftPageClient({
 
   const cartCount = data.cart.lines.length;
   const allGifted =
-    data.items.length > 0 && data.items.every((item) => item.state === "gifted");
+    data.items.length > 0 &&
+    data.items.every(
+      (item) =>
+        item.state === "gifted" || item.state === "covered_by_rollover",
+    );
 
   const activePackagingOption =
     !data.packagingCovered && data.packagingOptions.length > 0
@@ -438,6 +444,12 @@ export function GiftPageClient({
                         {item.state === "gifted" && (
                           <span className={styles.giftedBadge}>Gifted</span>
                         )}
+
+                        {item.state === "covered_by_rollover" && (
+                          <span className={styles.giftedBadge}>
+                            Covered from last cycle
+                          </span>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -624,6 +636,25 @@ export function GiftPageClient({
                       </span>
                     </label>
                   )}
+
+                  <div className={styles.field}>
+                    <label htmlFor="giver-note" className={styles.label}>
+                      Add a note for {data.displayName} (optional)
+                    </label>
+                    <textarea
+                      id="giver-note"
+                      rows={2}
+                      maxLength={240}
+                      placeholder="Take it easy this week — thinking of you."
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      className={styles.input}
+                    />
+                    <span className={styles.fieldHint}>
+                      Shared digitally inside her paid basket &amp; Care History
+                      — never printed.
+                    </span>
+                  </div>
 
                   <div className={styles.field}>
                     <label htmlFor="giver-email" className={styles.label}>
