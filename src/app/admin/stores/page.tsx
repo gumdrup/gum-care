@@ -1,0 +1,50 @@
+import { forbidden, redirect } from "next/navigation";
+import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
+import { getSettings } from "@/lib/settings/service";
+import {
+  listGroupedStoreRequests,
+  listPartnerStores,
+} from "@/lib/stores/service";
+import { StoresManager } from "./StoresManager";
+import styles from "./stores.module.css";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdminStoresPage() {
+  try {
+    await requireActor({ allowedRoles: ["root"] });
+  } catch (error) {
+    if (isAuthorizationError(error)) {
+      if (error.status === 401) {
+        redirect("/auth/signin?callbackUrl=/admin/stores");
+      }
+      forbidden();
+    }
+    throw error;
+  }
+
+  const [stores, requests, settings] = await Promise.all([
+    listPartnerStores(),
+    listGroupedStoreRequests(),
+    getSettings(),
+  ]);
+
+  return (
+    <div className={styles.wrapper}>
+      <header className={styles.header}>
+        <h1 className={styles.title}>Partner stores</h1>
+        <p className={styles.subtitle}>
+          Onboard partner pharmacies and retail stores using location
+          autocomplete. Stores keep 100% of redeemed sales and manage products
+          inside Gumdrup&apos;s approved categories.
+        </p>
+      </header>
+      <StoresManager
+        initialStores={stores}
+        initialRequests={requests}
+        defaultSlotCap={settings.defaultStoreProductSlots}
+        discoveryRadiusKm={settings.storeDiscoveryRadiusKm}
+      />
+    </div>
+  );
+}

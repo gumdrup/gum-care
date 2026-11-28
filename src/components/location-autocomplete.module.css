@@ -1,0 +1,125 @@
+.wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+.inputRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--touch-target);
+  padding: 10px 12px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
+
+.statusTag {
+  position: absolute;
+  right: 12px;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+.dropdown {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.optionBtn {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 8px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.optionBtn:hover,
+.optionBtn:focus-visible {
+  background-color: var(--color-panel);
+  outline: none;
+}
+
+.primaryText {
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.secondaryText {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.selectedSummary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 8px 12px;
+  border-radius: 4px;
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-size: 0.85rem;
+}
+
+.clearBtn {
+  background: transparent;
+  border: none;
+  padding: 4px 6px;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.errorText {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: 0.85rem;
+}

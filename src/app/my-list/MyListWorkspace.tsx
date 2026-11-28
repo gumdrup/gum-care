@@ -13,10 +13,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
+import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { PhoneInput } from "@/components/PhoneInput";
+import { RequestStoreBox } from "@/components/RequestStoreBox";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
+import type { ResolvedPlace } from "@/lib/location/places";
 import {
   DEFAULT_PHONE_COUNTRY,
   parseAndValidatePhone,
@@ -24,6 +27,9 @@ import {
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
+import { analyzeBasketStores } from "@/lib/stores/basket";
+import type { StoreProductDto } from "@/lib/stores/products";
+import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import {
   BasketItemGrid,
   type OwnerCatalogueItem,
@@ -74,8 +80,8 @@ const LIST_SECTIONS: Array<{
   },
   {
     key: "delivery",
-    label: "Delivery",
-    subtitle: "Your city and private delivery address (never shown to givers).",
+    label: "Location & Stores",
+    subtitle: "Your location, partner stores near you, and private delivery notes.",
   },
 ];
 
@@ -87,6 +93,9 @@ interface MyListWorkspaceProps {
   initialProfile: ProfileSummaryForOwner;
   openCities: OpenCityOption[];
   initialCityCatalogue: OwnerCatalogueItem[];
+  initialNearbyStores?: NearbyPartnerStoreDto[];
+  initialStoreProducts?: OwnerCatalogueItem[];
+  discoveryRadiusKm?: number;
   itemsPerListCap: number;
   headerImageMaxSizeBytes: number;
   usernameChangeLimitDays: number;
@@ -98,8 +107,10 @@ export function MyListWorkspace({
   signOutAction,
   initialSection = "basket",
   initialProfile,
-  openCities,
   initialCityCatalogue,
+  initialNearbyStores = [],
+  initialStoreProducts = [],
+  discoveryRadiusKm = 30,
   itemsPerListCap,
   headerImageMaxSizeBytes,
   usernameChangeLimitDays,
@@ -139,40 +150,29 @@ export function MyListWorkspace({
     String(initialProfile.cycleLengthDays ?? 28),
   );
 
-  // Section 3: Country -> City & address
-  const countries = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const city of openCities) {
-      map.set(city.countryCode, city.countryName);
-    }
-    return Array.from(map.entries()).map(([code, countryName]) => ({
-      code,
-      name: countryName,
-    }));
-  }, [openCities]);
-
-  const initialMatchedCity = openCities.find(
-    (c) => c.name.toLowerCase() === initialProfile.city?.toLowerCase(),
+  // Section 3: Location autocomplete & nearby partner stores
+  const [selectedLocation, setSelectedLocation] = useState<ResolvedPlace | null>(
+    () =>
+      initialProfile.location
+        ? {
+            placeId: "saved",
+            formattedAddress: initialProfile.location.formattedAddress,
+            area: initialProfile.location.area,
+            city: initialProfile.location.city,
+            citySlug: initialProfile.location.citySlug,
+            countryCode: initialProfile.location.countryCode,
+            lat: initialProfile.location.lat,
+            lng: initialProfile.location.lng,
+          }
+        : null,
   );
-  const [countryChoice, setCountryChoice] = useState<string>(
-    initialMatchedCity?.countryCode ?? countries[0]?.code ?? "NG",
-  );
-  const citiesForCountry = useMemo(
-    () => openCities.filter((c) => c.countryCode === countryChoice),
-    [openCities, countryChoice],
-  );
-  const [cityChoice, setCityChoice] = useState<string>(
-    initialMatchedCity
-      ? initialMatchedCity.name
-      : initialProfile.waitlistedCity
-        ? "__other__"
-        : (openCities[0]?.name ?? ""),
-  );
-  const [otherCity, setOtherCity] = useState(
-    initialProfile.waitlistedCity ?? "",
-  );
-  const [street, setStreet] = useState(initialProfile.address?.street ?? "");
-  const [area, setArea] = useState(initialProfile.address?.area ?? "");
+  const [nearbyStores, setNearbyStores] =
+    useState<NearbyPartnerStoreDto[]>(initialNearbyStores);
+  const [storeProducts, setStoreProducts] =
+    useState<OwnerCatalogueItem[]>(initialStoreProducts);
+  const [activeRadiusKm, setActiveRadiusKm] = useState(discoveryRadiusKm);
+  const [loadingNearby, setLoadingNearby] = useState(false);
+  const [storeFilter, setStoreFilter] = useState<string>("all");
   const [landmark, setLandmark] = useState(
     initialProfile.address?.landmark ?? "",
   );
@@ -240,8 +240,18 @@ export function MyListWorkspace({
       setUsername(res.profile.username ?? "");
       setLastPeriodStartDate(res.profile.lastPeriodStartDate ?? "");
       setCycleLengthDays(String(res.profile.cycleLengthDays ?? 28));
-      setArea(res.profile.address?.area ?? "");
-      setStreet(res.profile.address?.street ?? "");
+      if (res.profile.location) {
+        setSelectedLocation({
+          placeId: "saved",
+          formattedAddress: res.profile.location.formattedAddress,
+          area: res.profile.location.area,
+          city: res.profile.location.city,
+          citySlug: res.profile.location.citySlug,
+          countryCode: res.profile.location.countryCode,
+          lat: res.profile.location.lat,
+          lng: res.profile.location.lng,
+        });
+      }
       setLandmark(res.profile.address?.landmark ?? "");
       setDeliveryNote(res.profile.address?.deliveryNote ?? "");
       const nextMap: Record<string, string | null> = {};
@@ -324,34 +334,129 @@ export function MyListWorkspace({
     });
   }
 
+  const basketItems =
+    storeProducts.length > 0 ? storeProducts : initialCityCatalogue;
+
+  const storeFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of storeProducts) {
+      if (item.storeId && item.storeName) {
+        map.set(item.storeId, item.storeName);
+      }
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+  }, [storeProducts]);
+
+  const visibleBasketItems = useMemo(() => {
+    if (storeFilter === "all") return basketItems;
+    return basketItems.filter((item) => item.storeId === storeFilter);
+  }, [basketItems, storeFilter]);
+
+  const basketItemById = useMemo(
+    () => new Map(basketItems.map((item) => [item.id, item])),
+    [basketItems],
+  );
+
+  const basketStoreAnalysis = useMemo(() => {
+    const savedStoreByProduct = new Map(
+      (profile.selectedItems ?? []).map((entry) => [
+        entry.productId,
+        entry.storeId ?? null,
+      ]),
+    );
+    const entries = selectedIds.map((productId) => ({
+      storeId:
+        basketItemById.get(productId)?.storeId ??
+        savedStoreByProduct.get(productId) ??
+        null,
+    }));
+    return analyzeBasketStores(entries);
+  }, [basketItemById, profile.selectedItems, selectedIds]);
+
+  async function handleLocationSelect(place: ResolvedPlace | null) {
+    setSelectedLocation(place);
+    clearFeedback();
+    setStoreFilter("all");
+    if (!place) {
+      setNearbyStores([]);
+      setStoreProducts([]);
+      return;
+    }
+
+    setLoadingNearby(true);
+    try {
+      const res = await fetch(
+        `/api/stores/nearby?lat=${encodeURIComponent(String(place.lat))}&lng=${encodeURIComponent(String(place.lng))}`,
+      );
+      if (!res.ok) {
+        setNearbyStores([]);
+        setStoreProducts([]);
+        return;
+      }
+      const data = (await res.json()) as {
+        radiusKm?: number;
+        stores?: NearbyPartnerStoreDto[];
+        products?: StoreProductDto[];
+      };
+      setActiveRadiusKm(data.radiusKm ?? discoveryRadiusKm);
+      setNearbyStores(data.stores ?? []);
+      setStoreProducts(
+        (data.products ?? []).map((p) => ({
+          id: p.id,
+          slug: p.id,
+          name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
+          description: p.description,
+          photoUrl: p.photoUrl,
+          brands: [],
+          storeId: p.storeId,
+          storeName: p.storeName,
+          categoryName: p.categoryName,
+          priceKobo: p.priceKobo,
+        })),
+      );
+    } catch {
+      setNearbyStores([]);
+      setStoreProducts([]);
+    } finally {
+      setLoadingNearby(false);
+    }
+  }
+
   function handleSaveCityAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     clearFeedback();
-    const chosenCity =
-      cityChoice === "__other__" ? otherCity.trim() : cityChoice;
+    if (!selectedLocation) {
+      setErrorMessage(
+        "Select your location from the suggestions before saving.",
+      );
+      return;
+    }
 
     startTransition(async () => {
       const res = await saveCityAddressAction({
-        city: chosenCity,
-        street: cityChoice === "__other__" ? undefined : street,
-        area: cityChoice === "__other__" ? undefined : area,
-        landmark: cityChoice === "__other__" ? undefined : landmark,
-        deliveryNote: cityChoice === "__other__" ? undefined : deliveryNote,
+        city: selectedLocation.city,
+        street: selectedLocation.formattedAddress,
+        area: selectedLocation.area,
+        landmark: landmark.trim() || undefined,
+        deliveryNote: deliveryNote.trim() || undefined,
+        location: {
+          formattedAddress: selectedLocation.formattedAddress,
+          area: selectedLocation.area,
+          city: selectedLocation.city,
+          citySlug: selectedLocation.citySlug,
+          countryCode: selectedLocation.countryCode,
+          lat: selectedLocation.lat,
+          lng: selectedLocation.lng,
+        },
       });
       if (!res.ok) {
         setErrorMessage(res.error);
         return;
       }
       setProfile(res.profile);
-      if (res.cityResult.status === "waitlisted") {
-        setSuccessMessage(
-          `Added ${res.cityResult.email} to the ${res.cityResult.city} waitlist. We will notify you when we open there.`,
-        );
-      } else {
-        setSuccessMessage(
-          `Saved your private address. Public pages will show only your zone: ${res.cityResult.zone}.`,
-        );
-      }
+      setSuccessMessage(
+        `Saved your location privately. Public pages show only your area: ${res.cityResult.status === "open" ? res.cityResult.zone : selectedLocation.area}.`,
+      );
       router.refresh();
     });
   }
@@ -429,7 +534,15 @@ export function MyListWorkspace({
   function handleSaveWishlist() {
     clearFeedback();
     const selections = Object.entries(selectedMap).map(
-      ([productId, brandId]) => ({ productId, brandId }),
+      ([productId, brandId]) => {
+        const meta = basketItemById.get(productId);
+        return {
+          productId,
+          brandId,
+          storeId: meta?.storeId ?? null,
+          storeName: meta?.storeName ?? null,
+        };
+      },
     );
     startTransition(async () => {
       const res = await saveWishlistAction(selections);
@@ -438,7 +551,7 @@ export function MyListWorkspace({
         return;
       }
       setProfile(res.profile);
-      setSuccessMessage("Saved your care list.");
+      setSuccessMessage("Saved your care basket.");
     });
   }
 
@@ -828,7 +941,9 @@ export function MyListWorkspace({
                           {itemsPerListCap})
                         </h2>
                         <p className={styles.hint}>
-                          Showing items available in {profile.city}.
+                          {storeProducts.length > 0
+                            ? `Showing approved products from partner stores near ${profile.location?.area ?? profile.city}.`
+                            : `Showing items available in ${profile.city}.`}
                         </p>
                       </div>
                       <button
@@ -841,13 +956,56 @@ export function MyListWorkspace({
                       </button>
                     </div>
 
-                    {initialCityCatalogue.length === 0 ? (
+                    {storeFilterOptions.length > 1 && (
+                      <div
+                        className={styles.filterBar}
+                        role="group"
+                        aria-label="Filter by partner store"
+                      >
+                        <button
+                          type="button"
+                          className={`${styles.filterChip} ${storeFilter === "all" ? styles.filterChipActive : ""}`}
+                          onClick={() => setStoreFilter("all")}
+                        >
+                          All nearby stores ({storeProducts.length})
+                        </button>
+                        {storeFilterOptions.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            className={`${styles.filterChip} ${storeFilter === opt.id ? styles.filterChipActive : ""}`}
+                            onClick={() => setStoreFilter(opt.id)}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {basketStoreAnalysis.isMultiStore && (
+                      <div role="status" className={styles.multiStoreNotice}>
+                        <strong>
+                          Items from {basketStoreAnalysis.storeIds.length}{" "}
+                          partner stores selected
+                        </strong>
+                        <span>
+                          Shopping across multiple stores means you&apos;ll need
+                          to visit each store in person to pick up your items.
+                          Optional Personal Shopper &amp; Delivery is
+                          automatically disabled for multi-store baskets.
+                        </span>
+                      </div>
+                    )}
+
+                    {visibleBasketItems.length === 0 ? (
                       <p className={styles.hint}>
-                        No items are enabled for {profile.city} yet.
+                        No partner store products are live near{" "}
+                        {profile.location?.area ?? profile.city} yet. Visit{" "}
+                        Location &amp; Stores to request your favourite store.
                       </p>
                     ) : (
                       <BasketItemGrid
-                        items={initialCityCatalogue}
+                        items={visibleBasketItems}
                         cityName={profile.city}
                         selectedMap={selectedMap}
                         maxItems={itemsPerListCap}
@@ -1249,187 +1407,129 @@ export function MyListWorkspace({
               </section>
             )}
 
-            {/* SECTION: DELIVERY */}
+            {/* SECTION: LOCATION & STORES */}
             {activeSection === "delivery" && (
               <>
-                {profile.waitlistedCity && (
-                  <section
-                    className={styles.waitlistCard}
-                    aria-label="City waitlist"
-                  >
-                    <span className={styles.badgeWarning}>City waitlist</span>
-                    <h2 className={styles.cardTitle}>
-                      We are not in {profile.waitlistedCity} yet
-                    </h2>
-                    <p className={styles.hint}>
-                      We saved <strong>{userEmail}</strong> on the{" "}
-                      <strong>{profile.waitlistedCity}</strong> waitlist. No
-                      share link is created until your city opens. You can
-                      switch to an open city below at any time.
-                    </p>
-                  </section>
-                )}
-
                 <section
                   className={styles.card}
                   aria-labelledby="address-step"
                 >
                   <h2 id="address-step" className={styles.cardTitle}>
-                    City &amp; delivery address
+                    Enter your location to see partner stores near you
                   </h2>
                   <p className={styles.hint}>
-                    Your address is stored privately. Givers see only your
-                    delivery zone.
+                    Your exact address is stored privately and only confirmed if
+                    you ever book a Personal Shopper. Givers see only your area.
                   </p>
 
                   <form
                     onSubmit={handleSaveCityAddress}
                     className={styles.form}
                   >
-                    <div className={styles.field}>
-                      <label htmlFor="country-select" className={styles.label}>
-                        Country
-                      </label>
-                      <select
-                        id="country-select"
-                        className={styles.input}
-                        value={countryChoice}
-                        onChange={(e) => {
-                          const nextCode = e.target.value;
-                          setCountryChoice(nextCode);
-                          if (nextCode === "__other__") {
-                            setCityChoice("__other__");
-                            return;
-                          }
-                          const first = openCities.find(
-                            (c) => c.countryCode === nextCode,
-                          );
-                          setCityChoice(first?.name ?? "__other__");
-                        }}
-                      >
-                        {countries.map((country) => (
-                          <option key={country.code} value={country.code}>
-                            {country.name}
-                          </option>
-                        ))}
-                        <option value="__other__">Another country</option>
-                      </select>
-                    </div>
+                    <LocationAutocomplete
+                      label="Your street, estate, or neighbourhood"
+                      value={selectedLocation}
+                      onSelect={handleLocationSelect}
+                      hint={`Showing active partner stores within ${activeRadiusKm} km.`}
+                    />
 
-                    {countryChoice !== "__other__" && (
+                    <div className={styles.grid}>
                       <div className={styles.field}>
-                        <label htmlFor="city-select" className={styles.label}>
-                          City
-                        </label>
-                        <select
-                          id="city-select"
-                          className={styles.input}
-                          value={cityChoice}
-                          onChange={(e) => setCityChoice(e.target.value)}
+                        <label
+                          htmlFor="addr-landmark"
+                          className={styles.label}
                         >
-                          {citiesForCountry.map((c) => (
-                            <option key={c.slug} value={c.name}>
-                              {c.name}
-                            </option>
-                          ))}
-                          <option value="__other__">
-                            My city is not listed
-                          </option>
-                        </select>
-                      </div>
-                    )}
-
-                    {cityChoice === "__other__" ? (
-                      <div className={styles.field}>
-                        <label htmlFor="other-city" className={styles.label}>
-                          Enter your city to join the waitlist
+                          Nearest landmark (optional, private)
                         </label>
                         <input
-                          id="other-city"
+                          id="addr-landmark"
                           type="text"
-                          required
                           className={styles.input}
-                          placeholder="Enugu, Ibadan, Kano..."
-                          value={otherCity}
-                          onChange={(e) => setOtherCity(e.target.value)}
+                          placeholder="Near..."
+                          value={landmark}
+                          onChange={(e) => setLandmark(e.target.value)}
                         />
                       </div>
-                    ) : (
-                      <>
-                        <div className={styles.field}>
-                          <label htmlFor="addr-area" className={styles.label}>
-                            Area / neighbourhood (used to derive your public
-                            zone)
-                          </label>
-                          <input
-                            id="addr-area"
-                            type="text"
-                            required
-                            className={styles.input}
-                            placeholder="Wuse II, Lekki, New GRA..."
-                            value={area}
-                            onChange={(e) => setArea(e.target.value)}
-                          />
-                        </div>
 
-                        <div className={styles.field}>
-                          <label htmlFor="addr-street" className={styles.label}>
-                            Street address (private)
-                          </label>
-                          <input
-                            id="addr-street"
-                            type="text"
-                            required
-                            className={styles.input}
-                            placeholder="House number and street name"
-                            value={street}
-                            onChange={(e) => setStreet(e.target.value)}
-                          />
-                        </div>
-
-                        <div className={styles.field}>
-                          <label
-                            htmlFor="addr-landmark"
-                            className={styles.label}
-                          >
-                            Nearest landmark (optional, private)
-                          </label>
-                          <input
-                            id="addr-landmark"
-                            type="text"
-                            className={styles.input}
-                            placeholder="Near..."
-                            value={landmark}
-                            onChange={(e) => setLandmark(e.target.value)}
-                          />
-                        </div>
-
-                        <div className={styles.field}>
-                          <label htmlFor="addr-note" className={styles.label}>
-                            Delivery note (optional, private)
-                          </label>
-                          <input
-                            id="addr-note"
-                            type="text"
-                            className={styles.input}
-                            placeholder="Call on arrival"
-                            value={deliveryNote}
-                            onChange={(e) => setDeliveryNote(e.target.value)}
-                          />
-                        </div>
-                      </>
-                    )}
+                      <div className={styles.field}>
+                        <label htmlFor="addr-note" className={styles.label}>
+                          Delivery note (optional, private)
+                        </label>
+                        <input
+                          id="addr-note"
+                          type="text"
+                          className={styles.input}
+                          placeholder="Call on arrival"
+                          value={deliveryNote}
+                          onChange={(e) => setDeliveryNote(e.target.value)}
+                        />
+                      </div>
+                    </div>
 
                     <button
                       type="submit"
                       className={styles.primaryButton}
-                      disabled={isPending}
+                      disabled={isPending || !selectedLocation}
                     >
-                      {cityChoice === "__other__"
-                        ? "Join city waitlist"
-                        : "Save private address"}
+                      Save private location
                     </button>
                   </form>
+                </section>
+
+                <section
+                  className={styles.card}
+                  aria-labelledby="nearby-stores-heading"
+                >
+                  <div className={styles.nearbyHeadingRow}>
+                    <h2
+                      id="nearby-stores-heading"
+                      className={styles.cardTitle}
+                    >
+                      Partner stores near{" "}
+                      {selectedLocation?.area ?? profile.zone ?? "you"}
+                    </h2>
+                    {loadingNearby && (
+                      <span className={styles.hint}>Updating stores…</span>
+                    )}
+                  </div>
+
+                  {!loadingNearby && nearbyStores.length > 0 ? (
+                    <div className={styles.nearbyList}>
+                      {nearbyStores.map((store) => (
+                        <div key={store.id} className={styles.nearbyStoreCard}>
+                          <div className={styles.nearbyStoreInfo}>
+                            <span className={styles.nearbyStoreName}>
+                              {store.displayName}
+                            </span>
+                            <span className={styles.nearbyStoreMeta}>
+                              {store.area}, {store.city}
+                            </span>
+                          </div>
+                          <span className={styles.distanceTag}>
+                            {store.distanceKm.toFixed(1)} km
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    !loadingNearby && (
+                      <p className={styles.hint}>
+                        {selectedLocation
+                          ? `No active partner stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
+                          : "Enter your location above to see partner pharmacies and supermarkets near you."}
+                      </p>
+                    )
+                  )}
+
+                  <RequestStoreBox
+                    defaultArea={
+                      selectedLocation?.area ?? profile.address?.area ?? ""
+                    }
+                    defaultCity={selectedLocation?.city ?? profile.city ?? ""}
+                    lat={selectedLocation?.lat ?? profile.location?.lat ?? null}
+                    lng={selectedLocation?.lng ?? profile.location?.lng ?? null}
+                    hasNearbyStores={nearbyStores.length > 0}
+                  />
                 </section>
               </>
             )}

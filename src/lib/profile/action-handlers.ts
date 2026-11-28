@@ -19,7 +19,10 @@ import {
   type SaveCityAddressResult,
   type WishlistSelectionInput,
 } from "./service";
-import type { BasketFundingMode } from "@/lib/db/collections";
+import type {
+  BasketFundingMode,
+  RecipientLocationRecord,
+} from "@/lib/db/collections";
 
 export type OwnerActionResult<T extends object = object> =
   | ({ ok: true; profile: ProfileSummaryForOwner } & T)
@@ -97,11 +100,12 @@ export async function runSaveCycleAction(
 
 export async function runSaveCityAddressAction(
   input: {
-    city: string;
+    city?: string;
     street?: string;
     area?: string;
     landmark?: string;
     deliveryNote?: string;
+    location?: RecipientLocationRecord | null;
   },
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult<{ cityResult: SaveCityAddressResult }>> {
@@ -166,10 +170,16 @@ export interface OnboardingDraftPayload {
   street: string;
   landmark?: string;
   deliveryNote?: string;
+  location?: RecipientLocationRecord | null;
   lastPeriodStartDate: string;
   cycleLengthDays: number;
   productIds: string[];
-  wishlistItems?: Array<{ productId: string; brandId?: string | null }>;
+  wishlistItems?: Array<{
+    productId: string;
+    brandId?: string | null;
+    storeId?: string | null;
+    storeName?: string | null;
+  }>;
   basketFundingMode?: BasketFundingMode;
   selfBuyReminderOptedIn?: boolean;
 }
@@ -199,11 +209,12 @@ export async function runCompleteOnboardingAction(
       actor.userId,
       actor.email,
       {
-        city: draft.city,
-        area: draft.area,
-        street: draft.street,
+        city: draft.city || draft.location?.city,
+        area: draft.area || draft.location?.area,
+        street: draft.street || draft.location?.formattedAddress,
         landmark: draft.landmark,
         deliveryNote: draft.deliveryNote,
+        location: draft.location ?? null,
       },
       deps.profile,
     );

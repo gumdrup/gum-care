@@ -13,6 +13,10 @@ export const COLLECTION_NAMES = {
   catalogueProducts: "catalogue_products",
   brandSuggestions: "brand_suggestions",
   packagingOptions: "packaging_options",
+  careCategories: "care_categories",
+  partnerStores: "partner_stores",
+  storeProducts: "store_products",
+  storeRequests: "store_requests",
   wishlists: "wishlists",
   packages: "packages",
   giftItems: "gift_items",
@@ -100,6 +104,16 @@ export interface PrivateAddress {
   deliveryNote?: string;
 }
 
+export interface RecipientLocationRecord {
+  formattedAddress: string;
+  area: string;
+  city: string;
+  citySlug: string;
+  countryCode: string;
+  lat: number;
+  lng: number;
+}
+
 export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 
 export type BasketFundingMode = "me" | "friends_family" | "both";
@@ -128,6 +142,8 @@ export interface RecipientProfileDocument {
   citySlug: string | null;
   zone: string | null;
   address: PrivateAddress | null;
+  /** Structured Places Autocomplete location (private; used for nearby store discovery & Personal Shopper confirmation). */
+  location?: RecipientLocationRecord | null;
   waitlistedCity: string | null;
   headerImage: HeaderImageRecord | null;
   /** Private by default. When true, shows Top Carer badge on her public /[username] page. */
@@ -218,8 +234,90 @@ export interface PackagingOptionDocument {
   updatedAt: Date;
 }
 
+export interface CareCategoryDocument {
+  _id?: ObjectId;
+  slug: string;
+  name: string;
+  description: string;
+  sortOrder: number;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface GeoPoint {
+  type: "Point";
+  /** [longitude, latitude] per GeoJSON / MongoDB 2dsphere spec. */
+  coordinates: [number, number];
+}
+
+export interface PartnerStoreDocument {
+  _id?: ObjectId;
+  slug: string;
+  name: string;
+  branchName: string;
+  city: string;
+  citySlug: string;
+  area: string;
+  countryCode: string;
+  formattedAddress: string;
+  location: GeoPoint;
+  phone: string;
+  whatsappPhone: string;
+  managerEmail: string;
+  /** Normalized lowercase emails allowed to operate /partner for this store. */
+  staffEmails: string[];
+  /** AES-256-GCM encrypted VendorBankDetails for 100% store payouts. */
+  bankDetailsEncrypted: string;
+  bankName: string;
+  bankLast4: string;
+  /** Optional per-store product slot cap override; falls back to settings.defaultStoreProductSlots. */
+  maxProductSlotsOverride?: number | null;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type StoreProductApprovalStatus = "pending" | "approved" | "rejected";
+
+export interface StoreProductDocument {
+  _id?: ObjectId;
+  storeId: string;
+  categoryId: string;
+  name: string;
+  description: string;
+  brandName?: string | null;
+  photoUrl: string;
+  /** Integer kobo shelf price (store can update freely once approved). */
+  priceKobo: number;
+  approvalStatus: StoreProductApprovalStatus;
+  rejectionReason?: string | null;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type StoreRequestStatus = "open" | "onboarded" | "dismissed";
+
+export interface StoreRequestDocument {
+  _id?: ObjectId;
+  storeName: string;
+  storeNameNormalized: string;
+  area: string;
+  areaNormalized: string;
+  city: string;
+  lat?: number | null;
+  lng?: number | null;
+  userId?: string | null;
+  status: StoreRequestStatus;
+  createdAt: Date;
+  resolvedAt?: Date | null;
+}
+
 export interface WishlistItemRecord {
   productId: string;
+  storeId?: string | null;
+  storeName?: string | null;
   brandId?: string | null;
   brandName?: string | null;
   addedAt: Date;
@@ -504,6 +602,10 @@ export function getCollections(db: Db): {
   catalogueProducts: Collection<CatalogueProductDocument>;
   brandSuggestions: Collection<BrandSuggestionDocument>;
   packagingOptions: Collection<PackagingOptionDocument>;
+  careCategories: Collection<CareCategoryDocument>;
+  partnerStores: Collection<PartnerStoreDocument>;
+  storeProducts: Collection<StoreProductDocument>;
+  storeRequests: Collection<StoreRequestDocument>;
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
@@ -547,6 +649,18 @@ export function getCollections(db: Db): {
     ),
     packagingOptions: db.collection<PackagingOptionDocument>(
       COLLECTION_NAMES.packagingOptions,
+    ),
+    careCategories: db.collection<CareCategoryDocument>(
+      COLLECTION_NAMES.careCategories,
+    ),
+    partnerStores: db.collection<PartnerStoreDocument>(
+      COLLECTION_NAMES.partnerStores,
+    ),
+    storeProducts: db.collection<StoreProductDocument>(
+      COLLECTION_NAMES.storeProducts,
+    ),
+    storeRequests: db.collection<StoreRequestDocument>(
+      COLLECTION_NAMES.storeRequests,
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),

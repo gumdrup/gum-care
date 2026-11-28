@@ -28,6 +28,9 @@ const FULFILMENT_NAV: NavItem[] = [
 ];
 
 const ROOT_OPERATIONS_NAV: NavItem[] = [
+  { href: "/admin/stores", label: "Partner Stores" },
+  { href: "/admin/categories", label: "Categories" },
+  { href: "/admin/products-review", label: "Product Review" },
   { href: "/admin/payables", label: "Payables" },
   { href: "/admin/team", label: "Team" },
   { href: "/admin/cities", label: "Cities" },

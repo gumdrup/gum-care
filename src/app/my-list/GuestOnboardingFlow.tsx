@@ -5,18 +5,21 @@ import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
 import { GoogleLogo } from "@/components/GoogleLogo";
+import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { PhoneInput } from "@/components/PhoneInput";
+import { RequestStoreBox } from "@/components/RequestStoreBox";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import type { OpenCityOption } from "@/lib/location/cities";
+import type { ResolvedPlace } from "@/lib/location/places";
 import {
   DEFAULT_PHONE_COUNTRY,
   parseAndValidatePhone,
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
-import {
-  BasketItemGrid,
-  type OwnerCatalogueItem,
-} from "./BasketItemGrid";
+import { analyzeBasketStores } from "@/lib/stores/basket";
+import type { StoreProductDto } from "@/lib/stores/products";
+import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
+import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
 import styles from "./my-list.module.css";
 
 export const ONBOARDING_DRAFT_STORAGE_KEY = "gumdrup-onboarding-draft";
@@ -26,15 +29,16 @@ interface GuestOnboardingFlowProps {
   openCities: OpenCityOption[];
   cataloguesByCitySlug: Record<string, OwnerCatalogueItem[]>;
   itemsPerListCap: number;
+  discoveryRadiusKm?: number;
   initialNotice?: string;
 }
 
-type Step = "identity" | "city" | "waitlist" | "bucket" | "details" | "signup";
+type Step = "identity" | "location" | "bucket" | "details" | "signup";
 
 export function GuestOnboardingFlow({
-  openCities,
   cataloguesByCitySlug,
   itemsPerListCap,
+  discoveryRadiusKm = 30,
   initialNotice,
 }: GuestOnboardingFlowProps) {
   const router = useRouter();
@@ -49,51 +53,33 @@ export function GuestOnboardingFlow({
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
 
-  // Step 2: Country -> City / Waitlist
-  const countries = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const city of openCities) {
-      map.set(city.countryCode, city.countryName);
-    }
-    return Array.from(map.entries()).map(([code, countryName]) => ({
-      code,
-      name: countryName,
-    }));
-  }, [openCities]);
+  // Step 2: Single Location Autocomplete + nearby partner stores
+  const [selectedLocation, setSelectedLocation] =
+    useState<ResolvedPlace | null>(null);
+  const [nearbyStores, setNearbyStores] = useState<NearbyPartnerStoreDto[]>([]);
+  const [nearbyStoreProducts, setNearbyStoreProducts] = useState<
+    OwnerCatalogueItem[]
+  >([]);
+  const [activeRadiusKm, setActiveRadiusKm] = useState(discoveryRadiusKm);
+  const [loadingNearby, setLoadingNearby] = useState(false);
 
-  const [selectedCountryCode, setSelectedCountryCode] = useState<string>(
-    countries[0]?.code ?? "NG",
-  );
-  const [otherCountry, setOtherCountry] = useState("");
-  const citiesInSelectedCountry = useMemo(
-    () => openCities.filter((c) => c.countryCode === selectedCountryCode),
-    [openCities, selectedCountryCode],
-  );
-  const [selectedCitySlug, setSelectedCitySlug] = useState<string>(
-    openCities[0]?.slug ?? "",
-  );
-  const [otherCity, setOtherCity] = useState("");
-  const [waitlistEmail, setWaitlistEmail] = useState("");
-  const [waitlistDone, setWaitlistDone] = useState(false);
-
-  // Step 3: Care bucket & who pays
+  // Step 3: Care basket & who pays
   const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
     {},
   );
+  const [storeFilter, setStoreFilter] = useState<string>("all");
   const selectedProductIds = Object.keys(selectedMap);
   const [basketFundingMode, setBasketFundingMode] =
     useState<BasketFundingMode>("friends_family");
   const [selfBuyReminderOptedIn, setSelfBuyReminderOptedIn] = useState(false);
 
-  // Step 4: Cycle & private delivery address
+  // Step 4: Cycle, private phone & optional delivery note
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
   const [cycleLengthDays, setCycleLengthDays] = useState("28");
   const [phoneCountry, setPhoneCountry] = useState<CountryCode>(
     DEFAULT_PHONE_COUNTRY,
   );
   const [phone, setPhone] = useState("");
-  const [area, setArea] = useState("");
-  const [street, setStreet] = useState("");
   const [landmark, setLandmark] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
 
@@ -102,10 +88,90 @@ export function GuestOnboardingFlow({
   const [emailCode, setEmailCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
 
-  const selectedCity = openCities.find((c) => c.slug === selectedCitySlug);
-  const cityItems = selectedCity
-    ? (cataloguesByCitySlug[selectedCity.slug] ?? [])
-    : [];
+  const fallbackCityItems = useMemo(() => {
+    if (!selectedLocation) return [];
+    return cataloguesByCitySlug[selectedLocation.citySlug] ?? [];
+  }, [cataloguesByCitySlug, selectedLocation]);
+
+  const availableItems =
+    nearbyStoreProducts.length > 0 ? nearbyStoreProducts : fallbackCityItems;
+
+  const storeFilterOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of nearbyStoreProducts) {
+      if (item.storeId && item.storeName) {
+        map.set(item.storeId, item.storeName);
+      }
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+  }, [nearbyStoreProducts]);
+
+  const visibleItems = useMemo(() => {
+    if (storeFilter === "all") return availableItems;
+    return availableItems.filter((item) => item.storeId === storeFilter);
+  }, [availableItems, storeFilter]);
+
+  const itemById = useMemo(
+    () => new Map(availableItems.map((item) => [item.id, item])),
+    [availableItems],
+  );
+
+  const basketStoreAnalysis = useMemo(() => {
+    const selectedStoreEntries = selectedProductIds.map((productId) => ({
+      storeId: itemById.get(productId)?.storeId ?? null,
+    }));
+    return analyzeBasketStores(selectedStoreEntries);
+  }, [itemById, selectedProductIds]);
+
+  async function handleLocationSelect(place: ResolvedPlace | null) {
+    setSelectedLocation(place);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setStoreFilter("all");
+    if (!place) {
+      setNearbyStores([]);
+      setNearbyStoreProducts([]);
+      return;
+    }
+
+    setLoadingNearby(true);
+    try {
+      const res = await fetch(
+        `/api/stores/nearby?lat=${encodeURIComponent(String(place.lat))}&lng=${encodeURIComponent(String(place.lng))}`,
+      );
+      if (!res.ok) {
+        setNearbyStores([]);
+        setNearbyStoreProducts([]);
+        return;
+      }
+      const data = (await res.json()) as {
+        radiusKm?: number;
+        stores?: NearbyPartnerStoreDto[];
+        products?: StoreProductDto[];
+      };
+      setActiveRadiusKm(data.radiusKm ?? discoveryRadiusKm);
+      setNearbyStores(data.stores ?? []);
+      setNearbyStoreProducts(
+        (data.products ?? []).map((p) => ({
+          id: p.id,
+          slug: p.id,
+          name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
+          description: p.description,
+          photoUrl: p.photoUrl,
+          brands: [],
+          storeId: p.storeId,
+          storeName: p.storeName,
+          categoryName: p.categoryName,
+          priceKobo: p.priceKobo,
+        })),
+      );
+    } catch {
+      setNearbyStores([]);
+      setNearbyStoreProducts([]);
+    } finally {
+      setLoadingNearby(false);
+    }
+  }
 
   function saveDraftToSession(
     normalizedPhone?: string,
@@ -116,18 +182,34 @@ export function GuestOnboardingFlow({
       phone:
         normalizedPhone ?? (phoneCheck.ok ? phoneCheck.e164 : phone.trim()),
       username: username.trim().toLowerCase(),
-      city: selectedCity?.name ?? "",
-      area: area.trim(),
-      street: street.trim(),
+      city: selectedLocation?.city ?? "",
+      area: selectedLocation?.area ?? "",
+      street: selectedLocation?.formattedAddress ?? "",
+      location: selectedLocation
+        ? {
+            formattedAddress: selectedLocation.formattedAddress,
+            area: selectedLocation.area,
+            city: selectedLocation.city,
+            citySlug: selectedLocation.citySlug,
+            countryCode: selectedLocation.countryCode,
+            lat: selectedLocation.lat,
+            lng: selectedLocation.lng,
+          }
+        : null,
       ...(landmark.trim() ? { landmark: landmark.trim() } : {}),
       ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
       lastPeriodStartDate,
       cycleLengthDays: Number(cycleLengthDays),
       productIds: selectedProductIds,
-      wishlistItems: Object.entries(selectedMap).map(([productId, brandId]) => ({
-        productId,
-        brandId,
-      })),
+      wishlistItems: Object.entries(selectedMap).map(([productId, brandId]) => {
+        const meta = itemById.get(productId);
+        return {
+          productId,
+          brandId,
+          storeId: meta?.storeId ?? null,
+          storeName: meta?.storeName ?? null,
+        };
+      }),
       basketFundingMode,
       selfBuyReminderOptedIn:
         basketFundingMode === "me" || basketFundingMode === "both"
@@ -170,7 +252,7 @@ export function GuestOnboardingFlow({
         return;
       }
       setUsername(data.normalized ?? username.trim().toLowerCase());
-      setStep("city");
+      setStep("location");
     } catch {
       setErrorMessage("Could not check username right now. Please try again.");
     } finally {
@@ -178,42 +260,14 @@ export function GuestOnboardingFlow({
     }
   }
 
-  function handleCountryChange(nextCode: string) {
-    setSelectedCountryCode(nextCode);
-    if (nextCode === "__other__") {
-      setSelectedCitySlug("__other__");
-      return;
-    }
-    const firstCity = openCities.find((c) => c.countryCode === nextCode);
-    setSelectedCitySlug(firstCity?.slug ?? "__other__");
-  }
-
-  function handleCityNext(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function handleLocationNext() {
     setErrorMessage(null);
     setStatusMessage(null);
 
-    if (
-      selectedCountryCode === "__other__" ||
-      selectedCitySlug === "__other__"
-    ) {
-      if (
-        selectedCountryCode === "__other__" &&
-        otherCountry.trim().length < 2
-      ) {
-        setErrorMessage("Enter your country name.");
-        return;
-      }
-      if (otherCity.trim().length < 2) {
-        setErrorMessage("Enter your city name.");
-        return;
-      }
-      setStep("waitlist");
-      return;
-    }
-
-    if (!selectedCity) {
-      setErrorMessage("Choose your city.");
+    if (!selectedLocation) {
+      setErrorMessage(
+        "Select your location from the suggestions so we can show partner stores near you.",
+      );
       return;
     }
 
@@ -221,47 +275,10 @@ export function GuestOnboardingFlow({
     setStep("bucket");
   }
 
-  async function handleJoinWaitlist(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErrorMessage(null);
-    setBusy(true);
-
-    const countryName =
-      selectedCountryCode === "__other__"
-        ? otherCountry.trim()
-        : (countries.find((c) => c.code === selectedCountryCode)?.name ??
-          "Nigeria");
-
-    try {
-      const res = await fetch("/api/public/waitlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: waitlistEmail.trim(),
-          countryName,
-          city: otherCity.trim(),
-        }),
-      });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) {
-        setErrorMessage(data.error ?? "Could not join waitlist right now.");
-        return;
-      }
-      setWaitlistDone(true);
-      setStatusMessage(
-        `You're on the ${otherCity.trim()} waitlist! We'll email ${waitlistEmail.trim()} as soon as we launch there.`,
-      );
-    } catch {
-      setErrorMessage("Network error while joining waitlist.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function handleBucketNext() {
     setErrorMessage(null);
-    if (selectedProductIds.length === 0) {
-      setErrorMessage("Pick at least one item for your care list.");
+    if (availableItems.length > 0 && selectedProductIds.length === 0) {
+      setErrorMessage("Pick at least one item for your care basket.");
       return;
     }
     setStep("details");
@@ -271,6 +288,11 @@ export function GuestOnboardingFlow({
     event.preventDefault();
     setErrorMessage(null);
 
+    if (!selectedLocation) {
+      setErrorMessage("Select your location first.");
+      setStep("location");
+      return;
+    }
     if (!lastPeriodStartDate) {
       setErrorMessage("Enter your last period start date.");
       return;
@@ -283,10 +305,6 @@ export function GuestOnboardingFlow({
     const phoneCheck = parseAndValidatePhone(phone, phoneCountry);
     if (!phoneCheck.ok) {
       setErrorMessage(phoneCheck.message);
-      return;
-    }
-    if (area.trim().length < 2 || street.trim().length < 4) {
-      setErrorMessage("Enter both your area and street address.");
       return;
     }
 
@@ -388,7 +406,7 @@ export function GuestOnboardingFlow({
   const stepIndex =
     step === "identity"
       ? 1
-      : step === "city" || step === "waitlist"
+      : step === "location"
         ? 2
         : step === "bucket"
           ? 3
@@ -399,8 +417,8 @@ export function GuestOnboardingFlow({
   const stepLabel =
     step === "identity"
       ? "Step 01 · Your link"
-      : step === "city" || step === "waitlist"
-        ? "Step 02 · Your city"
+      : step === "location"
+        ? "Step 02 · Your location"
         : step === "bucket"
           ? "Step 03 · Your basket"
           : step === "details"
@@ -435,11 +453,9 @@ export function GuestOnboardingFlow({
 
       {step === "identity" && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Start with your name and link</h2>
-          <p className={styles.hint}>
-            Anyone who guesses your link can see your page. You don&apos;t need
-            an account yet — build your list first, then sign up to publish it.
-          </p>
+          <h2 className={styles.cardTitle}>
+            What&apos;s your name and preferred link
+          </h2>
 
           <form onSubmit={handleIdentityNext} className={styles.form}>
             <div className={styles.field}>
@@ -489,103 +505,58 @@ export function GuestOnboardingFlow({
         </section>
       )}
 
-      {step === "city" && (
+      {step === "location" && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Where should we deliver?</h2>
-          <p className={styles.hint}>
-            Pick your city. If we aren&apos;t in your city yet, we&apos;ll add
-            you to the waitlist.
-          </p>
+          <h2 className={styles.cardTitle}>
+            Enter your address to see partner stores near you
+          </h2>
+          <div className={styles.form}>
+            <LocationAutocomplete
+              label="Your street, estate, or neighbourhood"
+              value={selectedLocation}
+              onSelect={handleLocationSelect}
+              placeholder="No 10 Willaims Street, Lekki Phase 1, Lagos"
+            />
 
-          <form onSubmit={handleCityNext} className={styles.form}>
-            <div className={styles.field}>
-              <label htmlFor="guest-country" className={styles.label}>
-                Country
-              </label>
-              <select
-                id="guest-country"
-                className={styles.input}
-                value={selectedCountryCode}
-                onChange={(e) => handleCountryChange(e.target.value)}
-              >
-                {countries.map((country) => (
-                  <option key={country.code} value={country.code}>
-                    {country.name}
-                  </option>
-                ))}
-                <option value="__other__">Another country</option>
-              </select>
-            </div>
+            {selectedLocation && (
+              <div className={styles.nearbySection}>
+                <div className={styles.nearbyHeadingRow}>
+                  <span className={styles.label}>
+                    Partner stores around {selectedLocation.area}
+                  </span>
+                  {loadingNearby && (
+                    <span className={styles.hint}>Checking nearby stores…</span>
+                  )}
+                </div>
 
-            {selectedCountryCode === "__other__" ? (
-              <>
-                <div className={styles.field}>
-                  <label htmlFor="guest-other-country" className={styles.label}>
-                    Your country
-                  </label>
-                  <input
-                    id="guest-other-country"
-                    type="text"
-                    required
-                    className={styles.input}
-                    placeholder="Ghana, Kenya, UK..."
-                    value={otherCountry}
-                    onChange={(e) => setOtherCountry(e.target.value)}
-                  />
-                </div>
-                <div className={styles.field}>
-                  <label htmlFor="guest-other-city" className={styles.label}>
-                    Your city
-                  </label>
-                  <input
-                    id="guest-other-city"
-                    type="text"
-                    required
-                    className={styles.input}
-                    placeholder="Accra, Nairobi, London..."
-                    value={otherCity}
-                    onChange={(e) => setOtherCity(e.target.value)}
-                  />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className={styles.field}>
-                  <label htmlFor="guest-city" className={styles.label}>
-                    City
-                  </label>
-                  <select
-                    id="guest-city"
-                    className={styles.input}
-                    value={selectedCitySlug}
-                    onChange={(e) => setSelectedCitySlug(e.target.value)}
-                  >
-                    {citiesInSelectedCountry.map((c) => (
-                      <option key={c.slug} value={c.slug}>
-                        {c.name}
-                      </option>
+                {!loadingNearby && nearbyStores.length > 0 && (
+                  <div className={styles.nearbyList}>
+                    {nearbyStores.map((store) => (
+                      <div key={store.id} className={styles.nearbyStoreCard}>
+                        <div className={styles.nearbyStoreInfo}>
+                          <span className={styles.nearbyStoreName}>
+                            {store.displayName}
+                          </span>
+                          <span className={styles.nearbyStoreMeta}>
+                            {store.area}, {store.city}
+                          </span>
+                        </div>
+                        <span className={styles.distanceTag}>
+                          {store.distanceKm.toFixed(1)} km
+                        </span>
+                      </div>
                     ))}
-                    <option value="__other__">Somewhere else</option>
-                  </select>
-                </div>
-
-                {selectedCitySlug === "__other__" && (
-                  <div className={styles.field}>
-                    <label htmlFor="guest-other-city" className={styles.label}>
-                      Your city
-                    </label>
-                    <input
-                      id="guest-other-city"
-                      type="text"
-                      required
-                      className={styles.input}
-                      placeholder="Enugu, Ibadan, Kano..."
-                      value={otherCity}
-                      onChange={(e) => setOtherCity(e.target.value)}
-                    />
                   </div>
                 )}
-              </>
+
+                {!loadingNearby && nearbyStores.length === 0 && (
+                  <p className={styles.hint}>
+                    No active partner stores within {activeRadiusKm} km of{" "}
+                    {selectedLocation.area} yet. You can still request your
+                    favourite store below and reserve your Gumdrup link.
+                  </p>
+                )}
+              </div>
             )}
 
             <div className={styles.rowActions}>
@@ -596,88 +567,39 @@ export function GuestOnboardingFlow({
               >
                 Back
               </button>
-              <button type="submit" className={styles.primaryButton}>
-                Continue
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
-
-      {step === "waitlist" && (
-        <section className={styles.card}>
-          <span className={styles.badgeWarning}>City waitlist</span>
-          <h2 className={styles.cardTitle}>
-            We are not in {otherCity.trim()} yet
-          </h2>
-          <p className={styles.hint}>
-            Leave your email and we&apos;ll notify you as soon as Gumdrup opens
-            in {otherCity.trim()}. No share link is created yet.
-          </p>
-
-          {!waitlistDone ? (
-            <form onSubmit={handleJoinWaitlist} className={styles.form}>
-              <div className={styles.field}>
-                <label htmlFor="waitlist-email" className={styles.label}>
-                  Email address
-                </label>
-                <input
-                  id="waitlist-email"
-                  type="email"
-                  required
-                  className={styles.input}
-                  placeholder="you@example.com"
-                  value={waitlistEmail}
-                  onChange={(e) => setWaitlistEmail(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.rowActions}>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() => setStep("city")}
-                >
-                  Change city
-                </button>
-                <button
-                  type="submit"
-                  className={styles.primaryButton}
-                  disabled={busy}
-                >
-                  {busy ? "Joining..." : "Join waitlist"}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <div className={styles.rowActions}>
               <button
                 type="button"
-                className={styles.secondaryButton}
-                onClick={() => {
-                  setWaitlistDone(false);
-                  setStep("city");
-                }}
+                className={styles.primaryButton}
+                disabled={!selectedLocation || loadingNearby}
+                onClick={handleLocationNext}
               >
-                Pick an open city instead
+                Continue to basket
               </button>
             </div>
-          )}
+
+            <RequestStoreBox
+              defaultArea={selectedLocation?.area ?? ""}
+              defaultCity={selectedLocation?.city ?? ""}
+              lat={selectedLocation?.lat ?? null}
+              lng={selectedLocation?.lng ?? null}
+              hasNearbyStores={!selectedLocation || nearbyStores.length > 0}
+            />
+          </div>
         </section>
       )}
 
-      {step === "bucket" && selectedCity && (
+      {step === "bucket" && selectedLocation && (
         <section className={styles.card}>
           <div className={styles.listHeader}>
             <div>
               <h2 className={styles.cardTitle}>
-                Build your {selectedCity.name} basket (
-                {selectedProductIds.length} / {itemsPerListCap})
+                Build your care basket ({selectedProductIds.length} /{" "}
+                {itemsPerListCap})
               </h2>
               <p className={styles.hint}>
                 {basketFundingMode === "me"
-                  ? "Tap the care items you want in your monthly pack."
-                  : "Tap the items you want people close to you to gift."}
+                  ? `Tap the care items you want to set aside near ${selectedLocation.area}.`
+                  : `Tap the items from stores near ${selectedLocation.area} that loved ones can cover for you.`}
               </p>
             </div>
           </div>
@@ -743,11 +665,11 @@ export function GuestOnboardingFlow({
                     }
                   />
                   <span>
-                    <strong>Remind me to pay before my ship date</strong>
+                    <strong>Remind me to top up before my cycle</strong>
                     <span className={styles.reminderSub}>
-                      Sends one gentle email about 10 days before ship date if
-                      your basket still has unpaid items. No card stored and
-                      never auto-charged.
+                      Sends one gentle email before your gifting window closes
+                      if your basket still has uncovered items. No card stored
+                      and never auto-charged.
                     </span>
                   </span>
                 </label>
@@ -755,23 +677,72 @@ export function GuestOnboardingFlow({
             )}
           </div>
 
-          <BasketItemGrid
-            items={cityItems}
-            cityName={selectedCity.name}
-            selectedMap={selectedMap}
-            maxItems={itemsPerListCap}
-            onChange={(nextMap) => {
-              setErrorMessage(null);
-              setSelectedMap(nextMap);
-            }}
-            onLimitError={(msg) => setErrorMessage(msg)}
-          />
+          {storeFilterOptions.length > 1 && (
+            <div
+              className={styles.filterBar}
+              role="group"
+              aria-label="Filter by store"
+            >
+              <button
+                type="button"
+                className={`${styles.filterChip} ${storeFilter === "all" ? styles.filterChipActive : ""}`}
+                onClick={() => setStoreFilter("all")}
+              >
+                All nearby stores ({nearbyStoreProducts.length})
+              </button>
+              {storeFilterOptions.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`${styles.filterChip} ${storeFilter === opt.id ? styles.filterChipActive : ""}`}
+                  onClick={() => setStoreFilter(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {basketStoreAnalysis.isMultiStore && (
+            <div role="status" className={styles.multiStoreNotice}>
+              <strong>
+                Items from {basketStoreAnalysis.storeIds.length} partner stores
+                selected
+              </strong>
+              <span>
+                Shopping across multiple stores means you&apos;ll need to visit
+                each store in person to pick up your items. Optional Personal
+                Shopper &amp; Delivery is automatically disabled for multi-store
+                baskets.
+              </span>
+            </div>
+          )}
+
+          {visibleItems.length > 0 ? (
+            <BasketItemGrid
+              items={visibleItems}
+              cityName={selectedLocation.city}
+              selectedMap={selectedMap}
+              maxItems={itemsPerListCap}
+              onChange={(nextMap) => {
+                setErrorMessage(null);
+                setSelectedMap(nextMap);
+              }}
+              onLimitError={(msg) => setErrorMessage(msg)}
+            />
+          ) : (
+            <p className={styles.hint}>
+              Partner stores near {selectedLocation.area} are still adding
+              products. You can finish setting up your link now and add items
+              anytime from My Basket.
+            </p>
+          )}
 
           <div className={styles.rowActions}>
             <button
               type="button"
               className={styles.secondaryButton}
-              onClick={() => setStep("city")}
+              onClick={() => setStep("location")}
             >
               Back
             </button>
@@ -786,16 +757,28 @@ export function GuestOnboardingFlow({
         </section>
       )}
 
-      {step === "details" && selectedCity && (
+      {step === "details" && selectedLocation && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>
-            Your private cycle &amp; delivery address
-          </h2>
+          <h2 className={styles.cardTitle}>Your private cycle &amp; phone</h2>
           <p className={styles.hint}>
-            These stay strictly private. Givers see only your ship date and your
-            neighbourhood zone — never your street address, phone, or period
-            dates.
+            These stay strictly private. Givers see only your area (
+            {selectedLocation.area}) and gifting deadline — never your street
+            address, phone, or period dates.
           </p>
+
+          <div className={styles.locationSummaryBar}>
+            <span>
+              <strong>Private location:</strong>{" "}
+              {selectedLocation.formattedAddress}
+            </span>
+            <button
+              type="button"
+              className={styles.removeBrandBtn}
+              onClick={() => setStep("location")}
+            >
+              Change
+            </button>
+          </div>
 
           <form onSubmit={handleDetailsNext} className={styles.form}>
             <div className={styles.grid}>
@@ -828,56 +811,25 @@ export function GuestOnboardingFlow({
                   onChange={(e) => setCycleLengthDays(e.target.value)}
                 />
               </div>
-
-              <div className={styles.field}>
-                <label htmlFor="guest-phone" className={styles.label}>
-                  Phone number (private)
-                </label>
-                <PhoneInput
-                  id="guest-phone"
-                  required
-                  countryCode={phoneCountry}
-                  onCountryChange={setPhoneCountry}
-                  value={phone}
-                  onChange={setPhone}
-                />
-                <span className={styles.fieldHint}>
-                  Used only to coordinate delivery of your care package — shared
-                  solely with your assigned dispatcher until delivery, never
-                  shown to givers. You can delete your data anytime from
-                  History.
-                </span>
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="guest-area" className={styles.label}>
-                  Area / neighbourhood in {selectedCity.name}
-                </label>
-                <input
-                  id="guest-area"
-                  type="text"
-                  required
-                  className={styles.input}
-                  placeholder="Wuse II, Lekki, New GRA..."
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                />
-              </div>
             </div>
 
             <div className={styles.field}>
-              <label htmlFor="guest-street" className={styles.label}>
-                Street address (private)
+              <label htmlFor="guest-phone" className={styles.label}>
+                Phone number (private)
               </label>
-              <input
-                id="guest-street"
-                type="text"
+              <PhoneInput
+                id="guest-phone"
                 required
-                className={styles.input}
-                placeholder="House number and street name"
-                value={street}
-                onChange={(e) => setStreet(e.target.value)}
+                countryCode={phoneCountry}
+                onCountryChange={setPhoneCountry}
+                value={phone}
+                onChange={setPhone}
               />
+              <span className={styles.fieldHint}>
+                Used only to coordinate Personal Shopper delivery (if booked) —
+                never shown to givers. You can delete your data anytime from
+                History.
+              </span>
             </div>
 
             <div className={styles.grid}>
@@ -902,6 +854,7 @@ export function GuestOnboardingFlow({
                   id="guest-note"
                   type="text"
                   className={styles.input}
+                  placeholder="Call on arrival"
                   value={deliveryNote}
                   onChange={(e) => setDeliveryNote(e.target.value)}
                 />
@@ -947,7 +900,7 @@ export function GuestOnboardingFlow({
               <dd className={styles.summaryVal}>
                 {selectedProductIds.length} item
                 {selectedProductIds.length === 1 ? "" : "s"} ·{" "}
-                {selectedCity?.name}
+                {selectedLocation?.area ?? selectedLocation?.city}
               </dd>
             </div>
             <div className={styles.summaryCell}>

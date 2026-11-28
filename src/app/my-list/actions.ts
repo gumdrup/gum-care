@@ -1,6 +1,9 @@
 "use server";
 
-import type { BasketFundingMode } from "@/lib/db/collections";
+import type {
+  BasketFundingMode,
+  RecipientLocationRecord,
+} from "@/lib/db/collections";
 import type { WishlistSelectionInput } from "@/lib/profile/service";
 import {
   runClaimUsernameAction,
@@ -32,11 +35,12 @@ export async function saveCycleAction(input: {
 }
 
 export async function saveCityAddressAction(input: {
-  city: string;
+  city?: string;
   street?: string;
   area?: string;
   landmark?: string;
   deliveryNote?: string;
+  location?: RecipientLocationRecord | null;
 }) {
   return runSaveCityAddressAction(input);
 }

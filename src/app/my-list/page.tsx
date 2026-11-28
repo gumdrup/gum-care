@@ -7,6 +7,11 @@ import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
 import { getSettings } from "@/lib/settings/service";
+import { listApprovedProductsForStores } from "@/lib/stores/products";
+import {
+  findNearbyPartnerStores,
+  type NearbyPartnerStoreDto,
+} from "@/lib/stores/service";
 import {
   GuestOnboardingFlow,
   type OwnerCatalogueItem,
@@ -129,8 +134,8 @@ export default async function MyListPage({
                 Create your <em>Gumdrup</em> basket
               </h1>
               <p className={styles.pageSubtitle}>
-                Claim your link, pick your city, and build your care pack.
-                You&apos;ll only sign up at the very end to publish it.
+                Claim your link, enter your location and build your care
+                basket..
               </p>
             </div>
 
@@ -138,6 +143,7 @@ export default async function MyListPage({
               openCities={serializedOpenCities}
               cataloguesByCitySlug={cataloguesByCitySlug}
               itemsPerListCap={settings.itemsPerList}
+              discoveryRadiusKm={settings.storeDiscoveryRadiusKm}
               initialNotice={
                 reason === "create-list-first"
                   ? "Create your list here first — you'll sign up at the final step to publish it."
@@ -151,10 +157,46 @@ export default async function MyListPage({
   }
 
   const profile = await getOwnerProfileSummary(actor.userId);
-  const rawCityCatalogue =
+  const [rawCityCatalogue, nearbyResult] = await Promise.all([
     profile.citySlug && !profile.waitlistedCity
-      ? await listCatalogueForCity(profile.citySlug)
+      ? listCatalogueForCity(profile.citySlug)
+      : Promise.resolve([]),
+    profile.location
+      ? findNearbyPartnerStores({
+          lat: profile.location.lat,
+          lng: profile.location.lng,
+        }).catch(() => ({
+          radiusKm: settings.storeDiscoveryRadiusKm,
+          stores: [] as NearbyPartnerStoreDto[],
+        }))
+      : Promise.resolve({
+          radiusKm: settings.storeDiscoveryRadiusKm,
+          stores: [] as NearbyPartnerStoreDto[],
+        }),
+  ]);
+
+  const approvedStoreProducts =
+    nearbyResult.stores.length > 0
+      ? await listApprovedProductsForStores(
+          nearbyResult.stores.map((s) => s.id),
+        ).catch(() => [])
       : [];
+
+  const storeCatalogueItems: OwnerCatalogueItem[] = approvedStoreProducts.map(
+    (p) => ({
+      id: p.id,
+      slug: p.id,
+      name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
+      description: p.description,
+      photoUrl: p.photoUrl,
+      brands: [],
+      storeId: p.storeId,
+      storeName: p.storeName,
+      categoryName: p.categoryName,
+      priceKobo: p.priceKobo,
+    }),
+  );
+
   const cityCatalogue: OwnerCatalogueItem[] = rawCityCatalogue.map(
     ({ id, slug, name, description, photoUrl, brands }) => ({
       id,
@@ -185,6 +227,9 @@ export default async function MyListPage({
       initialProfile={profile}
       openCities={serializedOpenCities}
       initialCityCatalogue={cityCatalogue}
+      initialNearbyStores={nearbyResult.stores}
+      initialStoreProducts={storeCatalogueItems}
+      discoveryRadiusKm={nearbyResult.radiusKm}
       itemsPerListCap={settings.itemsPerList}
       headerImageMaxSizeBytes={settings.headerImageMaxSizeBytes}
       usernameChangeLimitDays={settings.usernameChangeLimitDays}

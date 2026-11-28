@@ -6,6 +6,7 @@ import {
   type HeaderImageRecord,
   type PackageDocument,
   type PrivateAddress,
+  type RecipientLocationRecord,
   type RecipientProfileDocument,
   type WishlistDocument,
 } from "@/lib/db/collections";
@@ -20,6 +21,7 @@ import {
   joinCityWaitlist,
   type CityServiceDeps,
 } from "@/lib/location/cities";
+import { slugifyLocationCity } from "@/lib/location/places";
 import {
   listCatalogueForCity,
   type CatalogueServiceDeps,
@@ -27,6 +29,10 @@ import {
 } from "@/lib/catalogue/service";
 import { formatProductWithBrand } from "@/lib/catalogue/brands";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
+import {
+  findApprovedStoreProductsByIds,
+  type StoreProductDto,
+} from "@/lib/stores/products";
 import {
   checkUsernameChangeCooldown,
   normalizeUsername,
@@ -75,23 +81,39 @@ export const accountDetailsSchema = z.object({
     }),
 });
 
-export const addressStepSchema = z.object({
-  city: z.string().trim().min(2, "Enter or choose your city.").max(60),
-  street: z
-    .string()
-    .trim()
-    .min(4, "Enter your street address.")
-    .max(200, "Street address is too long.")
-    .optional(),
-  area: z
-    .string()
-    .trim()
-    .min(2, "Enter your area or neighbourhood.")
-    .max(80, "Area name is too long.")
-    .optional(),
-  landmark: z.string().trim().max(120).optional(),
-  deliveryNote: z.string().trim().max(200).optional(),
+export const recipientLocationSchema = z.object({
+  formattedAddress: z.string().trim().min(2, "Select your location.").max(240),
+  area: z.string().trim().min(2, "Area is required.").max(80),
+  city: z.string().trim().min(2, "City is required.").max(60),
+  citySlug: z.string().trim().min(2).max(80).optional(),
+  countryCode: z.string().trim().toUpperCase().min(2).max(3).default("NG"),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
 });
+
+export const addressStepSchema = z
+  .object({
+    city: z.string().trim().min(2, "Enter or choose your city.").max(60).optional(),
+    street: z
+      .string()
+      .trim()
+      .min(4, "Enter your street address.")
+      .max(200, "Street address is too long.")
+      .optional(),
+    area: z
+      .string()
+      .trim()
+      .min(2, "Enter your area or neighbourhood.")
+      .max(80, "Area name is too long.")
+      .optional(),
+    landmark: z.string().trim().max(120).optional(),
+    deliveryNote: z.string().trim().max(200).optional(),
+    location: recipientLocationSchema.nullable().optional(),
+  })
+  .refine((val) => Boolean(val.location || val.city), {
+    message: "Enter or choose your location.",
+    path: ["city"],
+  });
 
 export const DEFAULT_BASKET_FUNDING_MODE: BasketFundingMode = "friends_family";
 export const BASKET_SELF_BUY_CONSENT_VERSION = "2026-11-self-buy-v1";
@@ -163,11 +185,15 @@ export interface SelectedWishlistItem {
   productId: string;
   brandId?: string | null;
   brandName?: string | null;
+  storeId?: string | null;
+  storeName?: string | null;
 }
 
 export type WishlistSelectionInput = string | {
   productId: string;
   brandId?: string | null;
+  storeId?: string | null;
+  storeName?: string | null;
 };
 
 export interface ProfileSummaryForOwner {
@@ -182,6 +208,7 @@ export interface ProfileSummaryForOwner {
   citySlug: string | null;
   zone: string | null;
   address: PrivateAddress | null;
+  location: RecipientLocationRecord | null;
   waitlistedCity: string | null;
   headerImage: {
     url: string;
@@ -343,11 +370,20 @@ function createMongoProfileStore(): ProfileStore {
       const { wishlists } = getCollections(db);
       const records = rawItems.map((entry) =>
         typeof entry === "string"
-          ? { productId: entry, brandId: null, brandName: null, addedAt: now }
+          ? {
+              productId: entry,
+              brandId: null,
+              brandName: null,
+              storeId: null,
+              storeName: null,
+              addedAt: now,
+            }
           : {
               productId: entry.productId,
               brandId: entry.brandId ?? null,
               brandName: entry.brandName ?? null,
+              storeId: entry.storeId ?? null,
+              storeName: entry.storeName ?? null,
               addedAt: now,
             },
       );
@@ -420,7 +456,37 @@ export interface ProfileServiceDeps {
   settingsDeps?: SettingsServiceDeps;
   cityDeps?: CityServiceDeps;
   catalogueDeps?: CatalogueServiceDeps;
+  findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   now?: () => Date;
+}
+
+async function resolveStoreProductsByIds(
+  ids: string[],
+  deps: ProfileServiceDeps,
+): Promise<Map<string, StoreProductDto>> {
+  if (ids.length === 0) return new Map();
+  if (deps.findApprovedStoreProductsByIds) {
+    const list = await deps.findApprovedStoreProductsByIds(ids);
+    return new Map(list.map((p) => [p.id, p]));
+  }
+  if (deps.store) {
+    // Unit tests with mocked ProfileStore stay isolated from MongoDB.
+    return new Map();
+  }
+  const list = await findApprovedStoreProductsByIds(ids);
+  return new Map(list.map((p) => [p.id, p]));
+}
+
+function storeProductToCityCatalogueItem(p: StoreProductDto): CityCatalogueItem {
+  return {
+    id: p.id,
+    slug: p.id,
+    name: p.brandName ? formatProductWithBrand(p.name, p.brandName) : p.name,
+    description: p.description,
+    photoUrl: p.photoUrl,
+    priceKobo: p.priceKobo,
+    brands: [],
+  };
 }
 
 async function syncPackageRecordIfReady(
@@ -447,17 +513,28 @@ async function syncPackageRecordIfReady(
       deps.catalogueDeps,
     );
     const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
+    const missingIds = selectedItems
+      .map((entry) => (typeof entry === "string" ? entry : entry.productId))
+      .filter((id) => !byId.has(id));
+    const storeProductsById = await resolveStoreProductsByIds(missingIds, deps);
+
     let totalValueKobo = 0;
     for (const entry of selectedItems) {
       const productId = typeof entry === "string" ? entry : entry.productId;
       const brandId = typeof entry === "string" ? null : entry.brandId ?? null;
       const product = byId.get(productId);
-      if (!product) continue;
-      if (brandId && product.brands.length > 0) {
-        const brand = product.brands.find((b) => b.id === brandId);
-        totalValueKobo += brand ? brand.priceKobo : product.priceKobo;
-      } else {
-        totalValueKobo += product.priceKobo;
+      if (product) {
+        if (brandId && product.brands.length > 0) {
+          const brand = product.brands.find((b) => b.id === brandId);
+          totalValueKobo += brand ? brand.priceKobo : product.priceKobo;
+        } else {
+          totalValueKobo += product.priceKobo;
+        }
+        continue;
+      }
+      const storeProduct = storeProductsById.get(productId);
+      if (storeProduct) {
+        totalValueKobo += storeProduct.priceKobo;
       }
     }
 
@@ -495,6 +572,8 @@ export async function getOwnerProfileSummary(
       productId: i.productId,
       brandId: i.brandId ?? null,
       brandName: i.brandName ?? null,
+      storeId: i.storeId ?? null,
+      storeName: i.storeName ?? null,
     }),
   );
   const selectedProductIds = selectedItems.map((i) => i.productId);
@@ -512,6 +591,7 @@ export async function getOwnerProfileSummary(
       citySlug: null,
       zone: null,
       address: null,
+      location: null,
       waitlistedCity: null,
       headerImage: null,
       basketFundingMode: DEFAULT_BASKET_FUNDING_MODE,
@@ -558,6 +638,7 @@ export async function getOwnerProfileSummary(
     citySlug: profile.citySlug,
     zone: profile.zone,
     address: profile.address,
+    location: profile.location ?? null,
     waitlistedCity: profile.waitlistedCity,
     headerImage: profile.headerImage
       ? {
@@ -766,13 +847,84 @@ export async function saveCityAndAddress(
   deps: ProfileServiceDeps = {},
 ): Promise<SaveCityAddressResult> {
   const parsed = addressStepSchema.parse(rawInput);
-  const openCity = await findOpenCity(parsed.city, deps.cityDeps);
   const store = deps.store ?? createMongoProfileStore();
   const now = (deps.now ?? (() => new Date()))();
 
+  // New Places Autocomplete flow: location carries formattedAddress, area, city, lat, lng.
+  if (parsed.location) {
+    const loc = parsed.location;
+    const matchedOpenCity = await findOpenCity(loc.city, deps.cityDeps);
+    const city = matchedOpenCity?.name ?? loc.city;
+    const citySlug =
+      matchedOpenCity?.slug ??
+      (loc.citySlug ? slugifyLocationCity(loc.citySlug) : slugifyLocationCity(loc.city));
+    const area = parsed.area ?? loc.area;
+    const street = parsed.street ?? loc.formattedAddress;
+    const zone = matchedOpenCity
+      ? deriveZoneFromAddress({
+          citySlug,
+          area,
+          street,
+        })
+      : area;
+
+    const locationRecord: RecipientLocationRecord = {
+      formattedAddress: loc.formattedAddress,
+      area,
+      city,
+      citySlug,
+      countryCode: loc.countryCode,
+      lat: loc.lat,
+      lng: loc.lng,
+    };
+
+    const [updatedProfile, wishlist] = await Promise.all([
+      store.upsertProfile(
+        userId,
+        {
+          city,
+          citySlug,
+          zone,
+          location: locationRecord,
+          address: {
+            street,
+            area,
+            ...(parsed.landmark ? { landmark: parsed.landmark } : {}),
+            ...(parsed.deliveryNote ? { deliveryNote: parsed.deliveryNote } : {}),
+          },
+          waitlistedCity: null,
+        },
+        now,
+      ),
+      store.findWishlist(userId),
+    ]);
+
+    await syncPackageRecordIfReady(
+      updatedProfile,
+      wishlist?.items.map((i) => ({
+        productId: i.productId,
+        brandId: i.brandId ?? null,
+        brandName: i.brandName ?? null,
+        storeId: i.storeId ?? null,
+        storeName: i.storeName ?? null,
+      })) ?? [],
+      deps,
+    );
+
+    return {
+      status: "open",
+      city,
+      citySlug,
+      zone,
+    };
+  }
+
+  const cityName = parsed.city ?? "";
+  const openCity = await findOpenCity(cityName, deps.cityDeps);
+
   if (!openCity) {
     await joinCityWaitlist(
-      { email: userEmail, city: parsed.city, userId },
+      { email: userEmail, city: cityName, userId },
       deps.cityDeps,
     );
 
@@ -784,14 +936,14 @@ export async function saveCityAndAddress(
         citySlug: null,
         zone: null,
         address: null,
-        waitlistedCity: parsed.city,
+        waitlistedCity: cityName,
       },
       now,
     );
 
     return {
       status: "waitlisted",
-      city: parsed.city,
+      city: cityName,
       email: userEmail,
     };
   }
@@ -836,6 +988,8 @@ export async function saveCityAndAddress(
       productId: i.productId,
       brandId: i.brandId ?? null,
       brandName: i.brandName ?? null,
+      storeId: i.storeId ?? null,
+      storeName: i.storeName ?? null,
     })) ?? [],
     deps,
   );
@@ -891,54 +1045,79 @@ export async function saveWishlistSelection(
     deps.catalogueDeps,
   );
   const allowedById = new Map(cityCatalogue.map((item) => [item.id, item]));
+  const storeCandidateIds = normalizedSelections
+    .map((sel) => sel.productId)
+    .filter((id) => !allowedById.has(id));
+  const approvedStoreProducts = await resolveStoreProductsByIds(
+    storeCandidateIds,
+    deps,
+  );
 
   const selectedItems: CityCatalogueItem[] = [];
   const toPersist: SelectedWishlistItem[] = [];
 
   for (const sel of normalizedSelections) {
     const item = allowedById.get(sel.productId);
-    if (!item) {
-      throw new ProfileDomainError(
-        400,
-        "ITEM_UNAVAILABLE_IN_CITY",
-        "One or more selected items are not available in your city.",
-      );
+    if (item) {
+      if (item.brands.length > 0) {
+        if (!sel.brandId) {
+          throw new ProfileDomainError(
+            400,
+            "BRAND_REQUIRED",
+            `Choose a brand for "${item.name}" or remove it from your basket.`,
+          );
+        }
+        const matchedBrand = item.brands.find((b) => b.id === sel.brandId);
+        if (!matchedBrand) {
+          throw new ProfileDomainError(
+            400,
+            "BRAND_UNAVAILABLE_IN_CITY",
+            `That brand for "${item.name}" is not available in your city.`,
+          );
+        }
+        selectedItems.push({
+          ...item,
+          name: formatProductWithBrand(item.name, matchedBrand.name),
+          priceKobo: matchedBrand.priceKobo,
+        });
+        toPersist.push({
+          productId: item.id,
+          brandId: matchedBrand.id,
+          brandName: matchedBrand.name,
+          storeId: null,
+          storeName: null,
+        });
+      } else {
+        selectedItems.push(item);
+        toPersist.push({
+          productId: item.id,
+          brandId: null,
+          brandName: null,
+          storeId: null,
+          storeName: null,
+        });
+      }
+      continue;
     }
 
-    if (item.brands.length > 0) {
-      if (!sel.brandId) {
-        throw new ProfileDomainError(
-          400,
-          "BRAND_REQUIRED",
-          `Choose a brand for "${item.name}" or remove it from your basket.`,
-        );
-      }
-      const matchedBrand = item.brands.find((b) => b.id === sel.brandId);
-      if (!matchedBrand) {
-        throw new ProfileDomainError(
-          400,
-          "BRAND_UNAVAILABLE_IN_CITY",
-          `That brand for "${item.name}" is not available in your city.`,
-        );
-      }
-      selectedItems.push({
-        ...item,
-        name: formatProductWithBrand(item.name, matchedBrand.name),
-        priceKobo: matchedBrand.priceKobo,
-      });
+    const storeProduct = approvedStoreProducts.get(sel.productId);
+    if (storeProduct) {
+      selectedItems.push(storeProductToCityCatalogueItem(storeProduct));
       toPersist.push({
-        productId: item.id,
-        brandId: matchedBrand.id,
-        brandName: matchedBrand.name,
-      });
-    } else {
-      selectedItems.push(item);
-      toPersist.push({
-        productId: item.id,
+        productId: storeProduct.id,
         brandId: null,
-        brandName: null,
+        brandName: storeProduct.brandName,
+        storeId: storeProduct.storeId,
+        storeName: storeProduct.storeName,
       });
+      continue;
     }
+
+    throw new ProfileDomainError(
+      400,
+      "ITEM_UNAVAILABLE_IN_CITY",
+      "One or more selected items are not available in your area.",
+    );
   }
 
   const now = (deps.now ?? (() => new Date()))();
@@ -1007,20 +1186,33 @@ export async function lookupPublicListByUsername(
   }
 
   const catalogueById = new Map(cityCatalogue.map((item) => [item.id, item]));
+  const missingStoreProductIds = (wishlist?.items ?? [])
+    .map((entry) => entry.productId)
+    .filter((id) => !catalogueById.has(id));
+  const storeProductsById = await resolveStoreProductsByIds(
+    missingStoreProductIds,
+    deps,
+  );
   const items: CityCatalogueItem[] = [];
   for (const entry of wishlist?.items ?? []) {
     const item = catalogueById.get(entry.productId);
-    if (!item) continue;
-    if (item.brands.length > 0 && entry.brandId) {
-      const brand = item.brands.find((b) => b.id === entry.brandId);
-      if (!brand) continue;
-      items.push({
-        ...item,
-        name: formatProductWithBrand(item.name, brand.name),
-        priceKobo: brand.priceKobo,
-      });
-    } else if (item.brands.length === 0) {
-      items.push(item);
+    if (item) {
+      if (item.brands.length > 0 && entry.brandId) {
+        const brand = item.brands.find((b) => b.id === entry.brandId);
+        if (!brand) continue;
+        items.push({
+          ...item,
+          name: formatProductWithBrand(item.name, brand.name),
+          priceKobo: brand.priceKobo,
+        });
+      } else if (item.brands.length === 0) {
+        items.push(item);
+      }
+      continue;
+    }
+    const storeProduct = storeProductsById.get(entry.productId);
+    if (storeProduct) {
+      items.push(storeProductToCityCatalogueItem(storeProduct));
     }
   }
 

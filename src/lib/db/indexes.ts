@@ -35,6 +35,10 @@ async function createAllIndexes(db: Db): Promise<void> {
     catalogueProducts,
     brandSuggestions,
     packagingOptions,
+    careCategories,
+    partnerStores,
+    storeProducts,
+    storeRequests,
     wishlists,
     packages,
     giftItems,
@@ -137,6 +141,42 @@ async function createAllIndexes(db: Db): Promise<void> {
     packagingOptions.createIndex(
       { active: 1, sortOrder: 1 },
       { name: "packaging_options_active_sort" },
+    ),
+    careCategories.createIndex(
+      { slug: 1 },
+      { unique: true, name: "care_categories_slug_unique" },
+    ),
+    careCategories.createIndex(
+      { active: 1, sortOrder: 1 },
+      { name: "care_categories_active_sort" },
+    ),
+    partnerStores.createIndex(
+      { slug: 1 },
+      { unique: true, name: "partner_stores_slug_unique" },
+    ),
+    partnerStores.createIndex(
+      { location: "2dsphere" },
+      { name: "partner_stores_location_2dsphere" },
+    ),
+    partnerStores.createIndex(
+      { active: 1, citySlug: 1 },
+      { name: "partner_stores_active_city" },
+    ),
+    partnerStores.createIndex(
+      { staffEmails: 1 },
+      { name: "partner_stores_staff_emails" },
+    ),
+    storeProducts.createIndex(
+      { storeId: 1, active: 1, approvalStatus: 1 },
+      { name: "store_products_store_active_approval" },
+    ),
+    storeProducts.createIndex(
+      { approvalStatus: 1, createdAt: -1 },
+      { name: "store_products_approval_created" },
+    ),
+    storeRequests.createIndex(
+      { status: 1, createdAt: -1 },
+      { name: "store_requests_status_created" },
     ),
     wishlists.createIndex(
       { userId: 1 },

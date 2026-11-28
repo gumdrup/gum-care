@@ -15,6 +15,15 @@ export interface OwnerCatalogueItem {
   description: string;
   photoUrl: string;
   brands?: OwnerBrandOption[];
+  storeId?: string | null;
+  storeName?: string | null;
+  categoryName?: string | null;
+  priceKobo?: number;
+}
+
+function formatKoboLabel(priceKobo: number): string {
+  const naira = Math.round(priceKobo / 100);
+  return `₦${naira.toLocaleString("en-NG")}`;
 }
 
 interface BasketItemGridProps {
@@ -170,7 +179,28 @@ export function BasketItemGrid({
                   />
                 )}
                 <div className={styles.productBody}>
-                  <strong className={styles.productName}>{item.name}</strong>
+                  <div className={styles.productTop}>
+                    <strong className={styles.productName}>{item.name}</strong>
+                    {typeof item.priceKobo === "number" && item.priceKobo > 0 && (
+                      <span className={styles.productPrice}>
+                        {formatKoboLabel(item.priceKobo)}
+                      </span>
+                    )}
+                  </div>
+                  {(item.storeName || item.categoryName) && (
+                    <div className={styles.productMetaRow}>
+                      {item.storeName && (
+                        <span className={styles.productStorePill}>
+                          {item.storeName}
+                        </span>
+                      )}
+                      {item.categoryName && (
+                        <span className={styles.productCategoryPill}>
+                          {item.categoryName}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {item.description && (
                     <p className={styles.productDesc}>{item.description}</p>
                   )}
