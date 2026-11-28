@@ -26,7 +26,7 @@ export default function PrivacyPolicyPage() {
           <h2 className={styles.sectionHeading}>1. Data controller</h2>
           <p className={styles.prose}>
             <strong>Gumdrup</strong> is a product of{" "}
-            <strong>Heracules Design &amp; Tech Ltd</strong> (10 Oba Adeyemi
+            <strong>Heracules Design &amp; Tech Ltd</strong> (8 Oba Adeyemi
             Street, Works and Housing Estate, Gwarimpa, Abuja, Nigeria). We act
             as the Data Controller for personal data processed through{" "}
             <Link href="/" className={styles.inlineLink}>

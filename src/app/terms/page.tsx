@@ -39,7 +39,7 @@ export default async function TermsPage() {
             operated by <strong>Heracules Design &amp; Tech Ltd</strong>,
             registered in the Federal Republic of Nigeria with its office at{" "}
             <strong>
-              10 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa, Abuja,
+              8 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa, Abuja,
               Nigeria
             </strong>{" "}
             (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;Gumdrup&rdquo;).

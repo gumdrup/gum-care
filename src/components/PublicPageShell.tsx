@@ -13,6 +13,101 @@ interface PublicPageShellProps {
   children: ReactNode;
 }
 
+export function PublicFooter({
+  showHistoryLink = false,
+  showThemeToggle = false,
+}: {
+  showHistoryLink?: boolean;
+  showThemeToggle?: boolean;
+}) {
+  return (
+    <footer className={styles.footer}>
+      <div className={styles.footerGrid}>
+        <div className={styles.footerCol}>
+          <Link href="/" className={styles.brandLink} aria-label="Gumdrup">
+            <Image
+              src="/brand/logo-mark-sm.png"
+              alt="Gumdrup"
+              width={90}
+              height={39}
+            />
+          </Link>
+          <p className={styles.proseMuted}>
+            Period care, gifted by the people who love you. A product of{" "}
+            <strong>Heracules Design &amp; Tech Ltd</strong>.
+          </p>
+        </div>
+
+        <div className={styles.footerCol}>
+          <h2 className={styles.footerColHeading}>Product</h2>
+          <Link href="/my-list" className={styles.footerLink}>
+            Build my basket
+          </Link>
+          <Link href="/partner-with-us" className={styles.footerLink}>
+            Partner with us
+          </Link>
+          <Link href="/auth/signin" className={styles.footerLink}>
+            Sign in
+          </Link>
+          {showHistoryLink && (
+            <Link href="/my-list/history" className={styles.footerLink}>
+              Care history &amp; privacy
+            </Link>
+          )}
+        </div>
+
+        <div className={styles.footerCol}>
+          <h2 className={styles.footerColHeading}>Legal</h2>
+          <Link href="/terms" className={styles.footerLink}>
+            Terms of use
+          </Link>
+          <Link href="/privacy" className={styles.footerLink}>
+            Privacy policy
+          </Link>
+          <Link href="/refund-policy" className={styles.footerLink}>
+            Refund policy
+          </Link>
+        </div>
+
+        <div className={styles.footerCol}>
+          <h2 className={styles.footerColHeading}>Connect</h2>
+          <Link href="/contact" className={styles.footerLink}>
+            Contact us
+          </Link>
+          <a
+            href="https://instagram.com/gumdrupcare"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.footerLink}
+          >
+            Instagram (@gumdrupcare)
+          </a>
+          <a
+            href="https://tiktok.com/@gumdrupcare"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.footerLink}
+          >
+            TikTok (@gumdrupcare)
+          </a>
+          {showThemeToggle && (
+            <div style={{ marginTop: "6px" }}>
+              <ThemeToggle variant="surface" />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.footerBottom}>
+        <p className={styles.footerCopy}>
+          © {new Date().getFullYear()} Heracules Design &amp; Tech Ltd. Gumdrup
+          is a product of Heracules Design &amp; Tech Ltd.
+        </p>
+      </div>
+    </footer>
+  );
+}
+
 export function PublicPageShell({
   eyebrow,
   title,
@@ -63,81 +158,7 @@ export function PublicPageShell({
         {children}
       </main>
 
-      <footer className={styles.footer}>
-        <div className={styles.footerGrid}>
-          <div className={styles.footerCol}>
-            <Link href="/" className={styles.brandLink} aria-label="Gumdrup">
-              <Image
-                src="/brand/logo-mark-sm.png"
-                alt="Gumdrup"
-                width={90}
-                height={39}
-              />
-            </Link>
-            <p className={styles.proseMuted}>
-              Period care, gifted by the people who love you. A product of{" "}
-              <strong>Heracules Design &amp; Tech Ltd</strong>.
-            </p>
-          </div>
-
-          <div className={styles.footerCol}>
-            <h2 className={styles.footerColHeading}>Product</h2>
-            <Link href="/my-list" className={styles.footerLink}>
-              Build my basket
-            </Link>
-            <Link href="/partner-with-us" className={styles.footerLink}>
-              Partner with us
-            </Link>
-            <Link href="/auth/signin" className={styles.footerLink}>
-              Sign in
-            </Link>
-          </div>
-
-          <div className={styles.footerCol}>
-            <h2 className={styles.footerColHeading}>Legal</h2>
-            <Link href="/terms" className={styles.footerLink}>
-              Terms of use
-            </Link>
-            <Link href="/privacy" className={styles.footerLink}>
-              Privacy policy
-            </Link>
-            <Link href="/refund-policy" className={styles.footerLink}>
-              Refund policy
-            </Link>
-          </div>
-
-          <div className={styles.footerCol}>
-            <h2 className={styles.footerColHeading}>Connect</h2>
-            <Link href="/contact" className={styles.footerLink}>
-              Contact us
-            </Link>
-            <a
-              href="https://instagram.com/gumdrupcare"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.footerLink}
-            >
-              Instagram (@gumdrupcare)
-            </a>
-            <a
-              href="https://tiktok.com/@gumdrupcare"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.footerLink}
-            >
-              TikTok (@gumdrupcare)
-            </a>
-          </div>
-        </div>
-
-        <div className={styles.footerBottom}>
-          <p className={styles.footerCopy}>
-            © {new Date().getFullYear()} Heracules Design &amp; Tech Ltd.
-            Gumdrup is a product of Heracules Design &amp; Tech Ltd · 10 Oba
-            Adeyemi Street, Works and Housing Estate, Gwarimpa, Abuja, Nigeria.
-          </p>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   );
 }

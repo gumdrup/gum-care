@@ -69,7 +69,7 @@ export default function ContactPage() {
                 Heracules Design &amp; Tech Ltd
               </span>
               <span className={styles.proseMuted}>
-                10 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa,
+                8 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa,
                 Abuja, Nigeria
               </span>
             </div>

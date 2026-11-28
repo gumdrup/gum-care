@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import styles from "@/components/public-pages.module.css";
-import { formatKobo } from "@/lib/money";
+
 import { getSettings } from "@/lib/settings/service";
 
 export const dynamic = "force-dynamic";
@@ -74,10 +74,10 @@ export default async function RefundPolicyPage() {
             <li>
               <strong>Undelivered Personal Shopper &amp; Delivery:</strong> If
               you paid for the optional Personal Shopper &amp; Delivery upgrade
-              (currently {formatKobo(settings.personalShopperFeeKobo)}) and the
-              Partner Store is unable to claim or complete the delivery—or if
-              two contributors accidentally paid for Personal Shopper on the
-              same cycle—we refund the Personal Shopper fee in full.
+              and the Partner Store is unable to claim or complete the
+              delivery—or if two contributors accidentally paid for Personal
+              Shopper on the same cycle—we refund the Personal Shopper fee in
+              full.
             </li>
           </ul>
         </section>

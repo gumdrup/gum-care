@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { PublicFooter } from "@/components/PublicPageShell";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { formatKobo } from "@/lib/money";
@@ -654,78 +654,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <footer className={styles.footer}>
-        <div className={styles.footerInner}>
-          <div className={styles.footerBrandCol}>
-            <Link href="/" className={styles.brandLockup} aria-label="Gumdrup">
-              <Image
-                src="/brand/logo-mark-sm.png"
-                alt="Gumdrup"
-                width={94}
-                height={41}
-                className={styles.brandLogo}
-              />
-            </Link>
-            <p className={styles.footerTagline}>
-              Period care, gifted by the people who love you.
-            </p>
-          </div>
-
-          <nav className={styles.footerNav} aria-label="Footer navigation">
-            <Link href="/my-list" className={styles.footerLink}>
-              Create my list
-            </Link>
-            <Link href="/partner-with-us" className={styles.footerLink}>
-              Partner with us
-            </Link>
-            <Link href="/contact" className={styles.footerLink}>
-              Contact us
-            </Link>
-            <Link href="/terms" className={styles.footerLink}>
-              Terms of use
-            </Link>
-            <Link href="/privacy" className={styles.footerLink}>
-              Privacy policy
-            </Link>
-            <Link href="/refund-policy" className={styles.footerLink}>
-              Refund policy
-            </Link>
-            <Link href="/auth/signin" className={styles.footerLink}>
-              Sign in
-            </Link>
-            {actor && (
-              <Link href="/my-list/history" className={styles.footerLink}>
-                Care history &amp; privacy
-              </Link>
-            )}
-            <a
-              href="https://instagram.com/gumdrupcare"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.footerLink}
-            >
-              Instagram
-            </a>
-            <a
-              href="https://tiktok.com/@gumdrupcare"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.footerLink}
-            >
-              TikTok
-            </a>
-            <ThemeToggle variant="surface" />
-          </nav>
-        </div>
-
-        <div className={styles.footerBottom}>
-          <p className={styles.footerCopy}>
-            © {new Date().getFullYear()} Heracules Design &amp; Tech Ltd.
-            Gumdrup is a product of Heracules Design &amp; Tech Ltd · Built with
-            care and privacy first.
-          </p>
-        </div>
-      </footer>
+      <PublicFooter showHistoryLink={Boolean(actor)} showThemeToggle />
     </main>
   );
 }
