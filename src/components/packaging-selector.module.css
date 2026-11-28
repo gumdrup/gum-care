@@ -44,7 +44,9 @@
   color: var(--color-text);
   cursor: pointer;
   min-width: 0;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 .card {
@@ -209,7 +211,7 @@
 .modalEyebrow {
   font-size: 0.78rem;
   font-weight: 500;
-  text-transform: uppercase;
+  text-transform: capitalize;
   letter-spacing: 0.06em;
   color: var(--color-accent-link);
 }

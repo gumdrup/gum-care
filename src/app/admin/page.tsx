@@ -14,17 +14,6 @@ import styles from "./admin.module.css";
 
 export const dynamic = "force-dynamic";
 
-function formatShortDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-NG", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
-}
-
 function formatSignedKobo(amountKobo: number): string {
   if (amountKobo < 0) {
     return `−${formatKobo(Math.abs(amountKobo))}`;
@@ -473,123 +462,162 @@ export default async function AdminOverviewPage() {
         </section>
       )}
 
-      {/* PRIORITY 3: Per-Checkout Financial Ledger Table (Root Admin) */}
-      {isRoot && (
-        <section className={styles.panelCard}>
-          <div className={styles.sectionHeaderRow}>
-            <div>
-              <h2 className={styles.sectionHeading}>
-                Recent checkout financial ledger
-              </h2>
-              <p className={styles.sectionSubtext}>
-                Exact fee, Bachs paid amount, processor charge, and product cost
-                snapshotted on each order — unaffected by future setting edits.
-              </p>
+      {/* PRIORITY 3: Store & Operations Metrics */}
+      <section
+        className={styles.sectionGroup}
+        aria-label="Store and operations metrics"
+      >
+        <h2 className={styles.sectionEyebrow}>Stores &amp; Operations</h2>
+        <div className={styles.kpiGrid}>
+          <article className={styles.kpiCard}>
+            <div className={styles.kpiCardHead}>
+              <span className={styles.kpiLabel}>Active partner stores</span>
+              <span className={styles.kpiIconBox} aria-hidden="true">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" />
+                  <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+                  <path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" />
+                  <path d="M2 7h20" />
+                  <path d="M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7" />
+                </svg>
+              </span>
             </div>
-            <span className={styles.countPill}>
-              Last {overview.recentLedgerRows.length} paid checkouts
+            <strong className={styles.kpiValue}>{activeStoresCount}</strong>
+            <span className={styles.statMeta}>
+              {openStoreRequestsCount} open store{" "}
+              {openStoreRequestsCount === 1 ? "request" : "requests"}
             </span>
-          </div>
+          </article>
 
-          {overview.recentLedgerRows.length === 0 ? (
-            <p className={styles.emptyNote}>
-              No paid checkouts recorded yet. Financial breakdowns appear here
-              automatically on settlement.
-            </p>
+          <article className={styles.kpiCard}>
+            <div className={styles.kpiCardHead}>
+              <span className={styles.kpiLabel}>Verified Care Pass sales</span>
+              <span className={styles.kpiIconBox} aria-hidden="true">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              </span>
+            </div>
+            <strong className={styles.kpiValue}>
+              {completedRedemptionsCount}
+            </strong>
+            <span className={styles.statMeta}>
+              PIN-verified in-store redemptions
+            </span>
+          </article>
+
+          <article className={styles.kpiCard}>
+            <div className={styles.kpiCardHead}>
+              <span className={styles.kpiLabel}>Personal Shopper orders</span>
+              <span className={styles.kpiIconBox} aria-hidden="true">
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
+                  <path d="M15 18H9" />
+                  <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" />
+                  <circle cx="17" cy="18" r="2" />
+                  <circle cx="7" cy="18" r="2" />
+                </svg>
+              </span>
+            </div>
+            <strong className={styles.kpiValue}>
+              {openPersonalShopperCount + activePersonalShopperCount}
+            </strong>
+            <span className={styles.statMeta}>
+              {openPersonalShopperCount} unclaimed ·{" "}
+              {activePersonalShopperCount} in progress
+            </span>
+          </article>
+
+          {isRoot ? (
+            <article className={styles.kpiCard}>
+              <div className={styles.kpiCardHead}>
+                <span className={styles.kpiLabel}>Pending store payouts</span>
+                <span className={styles.kpiIconBox} aria-hidden="true">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <line x1="12" y1="2" x2="12" y2="22" />
+                    <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                  </svg>
+                </span>
+              </div>
+              <strong className={styles.kpiValue}>
+                {formatKobo(pendingPayoutTotalKobo)}
+              </strong>
+              <span className={styles.statMeta}>
+                {formatKobo(settledPayoutTotalKobo)} settled across{" "}
+                {payoutsOverview.settledPayouts.length}{" "}
+                {payoutsOverview.settledPayouts.length === 1
+                  ? "batch"
+                  : "batches"}
+              </span>
+            </article>
           ) : (
-            <>
-              <div className={styles.mobileRowList}>
-                {overview.recentLedgerRows.map((row) => (
-                  <div key={row.reference} className={styles.mobileRowCard}>
-                    <div className={styles.mobileRowTop}>
-                      <strong>{row.recipientName}</strong>
-                      <span
-                        className={
-                          row.netProfitKobo >= 0
-                            ? styles.profitPositive
-                            : styles.profitAttention
-                        }
-                      >
-                        {formatSignedKobo(row.netProfitKobo)} profit
-                      </span>
-                    </div>
-                    <span className={styles.monoRef}>
-                      {row.reference} · {formatShortDate(row.paidAt)}
-                    </span>
-                    <span className={styles.statMeta}>
-                      Paid: {formatKobo(row.paidAmountKobo)} · Product cost:{" "}
-                      {formatKobo(row.actualProductCostKobo)} · Fee:{" "}
-                      {formatKobo(row.serviceFeeKobo)}
-                      {row.serviceFeePercentSnapshot !== null
-                        ? ` (${row.serviceFeePercentSnapshot}%)`
-                        : ""}{" "}
-                      · Processor: {formatKobo(row.processorChargeKobo)}
-                    </span>
-                  </div>
-                ))}
+            <article className={styles.kpiCard}>
+              <div className={styles.kpiCardHead}>
+                <span className={styles.kpiLabel}>Open support queue</span>
+                <span className={styles.kpiIconBox} aria-hidden="true">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 16v-4" />
+                    <path d="M12 8h.01" />
+                  </svg>
+                </span>
               </div>
-
-              <div className={styles.desktopTableWrap}>
-                <table className={styles.dataTable}>
-                  <thead>
-                    <tr>
-                      <th>Checkout</th>
-                      <th>Date</th>
-                      <th className={styles.numCell}>Paid (Bachs)</th>
-                      <th className={styles.numCell}>Product cost</th>
-                      <th className={styles.numCell}>Checkout fee</th>
-                      <th className={styles.numCell}>Processor fee</th>
-                      <th className={styles.numCell}>Net profit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {overview.recentLedgerRows.map((row) => (
-                      <tr key={row.reference}>
-                        <td>
-                          <strong>{row.recipientName}</strong>
-                          <div className={styles.monoRef}>
-                            {row.reference} ·{" "}
-                            {row.payerType === "owner" ? "Self-buy" : "Gift"}
-                          </div>
-                        </td>
-                        <td>{formatShortDate(row.paidAt)}</td>
-                        <td className={styles.numCell}>
-                          <strong>{formatKobo(row.paidAmountKobo)}</strong>
-                        </td>
-                        <td className={styles.numCell}>
-                          {formatKobo(row.actualProductCostKobo)}
-                        </td>
-                        <td className={styles.numCell}>
-                          {formatKobo(row.serviceFeeKobo)}
-                          {row.serviceFeePercentSnapshot !== null && (
-                            <span className={styles.feeTag}>
-                              {row.serviceFeePercentSnapshot}%
-                            </span>
-                          )}
-                        </td>
-                        <td className={styles.numCell}>
-                          {formatKobo(row.processorChargeKobo)}
-                        </td>
-                        <td className={styles.numCell}>
-                          <span
-                            className={
-                              row.netProfitKobo >= 0
-                                ? styles.profitPositive
-                                : styles.profitAttention
-                            }
-                          >
-                            {formatSignedKobo(row.netProfitKobo)}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
+              <strong className={styles.kpiValue}>
+                {pendingProductsCount + openRefundsCount}
+              </strong>
+              <span className={styles.statMeta}>
+                {pendingProductsCount} reviews · {openRefundsCount} refunds
+              </span>
+            </article>
           )}
-        </section>
-      )}
+        </div>
+      </section>
 
       {/* PRIORITY 4: Action Needed + Pending Store Payouts */}
       <section className={styles.actionStrip} aria-label="Action needed">

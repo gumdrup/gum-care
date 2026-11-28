@@ -447,7 +447,7 @@ export interface CareCreditEntryDocument {
 export interface CarePassDocument {
   _id?: ObjectId;
   userId: string;
-  /** Unambiguous 6-character uppercase backup code (e.g. GD4K9P). */
+  /** Unambiguous 6-character capitalize backup code (e.g. GD4K9P). */
   code: string;
   /** Per-pass random hex secret used to sign the QR payload (non-PII). */
   tokenSecret: string;

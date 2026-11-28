@@ -103,7 +103,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-accent-link);
   text-decoration: none;
   white-space: nowrap;
@@ -176,7 +176,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.18em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-accent-link);
 }
 
@@ -331,7 +331,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-text-muted);
 }
 
@@ -382,7 +382,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   color: var(--color-text-muted);
-  text-transform: uppercase;
+  text-transform: capitalize;
   letter-spacing: 0.12em;
 }
 
@@ -397,7 +397,7 @@
   font-weight: 700;
   font-size: 0.76rem;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -467,7 +467,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   padding: 5px 10px;
   border-radius: 4px;
 }
@@ -523,7 +523,9 @@
   flex-direction: column;
   gap: var(--space-2);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .productCardSelected {
@@ -586,7 +588,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-accent-link);
 }
 
@@ -673,7 +675,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -746,7 +748,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   cursor: pointer;
 }
 
@@ -858,7 +860,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   padding: 5px 10px;
   border-radius: 4px;
   white-space: nowrap;
@@ -948,7 +950,7 @@
   font-size: 0.68rem;
   font-weight: 700;
   letter-spacing: 0.16em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-text-muted);
   padding: 0 var(--space-3) var(--space-1);
 }
@@ -1024,7 +1026,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   cursor: pointer;
 }
 
@@ -1239,7 +1241,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   white-space: nowrap;
 }
 
@@ -1296,7 +1298,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 .productCategoryPill {
@@ -1355,7 +1357,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 .rolloverPill {
@@ -1367,7 +1369,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 @media (min-width: 640px) {

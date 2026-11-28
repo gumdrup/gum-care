@@ -151,7 +151,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-accent-link);
 }
 
@@ -227,7 +227,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 .highlightBox {
@@ -303,7 +303,7 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   white-space: nowrap;
 }
 
@@ -336,7 +336,7 @@
   font-size: 0.76rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;

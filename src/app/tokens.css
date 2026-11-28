@@ -19,9 +19,9 @@
   --font-body: var(--font-onest), var(--font-currency-fallback);
 
   /* Backgrounds & surfaces */
-  --color-bg: #fff7f8;
+  --color-bg: #fff9fa;
   --color-surface: #ffffff;
-  --color-panel: #f9dae0;
+  --color-panel: #ffedf1;
   --color-border: #f2c9d3;
 
   /* Primary (blush-white text on brand pink buttons) */
@@ -70,10 +70,10 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --color-bg: #1f0f18;
-  --color-surface: #2d1823;
+  --color-bg: #100a0d;
+  --color-surface: #1f141a;
   --color-panel: #3a1f2e;
-  --color-border: #4d2c3d;
+  --color-border: #36212c;
 
   --color-primary: #ff77b3;
   --color-on-primary: #fff7f8;
@@ -98,10 +98,10 @@
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --color-bg: #1f0f18;
-    --color-surface: #2d1823;
+    --color-bg: #100a0d;
+    --color-surface: #1f141a;
     --color-panel: #3a1f2e;
-    --color-border: #4d2c3d;
+    --color-border: #36212c;
 
     --color-primary: #ff77b3;
     --color-on-primary: #fff7f8;

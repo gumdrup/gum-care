@@ -38,19 +38,18 @@ export const holdDurationsSchema = z
       .min(1, "Payment extension hold must be at least 1 minute.")
       .max(180, "Payment extension hold cannot exceed 180 minutes."),
   })
-  .refine(
-    (data) => data.paymentExtensionMinutes >= data.initialMinutes,
-    {
-      message:
-        "Payment extension hold must be greater than or equal to the initial hold length.",
-      path: ["paymentExtensionMinutes"],
-    },
-  );
+  .refine((data) => data.paymentExtensionMinutes >= data.initialMinutes, {
+    message:
+      "Payment extension hold must be greater than or equal to the initial hold length.",
+    path: ["paymentExtensionMinutes"],
+  });
 
 export const defaultAdminCommissionSchema = z.object({
   mode: z.enum(["flat", "percentage"]),
   flatAmountKobo: integerKobo("Flat admin commission", 10_000_000),
-  percentageOfServiceFee: percentageRate("Commission percentage of service fee"),
+  percentageOfServiceFee: percentageRate(
+    "Commission percentage of service fee",
+  ),
 });
 
 export const deliveryAllowanceTierSchema = z.object({
@@ -86,7 +85,10 @@ const openCityObjectSchema = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z]{2,3}$/, "Country code must be 2–3 uppercase letters (e.g. NG, GH)."),
+    .regex(
+      /^[A-Z]{2,3}$/,
+      "Country code must be 2–3 capitalize letters (e.g. NG, GH).",
+    ),
   countryName: z
     .string()
     .trim()
@@ -101,11 +103,13 @@ const openCityEntrySchema = z.union([
     .trim()
     .min(2, "City names must be at least 2 characters.")
     .max(60, "City names cannot exceed 60 characters.")
-    .transform((name): OpenCitySetting => ({
-      name,
-      countryCode: "NG",
-      countryName: "Nigeria",
-    })),
+    .transform(
+      (name): OpenCitySetting => ({
+        name,
+        countryCode: "NG",
+        countryName: "Nigeria",
+      }),
+    ),
 ]);
 
 export const openCitiesSchema = z
@@ -133,7 +137,10 @@ export const SETTING_SCHEMAS = {
     .min(0, "Service fee percentage cannot be negative.")
     .max(30, "Service fee percentage cannot exceed 30%."),
   serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
-  personalShopperFeeKobo: integerKobo("Personal Shopper & Delivery fee", 50_000_000),
+  personalShopperFeeKobo: integerKobo(
+    "Personal Shopper & Delivery fee",
+    50_000_000,
+  ),
   storeConciergeFeeKobo: integerKobo("Store concierge fee", 20_000_000),
   deliveryAllowanceTiers: deliveryAllowanceTiersSchema,
   defaultStoreProductSlots: z

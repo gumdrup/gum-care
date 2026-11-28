@@ -21,7 +21,9 @@
   gap: 12px;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .toggleBtn:hover {
@@ -45,7 +47,7 @@
   flex-shrink: 0;
   font-size: 0.72rem;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   font-weight: 700;
   color: var(--color-text-muted);
 }
@@ -69,7 +71,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-accent-link);
 }
 
@@ -105,7 +107,7 @@
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   color: var(--color-text-muted);
 }
 
@@ -140,7 +142,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.13em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   cursor: pointer;
 }
 
@@ -160,7 +162,7 @@
   font-size: 0.74rem;
   font-weight: 700;
   letter-spacing: 0.12em;
-  text-transform: uppercase;
+  text-transform: capitalize;
   cursor: pointer;
 }
 
