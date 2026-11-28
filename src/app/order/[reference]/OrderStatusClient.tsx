@@ -83,11 +83,16 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
             <>
               <span className={styles.pillSuccess}>Payment received</span>
               <h1 className={styles.heading}>
-                Thank you for gifting {order.ownerDisplayName}
+                {order.payerType === "owner"
+                  ? "Your Care Credits are safely set aside"
+                  : `Thank you for showing up for ${order.ownerDisplayName}`}
               </h1>
               <p className={styles.copy}>
-                Your gift is confirmed. Gumdrup will pack everything discreetly and
-                deliver it to her on time.
+                {order.personalShopperIncluded && order.lines.length === 0
+                  ? `Personal Shopper & Delivery has been booked${order.personalShopperStoreName ? ` with ${order.personalShopperStoreName}` : ""}. Their store concierge has been alerted and will confirm drop-off details shortly.`
+                  : order.personalShopperIncluded
+                    ? `100% of the item subtotal has been credited to ${order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`} Care Credits, and Personal Shopper & Delivery has been alerted at ${order.personalShopperStoreName ?? "her partner store"}.`
+                    : `100% of the item subtotal has been added to ${order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`} Gumdrup Care Credits — ready to redeem with her Care Pass at any participating partner store.`}
               </p>
             </>
           )}
@@ -179,58 +184,59 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
             </p>
           )}
 
-          <div className={styles.section}>
-            <h2 className={styles.subHeading}>Gift summary</h2>
-            <ul className={styles.lineList}>
-              {order.lines.map((line) => (
-                <li key={line.productId} className={styles.lineRow}>
-                  <div className={styles.lineMain}>
-                    <span className={styles.lineName}>{line.name}</span>
-                    <span
-                      className={
-                        line.status === "gifted" || line.status === "rolled"
-                          ? styles.statusOk
-                          : styles.statusPending
-                      }
-                    >
-                      {LINE_STATUS_LABELS[line.status]}
+          {order.lines.length > 0 && (
+            <div className={styles.section}>
+              <h2 className={styles.subHeading}>Gift summary</h2>
+              <ul className={styles.lineList}>
+                {order.lines.map((line) => (
+                  <li key={line.productId} className={styles.lineRow}>
+                    <div className={styles.lineMain}>
+                      <span className={styles.lineName}>{line.name}</span>
+                      <span
+                        className={
+                          line.status === "gifted" || line.status === "rolled"
+                            ? styles.statusOk
+                            : styles.statusPending
+                        }
+                      >
+                        {LINE_STATUS_LABELS[line.status]}
+                      </span>
+                    </div>
+                    <span className={styles.linePrice}>
+                      {formatKobo(line.priceKobo)}
                     </span>
-                  </div>
-                  <span className={styles.linePrice}>
-                    {formatKobo(line.priceKobo)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <dl className={styles.totals}>
             <div className={styles.totalRow}>
               <dt>Reference</dt>
               <dd className={styles.mono}>{order.reference}</dd>
             </div>
-            <div className={styles.totalRow}>
-              <dt>Products</dt>
-              <dd>{formatKobo(order.itemsSubtotalKobo)}</dd>
-            </div>
-            <div className={styles.totalRow}>
-              <dt>Service fee</dt>
-              <dd>{formatKobo(order.serviceFeeKobo)}</dd>
-            </div>
-            {order.packagingIncluded && (
+            {order.itemsSubtotalKobo > 0 && (
               <div className={styles.totalRow}>
-                <dt>
-                  {order.packagingOptionName
-                    ? `Packaging (${order.packagingOptionName})`
-                    : "Packaging"}
-                </dt>
-                <dd>{formatKobo(order.packagingFeeKobo)}</dd>
+                <dt>Care Credits funded</dt>
+                <dd>{formatKobo(order.itemsSubtotalKobo)}</dd>
               </div>
             )}
-            {order.deliveryFeeKobo > 0 && (
+            {order.serviceFeeKobo > 0 && (
               <div className={styles.totalRow}>
-                <dt>Delivery</dt>
-                <dd>{formatKobo(order.deliveryFeeKobo)}</dd>
+                <dt>Service fee</dt>
+                <dd>{formatKobo(order.serviceFeeKobo)}</dd>
+              </div>
+            )}
+            {order.personalShopperIncluded && order.personalShopperFeeKobo > 0 && (
+              <div className={styles.totalRow}>
+                <dt>
+                  Personal Shopper &amp; Delivery
+                  {order.personalShopperStoreName
+                    ? ` (${order.personalShopperStoreName})`
+                    : ""}
+                </dt>
+                <dd>{formatKobo(order.personalShopperFeeKobo)}</dd>
               </div>
             )}
             <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>

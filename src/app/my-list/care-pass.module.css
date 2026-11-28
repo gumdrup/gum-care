@@ -249,6 +249,15 @@
   color: var(--color-text-muted);
 }
 
+.transparencyNotes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 4px;
+  background-color: var(--color-lavender-soft);
+}
+
 .shopperHeader {
   display: flex;
   flex-wrap: wrap;

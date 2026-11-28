@@ -319,6 +319,20 @@ export function CarePassPanel({
           <p className={styles.listeningNote}>
             Listening automatically for till requests while this pass is open.
           </p>
+
+          <div className={styles.transparencyNotes}>
+            <p className={styles.hint}>
+              <strong>Brand &amp; item flexibility:</strong> If a chosen brand
+              or item isn&apos;t available in-store, you&apos;re free to pick
+              another brand or self-care item you love with your Care Credits.
+            </p>
+            <p className={styles.hint}>
+              <strong>Partial basket top-up:</strong> If your full basket
+              isn&apos;t covered before your cycle starts, you can still redeem
+              everything funded so far and simply cover any remaining balance at
+              the counter.
+            </p>
+          </div>
         </div>
       </section>
 
