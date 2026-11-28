@@ -192,7 +192,11 @@ function createPhase5Fixture() {
   const whatsapp: WhatsAppSender = {
     async send(payload) {
       sentWhatsApps.push(payload);
-      return { sent: true, provider: "meta_cloud_api", messageId: "wamid.test1" };
+      return {
+        sent: true,
+        provider: "meta_cloud_api",
+        messageId: "wamid.test1",
+      };
     },
   };
 
@@ -281,7 +285,9 @@ function createPhase5Fixture() {
     async claimAtomically(id, sid, staffEmail, now) {
       const found = psOrders.find(
         (o) =>
-          o._id?.toHexString() === id && o.storeId === sid && o.status === "open",
+          o._id?.toHexString() === id &&
+          o.storeId === sid &&
+          o.status === "open",
       );
       if (!found) return null;
       found.status = "claimed";
@@ -290,7 +296,14 @@ function createPhase5Fixture() {
       found.updatedAt = now;
       return found;
     },
-    async updateStatus({ id, storeId: sid, expectedStatuses, nextStatus, patch, now }) {
+    async updateStatus({
+      id,
+      storeId: sid,
+      expectedStatuses,
+      nextStatus,
+      patch,
+      now,
+    }) {
       const found = psOrders.find(
         (o) =>
           o._id?.toHexString() === id &&
@@ -301,7 +314,14 @@ function createPhase5Fixture() {
       Object.assign(found, patch, { status: nextStatus, updatedAt: now });
       return found;
     },
-    async attachRedemption({ id, storeId: sid, redemptionId, tillAmountKobo, tillReceiptPhotoUrl, now }) {
+    async attachRedemption({
+      id,
+      storeId: sid,
+      redemptionId,
+      tillAmountKobo,
+      tillReceiptPhotoUrl,
+      now,
+    }) {
       const found = psOrders.find(
         (o) => o._id?.toHexString() === id && o.storeId === sid,
       );
@@ -518,7 +538,12 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       templateName: WHATSAPP_TEMPLATES.newDelivery,
       templateLang: "en",
       bodyText: "Fallback",
-      templateParams: ["H-Medix (Wuse II)", "Gwarinpa", "₦10,500", "https://gumdrup.com/partner/deliveries"],
+      templateParams: [
+        "H-Medix (Wuse II)",
+        "Gwarinpa",
+        "₦10,500",
+        "https://gumdrup.com/partner/deliveries",
+      ],
     });
     expect(res).toEqual({
       sent: true,
@@ -641,9 +666,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     });
     expect(esc).toEqual({ checkedCount: 1, escalatedCount: 1 });
     expect(f.sentWhatsApps).toHaveLength(2);
-    expect(
-      f.sentEmails.some((e) => e.to === "founder@gumdrup.com"),
-    ).toBe(true);
+    expect(f.sentEmails.some((e) => e.to === "founder@gumdrup.com")).toBe(true);
 
     // Running escalation again does not re-escalate
     const escAgain = await escalateUnclaimedDeliveries({
@@ -671,7 +694,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(claimed.status).toBe("claimed");
     expect(claimed.recipientName).toBe("Zara Bello");
     expect(claimed.recipientPhone).toBe("+2348098765432");
-    expect(claimed.recipientWhatsappUrl).toContain("https://wa.me/2348098765432?text=");
+    expect(claimed.recipientWhatsappUrl).toContain(
+      "https://wa.me/2348098765432?text=",
+    );
     expect(claimed.deliveryAddress).toBe("14 3rd Avenue, Gwarinpa, Abuja");
     expect(claimed.availableCreditsKobo).toBe(450_000);
     expect(claimed.basketItems).toHaveLength(1);
@@ -716,7 +741,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       },
     );
     expect(linked.redemptionId).toBe("redemp-99");
-    expect(linked.tillReceiptPhotoUrl).toBe("https://media.gumdrup.com/receipts/r1.webp");
+    expect(linked.tillReceiptPhotoUrl).toBe(
+      "https://media.gumdrup.com/receipts/r1.webp",
+    );
 
     const out = await advancePersonalShopperOrderStatus(
       { orderId, nextStatus: "out_for_delivery" },
@@ -776,7 +803,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     });
     expect(adminPayouts.pendingGroups).toHaveLength(1);
     expect(adminPayouts.pendingGroups[0]?.pendingDeliveryCount).toBe(1);
-    expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(1_050_000);
+    expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
+      1_050_000,
+    );
     // ₦4,500 till spend + ₦5,000 concierge + ₦5,500 delivery allowance = ₦15,000 (1_500_000 kobo)
     expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(1_500_000);
 
