@@ -19,6 +19,7 @@ import type {
 } from "@/lib/db/collections";
 import {
   computeCareCheckoutTotals,
+  type PersonalShopperPricingBreakdown,
   type PricedItem,
 } from "@/lib/pricing/fees";
 import type {
@@ -48,9 +49,11 @@ import {
 import {
   createPersonalShopperOrderOnSettlement,
   evaluatePersonalShopperEligibility,
+  resolvePersonalShopperPricing,
   type PersonalShopperDeps,
   type PersonalShopperSummaryDto,
 } from "@/lib/personal-shopper/service";
+import { analyzeBasketStores } from "@/lib/stores/basket";
 import { normalizeUsername } from "@/lib/username/rules";
 import {
   createMongoGiftStore,
@@ -540,6 +543,54 @@ async function computeRolloverCoveredSet(
   return new Set(allocation.rolloverCoveredProductIds);
 }
 
+async function computePersonalShopperSummaryForContext(
+  ctx: GiftContext,
+  store: GiftStore,
+): Promise<{
+  summary: PersonalShopperSummaryDto;
+  breakdown: PersonalShopperPricingBreakdown | null;
+}> {
+  const coveredBy = ctx.pkg.personalShopperCoveredByOrderId ?? null;
+  const analysis = analyzeBasketStores(ctx.wishlistItems);
+
+  if (!coveredBy && analysis.personalShopperEligible && analysis.singleStoreId) {
+    let fullBasketTotalKobo = 0;
+    for (const entry of ctx.catalogue.values()) {
+      fullBasketTotalKobo += entry.priceKobo;
+    }
+    const storeLocation = store.findPartnerStoreLocation
+      ? await store.findPartnerStoreLocation(analysis.singleStoreId)
+      : null;
+
+    const { breakdown } = resolvePersonalShopperPricing({
+      settings: ctx.settings,
+      basketTotalKobo: fullBasketTotalKobo,
+      recipientLocation: ctx.profile.location ?? null,
+      storeLocation,
+    });
+
+    const summary = evaluatePersonalShopperEligibility({
+      wishlistItems: ctx.wishlistItems,
+      personalShopperCoveredByOrderId: null,
+      conciergeFeeKobo: breakdown.conciergeFeeKobo,
+      deliveryFeeKobo: breakdown.deliveryFeeKobo,
+      feeKobo: breakdown.totalFeeKobo,
+    });
+    return { summary, breakdown };
+  }
+
+  return {
+    summary: evaluatePersonalShopperEligibility({
+      wishlistItems: ctx.wishlistItems,
+      personalShopperCoveredByOrderId: coveredBy,
+      conciergeFeeKobo: 0,
+      deliveryFeeKobo: 0,
+      feeKobo: 0,
+    }),
+    breakdown: null,
+  };
+}
+
 async function buildPageData(
   ctx: GiftContext,
   token: string | null,
@@ -589,12 +640,8 @@ async function buildPageData(
       ? ctx.profile.headerImage.url
       : null;
 
-  const personalShopper = evaluatePersonalShopperEligibility({
-    wishlistItems: ctx.wishlistItems,
-    personalShopperCoveredByOrderId:
-      ctx.pkg.personalShopperCoveredByOrderId ?? null,
-    feeKobo: ctx.settings.personalShopperFeeKobo,
-  });
+  const { summary: personalShopper } =
+    await computePersonalShopperSummaryForContext(ctx, store);
 
   return {
     username: ctx.profile.username ?? "",
@@ -815,16 +862,15 @@ export async function createCheckoutForItems(
   }
 
   let personalShopperFeeKobo = 0;
+  let personalShopperConciergeFeeKobo = 0;
+  let personalShopperStoreConciergeKobo = 0;
+  let personalShopperDeliveryFeeKobo = 0;
   let personalShopperStoreId: string | null = null;
   let personalShopperStoreName: string | null = null;
 
   if (includePersonalShopper) {
-    const ps = evaluatePersonalShopperEligibility({
-      wishlistItems: ctx.wishlistItems,
-      personalShopperCoveredByOrderId:
-        ctx.pkg.personalShopperCoveredByOrderId ?? null,
-      feeKobo: ctx.settings.personalShopperFeeKobo,
-    });
+    const { summary: ps, breakdown } =
+      await computePersonalShopperSummaryForContext(ctx, store);
     if (ps.alreadyCovered) {
       throw new GiftingError(
         409,
@@ -832,7 +878,7 @@ export async function createCheckoutForItems(
         "Personal Shopper & Delivery has already been covered for this cycle.",
       );
     }
-    if (!ps.eligible || !ps.storeId) {
+    if (!ps.eligible || !ps.storeId || !breakdown) {
       throw new GiftingError(
         400,
         "PERSONAL_SHOPPER_UNAVAILABLE",
@@ -841,7 +887,10 @@ export async function createCheckoutForItems(
           : "Personal Shopper & Delivery is not available for this basket yet.",
       );
     }
-    personalShopperFeeKobo = ps.feeKobo;
+    personalShopperFeeKobo = breakdown.totalFeeKobo;
+    personalShopperConciergeFeeKobo = breakdown.conciergeFeeKobo;
+    personalShopperStoreConciergeKobo = breakdown.storeConciergeShareKobo;
+    personalShopperDeliveryFeeKobo = breakdown.deliveryFeeKobo;
     personalShopperStoreId = ps.storeId;
     personalShopperStoreName = ps.storeName;
   }
@@ -1000,6 +1049,15 @@ export async function createCheckoutForItems(
     packagingImageUrl: null,
     personalShopperIncluded: includePersonalShopper,
     personalShopperFeeKobo: totals.personalShopperFeeKobo,
+    personalShopperConciergeFeeKobo: includePersonalShopper
+      ? personalShopperConciergeFeeKobo
+      : 0,
+    personalShopperStoreConciergeKobo: includePersonalShopper
+      ? personalShopperStoreConciergeKobo
+      : 0,
+    personalShopperDeliveryFeeKobo: includePersonalShopper
+      ? personalShopperDeliveryFeeKobo
+      : 0,
     personalShopperStoreId,
     personalShopperStoreName,
     totalKobo: totals.totalKobo,
@@ -1272,6 +1330,8 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
           paidOrderReference: order.reference,
           payerType: order.payerType ?? "giver",
           feePaidKobo: order.personalShopperFeeKobo ?? 0,
+          storeConciergeFeeKobo: order.personalShopperStoreConciergeKobo,
+          deliveryAllowanceKobo: order.personalShopperDeliveryFeeKobo,
         },
         deps.personalShopperDeps,
       );
@@ -1442,6 +1502,8 @@ export interface OrderView {
   packagingOptionName: string | null;
   personalShopperIncluded: boolean;
   personalShopperFeeKobo: number;
+  personalShopperConciergeFeeKobo: number;
+  personalShopperDeliveryFeeKobo: number;
   personalShopperStoreName: string | null;
   totalKobo: number;
   refundDues: Array<{
@@ -1487,6 +1549,8 @@ export async function getOrderView(
     packagingOptionName: order.packagingOptionName ?? null,
     personalShopperIncluded: Boolean(order.personalShopperIncluded),
     personalShopperFeeKobo: order.personalShopperFeeKobo ?? 0,
+    personalShopperConciergeFeeKobo: order.personalShopperConciergeFeeKobo ?? 0,
+    personalShopperDeliveryFeeKobo: order.personalShopperDeliveryFeeKobo ?? 0,
     personalShopperStoreName: order.personalShopperStoreName ?? null,
     totalKobo: order.totalKobo,
     refundDues: dues.map((d) => ({

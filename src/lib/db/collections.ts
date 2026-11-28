@@ -628,7 +628,14 @@ export interface OrderDocument {
   packagingOptionName?: string | null;
   packagingImageUrl?: string | null;
   personalShopperIncluded?: boolean;
+  /** Combined Personal Shopper upgrade paid (concierge + delivery, integer kobo). */
   personalShopperFeeKobo?: number;
+  /** Customer-facing concierge line snapshotted at checkout (integer kobo). */
+  personalShopperConciergeFeeKobo?: number;
+  /** Store's proportional share of concierge snapshotted at checkout (integer kobo). */
+  personalShopperStoreConciergeKobo?: number;
+  /** Distance-based doorstep delivery fee snapshotted at checkout (100% pass-through to store, integer kobo). */
+  personalShopperDeliveryFeeKobo?: number;
   personalShopperStoreId?: string | null;
   personalShopperStoreName?: string | null;
   totalKobo: number;

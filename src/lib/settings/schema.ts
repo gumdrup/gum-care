@@ -142,6 +142,24 @@ export const SETTING_SCHEMAS = {
     50_000_000,
   ),
   storeConciergeFeeKobo: integerKobo("Store concierge fee", 20_000_000),
+  personalShopperConciergePercent: z
+    .number({ invalid_type_error: "Concierge percentage must be a number." })
+    .finite("Concierge percentage must be finite.")
+    .min(0, "Concierge percentage cannot be negative.")
+    .max(50, "Concierge percentage cannot exceed 50%."),
+  personalShopperStoreSharePercent: z
+    .number({ invalid_type_error: "Store concierge share must be a number." })
+    .finite("Store concierge share must be finite.")
+    .min(0, "Store concierge share cannot be negative.")
+    .max(50, "Store concierge share cannot exceed 50%."),
+  personalShopperConciergeMinKobo: integerKobo(
+    "Minimum concierge floor",
+    20_000_000,
+  ),
+  personalShopperConciergeMaxKobo: integerKobo(
+    "Maximum concierge cap",
+    50_000_000,
+  ),
   deliveryAllowanceTiers: deliveryAllowanceTiersSchema,
   defaultStoreProductSlots: z
     .number()
@@ -221,8 +239,12 @@ export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 export const DEFAULT_SETTINGS: AppSettings = {
   serviceFeePercent: 5,
   serviceFeeMinKobo: 25_000, // ₦250
-  personalShopperFeeKobo: 2_000_000, // ₦20,000
-  storeConciergeFeeKobo: 500_000, // ₦5,000
+  personalShopperFeeKobo: 2_000_000, // ₦20,000 (legacy fallback)
+  storeConciergeFeeKobo: 500_000, // ₦5,000 (legacy fallback)
+  personalShopperConciergePercent: 20, // 20% of full basket value
+  personalShopperStoreSharePercent: 15, // Store gets 15/20 (75%); Gumdrup keeps 5/20 (25%)
+  personalShopperConciergeMinKobo: 200_000, // ₦2,000 floor
+  personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
   deliveryAllowanceTiers: [
     { maxKm: 8, allowanceKobo: 400_000 }, // ₦4,000
     { maxKm: 18, allowanceKobo: 550_000 }, // ₦5,500
@@ -294,10 +316,38 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
   },
   storeConciergeFeeKobo: {
     key: "storeConciergeFeeKobo",
-    label: "Store concierge payout",
-    appliesTo: "Completed Personal Shopper deliveries",
+    label: "Store concierge payout (legacy flat)",
+    appliesTo: "Legacy Personal Shopper orders",
     description:
-      "Official concierge incentive paid to the partner store per completed Personal Shopper delivery.",
+      "Legacy flat store concierge payout (superseded by percentage + floor/cap concierge pricing).",
+  },
+  personalShopperConciergePercent: {
+    key: "personalShopperConciergePercent",
+    label: "Personal Shopper concierge rate (%)",
+    appliesTo: "New Personal Shopper upgrades",
+    description:
+      "Percentage of the recipient's full basket value charged for Personal Shopper concierge service (clamped between floor and cap).",
+  },
+  personalShopperStoreSharePercent: {
+    key: "personalShopperStoreSharePercent",
+    label: "Partner store concierge share (%)",
+    appliesTo: "New Personal Shopper upgrades",
+    description:
+      "Portion of the concierge rate paid to the partner store (e.g. 15% of 20% = 75% to store, 25% to Gumdrup across floor and cap).",
+  },
+  personalShopperConciergeMinKobo: {
+    key: "personalShopperConciergeMinKobo",
+    label: "Minimum concierge floor",
+    appliesTo: "New Personal Shopper upgrades",
+    description:
+      "Minimum concierge fee charged on smaller baskets so store concierge effort stays worthwhile.",
+  },
+  personalShopperConciergeMaxKobo: {
+    key: "personalShopperConciergeMaxKobo",
+    label: "Maximum concierge cap",
+    appliesTo: "New Personal Shopper upgrades",
+    description:
+      "Maximum concierge fee charged on larger baskets (set to ₦0 for uncapped).",
   },
   deliveryAllowanceTiers: {
     key: "deliveryAllowanceTiers",

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import styles from "@/components/public-pages.module.css";
 import { formatKobo } from "@/lib/money";
+import { computePersonalShopperPricing } from "@/lib/pricing/fees";
 import { getSettings } from "@/lib/settings/service";
 import { PartnerApplyForm } from "./PartnerApplyForm";
 
@@ -16,6 +17,25 @@ export const metadata: Metadata = {
 
 export default async function PartnerWithUsPage() {
   const settings = await getSettings();
+  const minStoreConcierge = computePersonalShopperPricing({
+    basketTotalKobo: 0,
+    conciergePercent: settings.personalShopperConciergePercent,
+    storeSharePercent: settings.personalShopperStoreSharePercent,
+    minConciergeKobo: settings.personalShopperConciergeMinKobo,
+    maxConciergeKobo: settings.personalShopperConciergeMaxKobo,
+    deliveryFeeKobo: 0,
+  }).storeConciergeShareKobo;
+  const maxStoreConcierge =
+    settings.personalShopperConciergeMaxKobo > 0
+      ? computePersonalShopperPricing({
+          basketTotalKobo: 100_000_000,
+          conciergePercent: settings.personalShopperConciergePercent,
+          storeSharePercent: settings.personalShopperStoreSharePercent,
+          minConciergeKobo: settings.personalShopperConciergeMinKobo,
+          maxConciergeKobo: settings.personalShopperConciergeMaxKobo,
+          deliveryFeeKobo: 0,
+        }).storeConciergeShareKobo
+      : null;
 
   return (
     <PublicPageShell
@@ -52,15 +72,17 @@ export default async function PartnerWithUsPage() {
 
         <article className={styles.valueTile}>
           <span className={styles.valueStat}>
-            +{formatKobo(settings.storeConciergeFeeKobo)}
+            +{settings.personalShopperStoreSharePercent}%
           </span>
           <h2 className={styles.valueTitle}>
             Extra Personal Shopper concierge earnings
           </h2>
           <p className={styles.proseMuted}>
             When a customer upgrades to doorstep delivery, your store earns 100%
-            of till spend plus a {formatKobo(settings.storeConciergeFeeKobo)}{" "}
-            concierge incentive and a distance-tiered delivery allowance.
+            of till spend plus {settings.personalShopperStoreSharePercent}%
+            basket concierge earnings ({formatKobo(minStoreConcierge)}
+            {maxStoreConcierge ? `–${formatKobo(maxStoreConcierge)}` : "+"}) and
+            100% of the distance-tiered delivery allowance.
           </p>
         </article>
       </section>

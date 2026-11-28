@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ONBOARDING_COOKIE_NAME } from "@/lib/auth/signup-gate";
+import {
+  isExistingAccountOrAdmin,
+  ONBOARDING_COOKIE_NAME,
+} from "@/lib/auth/signup-gate";
 import { handleRequestEmailCode } from "./handlers";
 
 const fakeDeps = {
@@ -71,5 +74,39 @@ describe("POST /api/auth/email-code/request signup gate", () => {
       checkExistingAccount: async () => false,
     });
     expect(withCookieRes.status).toBe(200);
+  });
+
+  it("allows active partner store manager and staff emails through the sign-in gate", async () => {
+    const allowed = await isExistingAccountOrAdmin("elroysainte@gmail.com", {
+      rootAdminEmails: new Set(),
+      lookup: {
+        async hasUser() {
+          return false;
+        },
+        async hasActiveAdmin() {
+          return false;
+        },
+        async hasActivePartnerStoreAccess(email) {
+          return email === "elroysainte@gmail.com";
+        },
+      },
+    });
+    expect(allowed).toBe(true);
+
+    const blocked = await isExistingAccountOrAdmin("stranger@example.com", {
+      rootAdminEmails: new Set(),
+      lookup: {
+        async hasUser() {
+          return false;
+        },
+        async hasActiveAdmin() {
+          return false;
+        },
+        async hasActivePartnerStoreAccess() {
+          return false;
+        },
+      },
+    });
+    expect(blocked).toBe(false);
   });
 });

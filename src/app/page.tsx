@@ -45,6 +45,11 @@ const FALLBACK_PACK_ITEMS = [
 function buildLandingFaqs(settings: AppSettings): FaqItem[] {
   const feePercentLabel = `${settings.serviceFeePercent}%`;
   const feeFloorLabel = formatKobo(settings.serviceFeeMinKobo);
+  const conciergeRateLabel = `${settings.personalShopperConciergePercent}%`;
+  const conciergeRangeLabel =
+    settings.personalShopperConciergeMaxKobo > 0
+      ? `${formatKobo(settings.personalShopperConciergeMinKobo)}–${formatKobo(settings.personalShopperConciergeMaxKobo)}`
+      : `from ${formatKobo(settings.personalShopperConciergeMinKobo)}`;
 
   return [
     {
@@ -76,7 +81,7 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
     },
     {
       question: "How do fees and optional Personal Shopper & Delivery work?",
-      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (Fee varies depending on location) so a store concierge shops your basket and delivers it straight to your door.`,
+      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based doorstep delivery shown transparently at checkout without revealing your address) so a store concierge shops your basket and delivers it straight to your door.`,
     },
   ];
 }
@@ -151,6 +156,18 @@ export default async function HomePage() {
   );
 
   const isAdmin = actor?.role === "root" || actor?.role === "location_admin";
+  const actorEmailNorm = actor?.email.trim().toLowerCase() ?? "";
+  const isPartnerStaff = Boolean(
+    actor &&
+      (actor.role === "root" ||
+        partnerStores.some(
+          (store) =>
+            store.managerEmail.toLowerCase() === actorEmailNorm ||
+            store.staffEmails.some(
+              (email) => email.toLowerCase() === actorEmailNorm,
+            ),
+        )),
+  );
   const showcaseItems =
     approvedStoreProducts.length > 0
       ? approvedStoreProducts.slice(0, 6).map((item) => ({
@@ -202,6 +219,11 @@ export default async function HomePage() {
                 {isAdmin && (
                   <Link href="/admin" className={styles.navLink}>
                     Admin
+                  </Link>
+                )}
+                {isPartnerStaff && (
+                  <Link href="/partner" className={styles.navLink}>
+                    Partner portal
                   </Link>
                 )}
                 <Link href="/my-list" className={styles.navLink}>

@@ -18,7 +18,12 @@ import {
 import { haversineDistanceKm } from "@/lib/location/places";
 import { normalizeItemQuantity } from "@/lib/profile/service";
 import { buildWhatsAppChatLink } from "@/lib/notifications/whatsapp";
-import { computeDeliveryAllowanceKobo } from "@/lib/pricing/fees";
+import {
+  computeDeliveryAllowanceKobo,
+  computePersonalShopperPricing,
+  type PersonalShopperPricingBreakdown,
+} from "@/lib/pricing/fees";
+import type { AppSettings } from "@/lib/settings/schema";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import { analyzeBasketStores } from "@/lib/stores/basket";
 import { formatStoreDisplayName } from "@/lib/stores/service";
@@ -51,6 +56,11 @@ export interface PersonalShopperSummaryDto {
   alreadyCovered: boolean;
   orderId: string | null;
   orderStatus: PersonalShopperOrderStatus | null;
+  /** Customer-facing concierge line (percentage of full basket, clamped min–max). */
+  conciergeFeeKobo: number;
+  /** Customer-facing distance-based doorstep delivery line (100% pass-through to store). */
+  deliveryFeeKobo: number;
+  /** Combined customer total: conciergeFeeKobo + deliveryFeeKobo. */
   feeKobo: number;
   storeId: string | null;
   storeName: string | null;
@@ -333,6 +343,54 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
 }
 
 /**
+ * Computes private straight-line distance and the Option A 2-line Personal Shopper
+ * pricing breakdown (clamped % concierge with proportional store/Gumdrup split +
+ * distance-tiered doorstep delivery pass-through).
+ * Note: `distanceKm` is strictly internal/partner-side and must never be leaked to public givers.
+ */
+export function resolvePersonalShopperPricing(params: {
+  settings: AppSettings;
+  basketTotalKobo: number;
+  recipientLocation?: { lat: number; lng: number } | null;
+  storeLocation?: { lat: number; lng: number } | null;
+}): { distanceKm: number; breakdown: PersonalShopperPricingBreakdown } {
+  const hasCoords =
+    params.recipientLocation != null &&
+    params.storeLocation != null &&
+    Number.isFinite(params.recipientLocation.lat) &&
+    Number.isFinite(params.recipientLocation.lng) &&
+    Number.isFinite(params.storeLocation.lat) &&
+    Number.isFinite(params.storeLocation.lng);
+
+  const distanceKm = hasCoords
+    ? Math.round(
+        haversineDistanceKm(
+          params.recipientLocation!.lat,
+          params.recipientLocation!.lng,
+          params.storeLocation!.lat,
+          params.storeLocation!.lng,
+        ) * 10,
+      ) / 10
+    : 0;
+
+  const deliveryFeeKobo = computeDeliveryAllowanceKobo(
+    distanceKm,
+    params.settings.deliveryAllowanceTiers,
+  );
+
+  const breakdown = computePersonalShopperPricing({
+    basketTotalKobo: params.basketTotalKobo,
+    conciergePercent: params.settings.personalShopperConciergePercent,
+    storeSharePercent: params.settings.personalShopperStoreSharePercent,
+    minConciergeKobo: params.settings.personalShopperConciergeMinKobo,
+    maxConciergeKobo: params.settings.personalShopperConciergeMaxKobo,
+    deliveryFeeKobo,
+  });
+
+  return { distanceKm, breakdown };
+}
+
+/**
  * Pure eligibility rule: Personal Shopper & Delivery is enabled ONLY when
  * all items in the recipient's basket come from 1 partner store.
  */
@@ -340,6 +398,8 @@ export function evaluatePersonalShopperEligibility(params: {
   wishlistItems: Array<{ storeId?: string | null; storeName?: string | null }>;
   existingOrder?: PersonalShopperOrderDocument | null;
   personalShopperCoveredByOrderId?: string | null;
+  conciergeFeeKobo?: number;
+  deliveryFeeKobo?: number;
   feeKobo: number;
 }): PersonalShopperSummaryDto {
   const {
@@ -348,14 +408,21 @@ export function evaluatePersonalShopperEligibility(params: {
     personalShopperCoveredByOrderId,
     feeKobo,
   } = params;
+  const deliveryFeeKobo = params.deliveryFeeKobo ?? 0;
+  const conciergeFeeKobo =
+    params.conciergeFeeKobo ?? Math.max(0, feeKobo - deliveryFeeKobo);
 
   if (existingOrder) {
+    const paidDelivery = existingOrder.deliveryAllowanceKobo;
+    const paidConcierge = Math.max(0, existingOrder.feePaidKobo - paidDelivery);
     return {
       eligible: false,
       reason: "already_covered",
       alreadyCovered: true,
       orderId: existingOrder._id ? existingOrder._id.toHexString() : null,
       orderStatus: existingOrder.status,
+      conciergeFeeKobo: paidConcierge,
+      deliveryFeeKobo: paidDelivery,
       feeKobo: existingOrder.feePaidKobo,
       storeId: existingOrder.storeId,
       storeName: existingOrder.storeName,
@@ -369,6 +436,8 @@ export function evaluatePersonalShopperEligibility(params: {
       alreadyCovered: true,
       orderId: null,
       orderStatus: "open",
+      conciergeFeeKobo,
+      deliveryFeeKobo,
       feeKobo,
       storeId: null,
       storeName: null,
@@ -386,6 +455,8 @@ export function evaluatePersonalShopperEligibility(params: {
       alreadyCovered: false,
       orderId: null,
       orderStatus: null,
+      conciergeFeeKobo,
+      deliveryFeeKobo,
       feeKobo,
       storeId: analysis.singleStoreId,
       storeName: matchedItem?.storeName?.trim() || "Partner store",
@@ -399,7 +470,9 @@ export function evaluatePersonalShopperEligibility(params: {
       alreadyCovered: false,
       orderId: null,
       orderStatus: null,
-      feeKobo,
+      conciergeFeeKobo: 0,
+      deliveryFeeKobo: 0,
+      feeKobo: 0,
       storeId: null,
       storeName: null,
     };
@@ -411,7 +484,9 @@ export function evaluatePersonalShopperEligibility(params: {
     alreadyCovered: false,
     orderId: null,
     orderStatus: null,
-    feeKobo,
+    conciergeFeeKobo: 0,
+    deliveryFeeKobo: 0,
+    feeKobo: 0,
     storeId: null,
     storeName: null,
   };
@@ -422,10 +497,11 @@ export async function getRecipientPersonalShopperSummary(
   deps: PersonalShopperDeps = {},
 ): Promise<PersonalShopperSummaryDto> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const [settings, wishlist, pkg] = await Promise.all([
+  const [settings, wishlist, pkg, profile] = await Promise.all([
     getSettings(deps.settingsDeps),
     repo.findWishlistByUserId(ownerUserId),
     repo.findActivePackageByUserId(ownerUserId),
+    repo.findProfileByUserId(ownerUserId),
   ]);
 
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
@@ -433,11 +509,57 @@ export async function getRecipientPersonalShopperSummary(
     ? await repo.findByPackageId(packageId)
     : null;
 
+  const wishlistItems = wishlist?.items ?? [];
+  const analysis = analyzeBasketStores(wishlistItems);
+
+  let conciergeFeeKobo = 0;
+  let deliveryFeeKobo = 0;
+  let feeKobo = 0;
+
+  if (
+    !existingOrder &&
+    !pkg?.personalShopperCoveredByOrderId &&
+    analysis.personalShopperEligible &&
+    analysis.singleStoreId
+  ) {
+    const productIds = wishlistItems.map((i) => i.productId);
+    const [store, products] = await Promise.all([
+      repo.findPartnerStoreById(analysis.singleStoreId),
+      repo.listStoreProductsByIds(productIds),
+    ]);
+    const priceById = new Map(
+      products
+        .filter((p) => p._id)
+        .map((p) => [p._id!.toHexString(), p.priceKobo]),
+    );
+    const basketTotalKobo = wishlistItems.reduce((sum, item) => {
+      const unitPrice = priceById.get(item.productId) ?? 0;
+      return sum + unitPrice * normalizeItemQuantity(item.quantity);
+    }, 0);
+
+    const { breakdown } = resolvePersonalShopperPricing({
+      settings,
+      basketTotalKobo,
+      recipientLocation: profile?.location ?? null,
+      storeLocation: store
+        ? {
+            lat: store.location.coordinates[1],
+            lng: store.location.coordinates[0],
+          }
+        : null,
+    });
+    conciergeFeeKobo = breakdown.conciergeFeeKobo;
+    deliveryFeeKobo = breakdown.deliveryFeeKobo;
+    feeKobo = breakdown.totalFeeKobo;
+  }
+
   return evaluatePersonalShopperEligibility({
-    wishlistItems: wishlist?.items ?? [],
+    wishlistItems,
     existingOrder,
     personalShopperCoveredByOrderId: pkg?.personalShopperCoveredByOrderId ?? null,
-    feeKobo: settings.personalShopperFeeKobo,
+    conciergeFeeKobo,
+    deliveryFeeKobo,
+    feeKobo,
   });
 }
 
@@ -455,6 +577,10 @@ export async function createPersonalShopperOrderOnSettlement(
     paidOrderReference: string;
     payerType: OrderPayerType;
     feePaidKobo: number;
+    /** Snapshotted store share of the concierge fee (e.g. 75% of clamped 20%). */
+    storeConciergeFeeKobo?: number;
+    /** Snapshotted distance-tiered delivery allowance passed 100% to the store. */
+    deliveryAllowanceKobo?: number;
   },
   deps: PersonalShopperDeps = {},
 ): Promise<{
@@ -474,24 +600,38 @@ export async function createPersonalShopperOrderOnSettlement(
     return { created: false, order: null, alertChannels: [] };
   }
 
-  const distanceKm =
-    profile.location &&
-    Number.isFinite(profile.location.lat) &&
-    Number.isFinite(profile.location.lng)
-      ? Math.round(
-          haversineDistanceKm(
-            profile.location.lat,
-            profile.location.lng,
-            store.location.coordinates[1],
-            store.location.coordinates[0],
-          ) * 10,
-        ) / 10
-      : 0;
+  let basketTotalKobo = 0;
+  if (params.storeConciergeFeeKobo === undefined) {
+    const wishlist = await repo.findWishlistByUserId(params.ownerUserId);
+    const items = wishlist?.items ?? [];
+    const products = await repo.listStoreProductsByIds(
+      items.map((i) => i.productId),
+    );
+    const priceById = new Map(
+      products
+        .filter((p) => p._id)
+        .map((p) => [p._id!.toHexString(), p.priceKobo]),
+    );
+    basketTotalKobo = items.reduce((sum, item) => {
+      const unitPrice = priceById.get(item.productId) ?? 0;
+      return sum + unitPrice * normalizeItemQuantity(item.quantity);
+    }, 0);
+  }
 
-  const deliveryAllowanceKobo = computeDeliveryAllowanceKobo(
-    distanceKm,
-    settings.deliveryAllowanceTiers,
-  );
+  const { distanceKm, breakdown } = resolvePersonalShopperPricing({
+    settings,
+    basketTotalKobo,
+    recipientLocation: profile.location ?? null,
+    storeLocation: {
+      lat: store.location.coordinates[1],
+      lng: store.location.coordinates[0],
+    },
+  });
+
+  const storeConciergeFeeKobo =
+    params.storeConciergeFeeKobo ?? breakdown.storeConciergeShareKobo;
+  const deliveryAllowanceKobo =
+    params.deliveryAllowanceKobo ?? breakdown.deliveryFeeKobo;
   const storeDisplay = formatStoreDisplayName(store.name, store.branchName);
 
   const deliveryAddress =
@@ -515,7 +655,7 @@ export async function createPersonalShopperOrderOnSettlement(
     paidOrderReference: params.paidOrderReference,
     payerType: params.payerType,
     feePaidKobo: params.feePaidKobo,
-    conciergeFeeKobo: settings.storeConciergeFeeKobo,
+    conciergeFeeKobo: storeConciergeFeeKobo,
     deliveryAllowanceKobo,
     status: "open",
     claimedByEmail: null,

@@ -82,6 +82,10 @@ describe("settings validation schema", () => {
     expect(DEFAULT_SETTINGS.serviceFeeMinKobo).toBe(25_000);
     expect(DEFAULT_SETTINGS.personalShopperFeeKobo).toBe(2_000_000);
     expect(DEFAULT_SETTINGS.storeConciergeFeeKobo).toBe(500_000);
+    expect(DEFAULT_SETTINGS.personalShopperConciergePercent).toBe(20);
+    expect(DEFAULT_SETTINGS.personalShopperStoreSharePercent).toBe(15);
+    expect(DEFAULT_SETTINGS.personalShopperConciergeMinKobo).toBe(200_000);
+    expect(DEFAULT_SETTINGS.personalShopperConciergeMaxKobo).toBe(500_000);
     expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBe(10);
     expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBe(30);
     expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBe(2);

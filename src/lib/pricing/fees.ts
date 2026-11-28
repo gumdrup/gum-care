@@ -58,6 +58,92 @@ export function computeDeliveryAllowanceKobo(
   return (matched ?? sorted[sorted.length - 1]!).allowanceKobo;
 }
 
+export interface PersonalShopperPricingBreakdown {
+  basketTotalKobo: number;
+  /** Customer-facing concierge line (clamped between min floor and max cap). */
+  conciergeFeeKobo: number;
+  /** Store's proportional share (e.g. 15/20 = 75%) of conciergeFeeKobo. */
+  storeConciergeShareKobo: number;
+  /** Gumdrup's proportional share (e.g. 5/20 = 25%) of conciergeFeeKobo. */
+  gumdrupConciergeShareKobo: number;
+  /** Distance-tiered doorstep delivery fee (100% passed to the store for the rider). */
+  deliveryFeeKobo: number;
+  /** Combined customer upgrade total: conciergeFeeKobo + deliveryFeeKobo. */
+  totalFeeKobo: number;
+}
+
+/**
+ * Option A Personal Shopper & Delivery pricing:
+ * - Concierge = `conciergePercent`% of the recipient's full basket value,
+ *   clamped between `minConciergeKobo` (e.g. ₦2,000) and `maxConciergeKobo` (e.g. ₦5,000; 0 = uncapped).
+ * - Concierge split is strictly proportional (`storeSharePercent / conciergePercent` to the store,
+ *   remainder to Gumdrup) at the floor, middle, and cap with zero rounding drift.
+ * - Doorstep delivery = distance-tiered flat fee from her location to the store (100% pass-through to store).
+ */
+export function computePersonalShopperPricing(params: {
+  basketTotalKobo: number;
+  conciergePercent: number;
+  storeSharePercent: number;
+  minConciergeKobo: number;
+  maxConciergeKobo: number;
+  deliveryFeeKobo: number;
+}): PersonalShopperPricingBreakdown {
+  const {
+    basketTotalKobo,
+    conciergePercent,
+    storeSharePercent,
+    minConciergeKobo,
+    maxConciergeKobo,
+    deliveryFeeKobo,
+  } = params;
+
+  if (!Number.isInteger(basketTotalKobo) || basketTotalKobo < 0) {
+    throw new RangeError("Basket total must be a non-negative integer number of kobo.");
+  }
+  if (!Number.isInteger(minConciergeKobo) || minConciergeKobo < 0) {
+    throw new RangeError("Minimum concierge fee must be a non-negative integer number of kobo.");
+  }
+  if (!Number.isInteger(maxConciergeKobo) || maxConciergeKobo < 0) {
+    throw new RangeError("Maximum concierge fee must be a non-negative integer number of kobo.");
+  }
+  if (!Number.isInteger(deliveryFeeKobo) || deliveryFeeKobo < 0) {
+    throw new RangeError("Delivery fee must be a non-negative integer number of kobo.");
+  }
+  if (!Number.isFinite(conciergePercent) || conciergePercent < 0 || conciergePercent > 100) {
+    throw new RangeError("Concierge percentage must be between 0 and 100.");
+  }
+  if (!Number.isFinite(storeSharePercent) || storeSharePercent < 0 || storeSharePercent > 100) {
+    throw new RangeError("Store concierge share percentage must be between 0 and 100.");
+  }
+
+  const bps = Math.round(conciergePercent * 100);
+  const rawConciergeKobo = Math.round((basketTotalKobo * bps) / 10_000);
+  const effectiveMin =
+    maxConciergeKobo > 0
+      ? Math.min(minConciergeKobo, maxConciergeKobo)
+      : minConciergeKobo;
+  let conciergeFeeKobo = Math.max(rawConciergeKobo, effectiveMin);
+  if (maxConciergeKobo > 0) {
+    conciergeFeeKobo = Math.min(conciergeFeeKobo, maxConciergeKobo);
+  }
+
+  const clampedStorePct = Math.min(storeSharePercent, conciergePercent);
+  const storeConciergeShareKobo =
+    conciergePercent > 0
+      ? Math.round((conciergeFeeKobo * clampedStorePct) / conciergePercent)
+      : 0;
+  const gumdrupConciergeShareKobo = conciergeFeeKobo - storeConciergeShareKobo;
+
+  return {
+    basketTotalKobo,
+    conciergeFeeKobo,
+    storeConciergeShareKobo,
+    gumdrupConciergeShareKobo,
+    deliveryFeeKobo,
+    totalFeeKobo: conciergeFeeKobo + deliveryFeeKobo,
+  };
+}
+
 export interface CareCheckoutTotals {
   lines: PricedItem[];
   itemsSubtotalKobo: number;

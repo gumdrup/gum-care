@@ -46,6 +46,7 @@ import {
   createPersonalShopperOrderOnSettlement,
   evaluatePersonalShopperEligibility,
   getPartnerDeliveryAlerts,
+  getRecipientPersonalShopperSummary,
   listPartnerDeliveriesForStore,
   PersonalShopperError,
   type PersonalShopperRepository,
@@ -574,6 +575,20 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       { store: f.creditsStore, now: f.now },
     );
 
+    // 0. Recipient summary computes 2-line Option A pricing (₦4,500 basket -> ₦2,000 floor + ₦5,500 delivery = ₦7,500)
+    const summaryBefore = await getRecipientPersonalShopperSummary("user-zara", {
+      repo: f.repo,
+      settingsDeps: f.settingsDeps,
+      now: f.now,
+    });
+    expect(summaryBefore).toMatchObject({
+      eligible: true,
+      conciergeFeeKobo: 200_000,
+      deliveryFeeKobo: 550_000,
+      feeKobo: 750_000,
+      storeId: f.storeId,
+    });
+
     // 1. Settlement creates Personal Shopper order + fires Layer 1 Meta WhatsApp & Email
     const created = await createPersonalShopperOrderOnSettlement(
       {
@@ -583,7 +598,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
         storeId: f.storeId,
         paidOrderReference: "ord-ps-1",
         payerType: "giver",
-        feePaidKobo: 2_000_000,
+        feePaidKobo: 750_000,
       },
       {
         repo: f.repo,
@@ -599,8 +614,8 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     );
     expect(created.created).toBe(true);
     expect(created.alertChannels).toEqual(["whatsapp", "email"]);
-    // Wuse II -> Gwarinpa is ~9.0 km -> falls into 8-18 km tier (₦5,500) + ₦5,000 concierge = ₦10,500
-    expect(created.order?.conciergeFeeKobo).toBe(500_000);
+    // Wuse II -> Gwarinpa is ~9.0 km -> 8-18 km tier (₦5,500) + 75% store share of ₦2,000 floor (₦1,500) = ₦7,000
+    expect(created.order?.conciergeFeeKobo).toBe(150_000);
     expect(created.order?.deliveryAllowanceKobo).toBe(550_000);
     expect(f.sentWhatsApps).toHaveLength(1);
     expect(f.sentEmails).toHaveLength(2); // manager + staff
@@ -769,7 +784,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     );
     expect(delivered.status).toBe("delivered");
 
-    // 6. Delivered concierge fee (₦5,000) + distance delivery allowance (₦5,500) + 100% till spend (₦4,500) queue in /admin/payouts!
+    // 6. Delivered store concierge share (₦1,500) + distance delivery allowance (₦5,500) + 100% till spend (₦4,500) queue in /admin/payouts!
     f.redemptions.push({
       _id: new ObjectId(),
       ownerUserId: "user-zara",
@@ -804,19 +819,19 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(adminPayouts.pendingGroups).toHaveLength(1);
     expect(adminPayouts.pendingGroups[0]?.pendingDeliveryCount).toBe(1);
     expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
-      1_050_000,
+      700_000,
     );
-    // ₦4,500 till spend + ₦5,000 concierge + ₦5,500 delivery allowance = ₦15,000 (1_500_000 kobo)
-    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(1_500_000);
+    // ₦4,500 till spend + ₦1,500 store concierge share + ₦5,500 delivery allowance = ₦11,500 (1_150_000 kobo)
+    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(1_150_000);
 
     const settled = await markStorePayoutPaid(
       { storeId: f.storeId, bankTransferReference: "NIP-20261128-999" },
       "founder@gumdrup.com",
       { repo: f.payoutsRepo, now: f.now },
     );
-    expect(settled.totalAmountKobo).toBe(1_500_000);
+    expect(settled.totalAmountKobo).toBe(1_150_000);
     expect(settled.redemptionCount).toBe(1);
     expect(settled.deliveryCount).toBe(1);
-    expect(settled.conciergeAllowanceTotalKobo).toBe(1_050_000);
+    expect(settled.conciergeAllowanceTotalKobo).toBe(700_000);
   });
 });

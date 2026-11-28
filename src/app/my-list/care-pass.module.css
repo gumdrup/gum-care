@@ -266,6 +266,45 @@
   gap: 12px;
 }
 
+.shopperBreakdown {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shopperBreakdownRow,
+.shopperBreakdownTotal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.shopperBreakdownRow dt {
+  color: var(--color-text-muted);
+}
+
+.shopperBreakdownRow dd,
+.shopperBreakdownTotal dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.shopperBreakdownTotal {
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-weight: 600;
+}
+
+.shopperBreakdownTotal dt {
+  color: var(--color-text);
+}
+
 .shopperBtn {
   min-height: 46px;
   padding: 11px 20px;

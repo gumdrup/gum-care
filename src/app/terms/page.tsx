@@ -138,11 +138,16 @@ export default async function TermsPage() {
             recipient may optionally add{" "}
             <strong>
               Personal Shopper &amp; Delivery (currently{" "}
-              {formatKobo(settings.personalShopperFeeKobo)})
+              {settings.personalShopperConciergePercent}% concierge fee,{" "}
+              {formatKobo(settings.personalShopperConciergeMinKobo)}
+              {settings.personalShopperConciergeMaxKobo > 0
+                ? `–${formatKobo(settings.personalShopperConciergeMaxKobo)}`
+                : "+"}
+              , plus distance-based doorstep delivery)
             </strong>{" "}
             so an authorized concierge at that store shops the basket and
-            delivers it to her door. Fees are always displayed transparently at
-            checkout and locked for that order once paid.
+            delivers it to her door. Both lines are always displayed
+            transparently at checkout and locked for that order once paid.
           </p>
         </section>
 

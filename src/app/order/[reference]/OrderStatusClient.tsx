@@ -228,17 +228,36 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                 <dd>{formatKobo(order.serviceFeeKobo)}</dd>
               </div>
             )}
-            {order.personalShopperIncluded && order.personalShopperFeeKobo > 0 && (
-              <div className={styles.totalRow}>
-                <dt>
-                  Personal Shopper &amp; Delivery
-                  {order.personalShopperStoreName
-                    ? ` (${order.personalShopperStoreName})`
-                    : ""}
-                </dt>
-                <dd>{formatKobo(order.personalShopperFeeKobo)}</dd>
-              </div>
-            )}
+            {order.personalShopperIncluded &&
+              order.personalShopperFeeKobo > 0 &&
+              (order.personalShopperConciergeFeeKobo > 0 ||
+              order.personalShopperDeliveryFeeKobo > 0 ? (
+                <>
+                  <div className={styles.totalRow}>
+                    <dt>
+                      Personal Shopper concierge
+                      {order.personalShopperStoreName
+                        ? ` (${order.personalShopperStoreName})`
+                        : ""}
+                    </dt>
+                    <dd>{formatKobo(order.personalShopperConciergeFeeKobo)}</dd>
+                  </div>
+                  <div className={styles.totalRow}>
+                    <dt>Doorstep delivery</dt>
+                    <dd>{formatKobo(order.personalShopperDeliveryFeeKobo)}</dd>
+                  </div>
+                </>
+              ) : (
+                <div className={styles.totalRow}>
+                  <dt>
+                    Personal Shopper &amp; Delivery
+                    {order.personalShopperStoreName
+                      ? ` (${order.personalShopperStoreName})`
+                      : ""}
+                  </dt>
+                  <dd>{formatKobo(order.personalShopperFeeKobo)}</dd>
+                </div>
+              ))}
             <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
               <dt>Total</dt>
               <dd>{formatKobo(order.totalKobo)}</dd>

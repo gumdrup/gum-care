@@ -136,9 +136,12 @@ export function GiftPageClient({
 
   async function refreshList() {
     try {
-      const response = await fetch(`/api/gifts/${encodeURIComponent(data.username)}`, {
-        cache: "no-store",
-      });
+      const response = await fetch(
+        `/api/gifts/${encodeURIComponent(data.username)}`,
+        {
+          cache: "no-store",
+        },
+      );
       if (response.ok) {
         const next: GiftPageData = await response.json();
         setData(next);
@@ -163,7 +166,9 @@ export function GiftPageClient({
       );
       const payload = await response.json();
       if (!response.ok) {
-        setStatusMessage(payload.error ?? "Could not reserve that item right now.");
+        setStatusMessage(
+          payload.error ?? "Could not reserve that item right now.",
+        );
         await refreshList();
         return;
       }
@@ -257,12 +262,17 @@ export function GiftPageClient({
       );
       const payload = await response.json();
       if (!response.ok) {
-        setFormError(payload.error ?? "Could not start payment. Please try again.");
+        setFormError(
+          payload.error ?? "Could not start payment. Please try again.",
+        );
         await refreshList();
         return;
       }
 
-      if (typeof payload.checkoutUrl === "string" && payload.checkoutUrl.length > 0) {
+      if (
+        typeof payload.checkoutUrl === "string" &&
+        payload.checkoutUrl.length > 0
+      ) {
         window.location.assign(payload.checkoutUrl);
       }
     } catch {
@@ -276,8 +286,7 @@ export function GiftPageClient({
   const allGifted =
     data.items.length > 0 &&
     data.items.every(
-      (item) =>
-        item.state === "gifted" || item.state === "covered_by_rollover",
+      (item) => item.state === "gifted" || item.state === "covered_by_rollover",
     );
 
   const wantsPersonalShopper =
@@ -333,19 +342,18 @@ export function GiftPageClient({
                 )}
                 {topCarerBadge && (
                   <span className={styles.coveredPill}>
-                    Top Carer: {topCarerBadge.displayName} · {topCarerBadge.cyclesCount}{" "}
+                    Top Carer: {topCarerBadge.displayName} ·{" "}
+                    {topCarerBadge.cyclesCount}{" "}
                     {topCarerBadge.cyclesCount === 1 ? "cycle" : "cycles"}
                   </span>
                 )}
               </div>
             )}
 
-            <h1 className={styles.title}>{data.displayName}&apos;s care basket</h1>
-            <p className={styles.subtitle}>
-              Pick one or more items below. 100% of your item subtotal goes into
-              her Gumdrup Care Credits to redeem at any partner store — zero
-              packaging fees, zero delivery fees, and no account needed.
-            </p>
+            <h1 className={styles.title}>
+              {data.displayName}&apos;s care basket
+            </h1>
+            <p className={styles.subtitle}>Pick one or more items below.</p>
 
             <div className={styles.scheduleRow}>
               <span>
@@ -353,7 +361,6 @@ export function GiftPageClient({
                 <strong>{formatCalendarDate(data.giftingCutoffDate)}</strong>
               </span>
               <span aria-hidden="true">·</span>
-              <span>Any unused credit rolls over to her next cycle</span>
             </div>
 
             {data.nextPackageNotice && (
@@ -393,7 +400,10 @@ export function GiftPageClient({
         )}
 
         <div className={styles.workspace}>
-          <section className={styles.itemsSection} aria-labelledby="items-heading">
+          <section
+            className={styles.itemsSection}
+            aria-labelledby="items-heading"
+          >
             <div className={styles.sectionHeader}>
               <h2 id="items-heading" className={styles.sectionTitle}>
                 Items she picked
@@ -405,7 +415,10 @@ export function GiftPageClient({
 
             {data.items.length === 0 ? (
               <div className={styles.emptyCard}>
-                <p>She hasn&apos;t added items to her care list yet. Check back soon.</p>
+                <p>
+                  She hasn&apos;t added items to her care list yet. Check back
+                  soon.
+                </p>
               </div>
             ) : allGifted ? (
               <div className={styles.emptyCard} role="status">
@@ -430,7 +443,10 @@ export function GiftPageClient({
                           className={styles.itemPhoto}
                         />
                       ) : (
-                        <div className={styles.itemPhotoFallback} aria-hidden="true">
+                        <div
+                          className={styles.itemPhotoFallback}
+                          aria-hidden="true"
+                        >
                           G
                         </div>
                       )}
@@ -508,7 +524,10 @@ export function GiftPageClient({
             </div>
           </section>
 
-          <aside className={styles.checkoutPanel} aria-labelledby="cart-heading">
+          <aside
+            className={styles.checkoutPanel}
+            aria-labelledby="cart-heading"
+          >
             <div className={styles.cartHeader}>
               <h2 id="cart-heading" className={styles.cartTitle}>
                 Your gift box
@@ -532,9 +551,12 @@ export function GiftPageClient({
                         {formatKobo(data.personalShopper.feeKobo)}
                       </strong>
                       <p className={styles.fieldHint}>
-                        Cover a dedicated concierge at{" "}
-                        {data.personalShopper.storeName} to shop &amp; deliver
-                        her basket straight to her door.
+                        Concierge{" "}
+                        {formatKobo(data.personalShopper.conciergeFeeKobo)} +
+                        Doorstep delivery{" "}
+                        {formatKobo(data.personalShopper.deliveryFeeKobo)} — a
+                        dedicated concierge at {data.personalShopper.storeName}{" "}
+                        shops &amp; delivers her basket straight to her door.
                       </p>
                     </div>
                     <button
@@ -565,7 +587,9 @@ export function GiftPageClient({
                       {data.cart.lines.map((line) => (
                         <li key={line.productId} className={styles.cartRow}>
                           <div className={styles.cartRowMain}>
-                            <span className={styles.cartItemName}>{line.name}</span>
+                            <span className={styles.cartItemName}>
+                              {line.name}
+                            </span>
                             <button
                               type="button"
                               className={styles.removeLink}
@@ -599,9 +623,16 @@ export function GiftPageClient({
                         Add Personal Shopper &amp; Delivery (
                         {formatKobo(data.personalShopper.feeKobo)})
                       </strong>
-                      <span className={styles.fieldHint} style={{ display: "block" }}>
-                        A concierge at {data.personalShopper.storeName} shops
-                        and delivers her basket directly to her door.
+                      <span
+                        className={styles.fieldHint}
+                        style={{ display: "block" }}
+                      >
+                        Concierge{" "}
+                        {formatKobo(data.personalShopper.conciergeFeeKobo)} +
+                        Doorstep delivery{" "}
+                        {formatKobo(data.personalShopper.deliveryFeeKobo)} — a
+                        concierge at {data.personalShopper.storeName} shops and
+                        delivers her basket directly to her door.
                       </span>
                     </span>
                   </label>
@@ -649,10 +680,20 @@ export function GiftPageClient({
                   )}
 
                   {wantsPersonalShopper && (
-                    <div className={styles.totalRow}>
-                      <dt>Personal Shopper &amp; Delivery</dt>
-                      <dd>{formatKobo(displayPersonalShopperFeeKobo)}</dd>
-                    </div>
+                    <>
+                      <div className={styles.totalRow}>
+                        <dt>Personal Shopper concierge</dt>
+                        <dd>
+                          {formatKobo(data.personalShopper.conciergeFeeKobo)}
+                        </dd>
+                      </div>
+                      <div className={styles.totalRow}>
+                        <dt>Doorstep delivery</dt>
+                        <dd>
+                          {formatKobo(data.personalShopper.deliveryFeeKobo)}
+                        </dd>
+                      </div>
+                    </>
                   )}
 
                   <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
@@ -676,14 +717,22 @@ export function GiftPageClient({
                   </p>
                 </div>
 
-                <form className={styles.checkoutForm} onSubmit={handleCheckout} noValidate>
+                <form
+                  className={styles.checkoutForm}
+                  onSubmit={handleCheckout}
+                  noValidate
+                >
                   <fieldset className={styles.fieldset}>
-                    <legend className={styles.legend}>How should she see this gift?</legend>
+                    <legend className={styles.legend}>
+                      How should she see this gift?
+                    </legend>
                     <div className={styles.togglePair}>
                       <button
                         type="button"
                         className={
-                          !anonymous ? styles.toggleOptionActive : styles.toggleOption
+                          !anonymous
+                            ? styles.toggleOptionActive
+                            : styles.toggleOption
                         }
                         onClick={() => setAnonymous(false)}
                       >
@@ -692,7 +741,9 @@ export function GiftPageClient({
                       <button
                         type="button"
                         className={
-                          anonymous ? styles.toggleOptionActive : styles.toggleOption
+                          anonymous
+                            ? styles.toggleOptionActive
+                            : styles.toggleOption
                         }
                         onClick={() => setAnonymous(true)}
                       >
@@ -745,10 +796,6 @@ export function GiftPageClient({
                       onChange={(e) => setNote(e.target.value)}
                       className={styles.input}
                     />
-                    <span className={styles.fieldHint}>
-                      Shared digitally inside her paid basket &amp; Care History
-                      — never printed.
-                    </span>
                   </div>
 
                   <div className={styles.field}>
@@ -766,7 +813,7 @@ export function GiftPageClient({
                       className={styles.input}
                     />
                     <span className={styles.fieldHint}>
-                      For your payment receipt only — never shared with her.
+                      For your payment receipt only
                     </span>
                   </div>
 
@@ -824,22 +871,6 @@ export function GiftPageClient({
                   </button>
                 </form>
               </>
-            )}
-            {!hasCheckoutSelection && (
-              <div className={styles.transparencyBox} role="note">
-                <p>
-                  <strong>Brand &amp; item flexibility:</strong> If her chosen
-                  brand or item isn&apos;t available in-store, she&apos;s free
-                  to pick another brand or self-care item she loves with her
-                  Care Credits.
-                </p>
-                <p>
-                  <strong>Partial basket top-up:</strong> If her full basket
-                  isn&apos;t covered before her cycle starts, she can still
-                  redeem everything funded so far and simply cover any remaining
-                  balance at the counter.
-                </p>
-              </div>
             )}
           </aside>
         </div>

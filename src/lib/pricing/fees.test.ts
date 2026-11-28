@@ -5,6 +5,7 @@ import {
   computeCareCreditServiceFeeKobo,
   computeCheckoutTotals,
   computeDeliveryAllowanceKobo,
+  computePersonalShopperPricing,
   computeServiceFeeKobo,
 } from "./fees";
 
@@ -206,5 +207,68 @@ describe("Care Credits pricing engine (Phase 1)", () => {
     expect(computeDeliveryAllowanceKobo(27, tiers)).toBe(700_000);
     // Beyond max tier falls back to highest configured tier.
     expect(computeDeliveryAllowanceKobo(45, tiers)).toBe(700_000);
+  });
+
+  it("computes Option A clamped % concierge with proportional 75/25 store-Gumdrup split + delivery pass-through", () => {
+    const base = {
+      conciergePercent: DEFAULT_SETTINGS.personalShopperConciergePercent, // 20%
+      storeSharePercent: DEFAULT_SETTINGS.personalShopperStoreSharePercent, // 15%
+      minConciergeKobo: DEFAULT_SETTINGS.personalShopperConciergeMinKobo, // ₦2,000
+      maxConciergeKobo: DEFAULT_SETTINGS.personalShopperConciergeMaxKobo, // ₦5,000
+      deliveryFeeKobo: 400_000, // ₦4,000
+    };
+
+    // Floor case: ₦8,000 basket -> 20% = ₦1,600 -> clamped to ₦2,000 (Store ₦1,500, Gumdrup ₦500)
+    const floor = computePersonalShopperPricing({
+      ...base,
+      basketTotalKobo: 800_000,
+    });
+    expect(floor).toEqual({
+      basketTotalKobo: 800_000,
+      conciergeFeeKobo: 200_000,
+      storeConciergeShareKobo: 150_000,
+      gumdrupConciergeShareKobo: 50_000,
+      deliveryFeeKobo: 400_000,
+      totalFeeKobo: 600_000,
+    });
+
+    // Middle case: ₦15,000 basket -> 20% = ₦3,000 (Store ₦2,250, Gumdrup ₦750)
+    const mid = computePersonalShopperPricing({
+      ...base,
+      basketTotalKobo: 1_500_000,
+      deliveryFeeKobo: 550_000,
+    });
+    expect(mid).toEqual({
+      basketTotalKobo: 1_500_000,
+      conciergeFeeKobo: 300_000,
+      storeConciergeShareKobo: 225_000,
+      gumdrupConciergeShareKobo: 75_000,
+      deliveryFeeKobo: 550_000,
+      totalFeeKobo: 850_000,
+    });
+
+    // Cap case: ₦40,000 basket -> 20% = ₦8,000 -> capped at ₦5,000 (Store ₦3,750, Gumdrup ₦1,250)
+    const capped = computePersonalShopperPricing({
+      ...base,
+      basketTotalKobo: 4_000_000,
+    });
+    expect(capped).toEqual({
+      basketTotalKobo: 4_000_000,
+      conciergeFeeKobo: 500_000,
+      storeConciergeShareKobo: 375_000,
+      gumdrupConciergeShareKobo: 125_000,
+      deliveryFeeKobo: 400_000,
+      totalFeeKobo: 900_000,
+    });
+
+    // Uncapped mode (maxConciergeKobo = 0): ₦40,000 basket -> ₦8,000 (Store ₦6,000, Gumdrup ₦2,000)
+    const uncapped = computePersonalShopperPricing({
+      ...base,
+      basketTotalKobo: 4_000_000,
+      maxConciergeKobo: 0,
+    });
+    expect(uncapped.conciergeFeeKobo).toBe(800_000);
+    expect(uncapped.storeConciergeShareKobo).toBe(600_000);
+    expect(uncapped.gumdrupConciergeShareKobo).toBe(200_000);
   });
 });

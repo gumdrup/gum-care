@@ -173,7 +173,9 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
 
           <button
             type="submit"
-            className={styles.secondaryButton}
+            className={
+              email.length < 1 ? styles.secondaryButton : styles.primaryButton
+            }
             disabled={busy !== null || email.trim().length === 0}
           >
             {busy === "request" ? "Sending code..." : "Send 6-digit code"}

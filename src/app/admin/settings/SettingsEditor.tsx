@@ -3,6 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatKobo, koboToNaira, nairaToKobo } from "@/lib/money";
+import { computePersonalShopperPricing } from "@/lib/pricing/fees";
 import {
   SETTING_METADATA,
   type AppSettings,
@@ -27,8 +28,10 @@ interface DeliveryTierDraft {
 interface FormDraft {
   serviceFeePercent: string;
   serviceFeeMinNaira: string;
-  personalShopperFeeNaira: string;
-  storeConciergeFeeNaira: string;
+  personalShopperConciergePercent: string;
+  personalShopperStoreSharePercent: string;
+  personalShopperConciergeMinNaira: string;
+  personalShopperConciergeMaxNaira: string;
   deliveryAllowanceTiers: DeliveryTierDraft[];
   defaultStoreProductSlots: string;
   storeDiscoveryRadiusKm: string;
@@ -46,10 +49,18 @@ function toDraft(settings: AppSettings): FormDraft {
   return {
     serviceFeePercent: String(settings.serviceFeePercent),
     serviceFeeMinNaira: String(koboToNaira(settings.serviceFeeMinKobo)),
-    personalShopperFeeNaira: String(
-      koboToNaira(settings.personalShopperFeeKobo),
+    personalShopperConciergePercent: String(
+      settings.personalShopperConciergePercent,
     ),
-    storeConciergeFeeNaira: String(koboToNaira(settings.storeConciergeFeeKobo)),
+    personalShopperStoreSharePercent: String(
+      settings.personalShopperStoreSharePercent,
+    ),
+    personalShopperConciergeMinNaira: String(
+      koboToNaira(settings.personalShopperConciergeMinKobo),
+    ),
+    personalShopperConciergeMaxNaira: String(
+      koboToNaira(settings.personalShopperConciergeMaxKobo),
+    ),
     deliveryAllowanceTiers: settings.deliveryAllowanceTiers.map((tier) => ({
       maxKm: String(tier.maxKm),
       allowanceNaira: String(koboToNaira(tier.allowanceKobo)),
@@ -78,12 +89,19 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
     (key === "serviceFeeMinKobo" ||
       key === "personalShopperFeeKobo" ||
       key === "storeConciergeFeeKobo" ||
+      key === "personalShopperConciergeMinKobo" ||
+      key === "personalShopperConciergeMaxKobo" ||
       key === "deliveryFeePerZoneKobo") &&
     typeof value === "number"
   ) {
     return formatKobo(value);
   }
-  if (key === "serviceFeePercent" && typeof value === "number") {
+  if (
+    (key === "serviceFeePercent" ||
+      key === "personalShopperConciergePercent" ||
+      key === "personalShopperStoreSharePercent") &&
+    typeof value === "number"
+  ) {
     return `${value}%`;
   }
   if (key === "storeDiscoveryRadiusKm" && typeof value === "number") {
@@ -155,11 +173,11 @@ export function SettingsEditor({
       : Number.NaN;
 
     const serviceFeeMinNaira = parseNumberField(draft.serviceFeeMinNaira);
-    const personalShopperFeeNaira = parseNumberField(
-      draft.personalShopperFeeNaira,
+    const conciergeMinNaira = parseNumberField(
+      draft.personalShopperConciergeMinNaira,
     );
-    const storeConciergeFeeNaira = parseNumberField(
-      draft.storeConciergeFeeNaira,
+    const conciergeMaxNaira = parseNumberField(
+      draft.personalShopperConciergeMaxNaira,
     );
     const parsedDeliveryTiers = draft.deliveryAllowanceTiers.map((tier) => {
       const allowanceNaira = parseNumberField(tier.allowanceNaira);
@@ -176,11 +194,17 @@ export function SettingsEditor({
       serviceFeeMinKobo: Number.isFinite(serviceFeeMinNaira)
         ? nairaToKobo(serviceFeeMinNaira)
         : Number.NaN,
-      personalShopperFeeKobo: Number.isFinite(personalShopperFeeNaira)
-        ? nairaToKobo(personalShopperFeeNaira)
+      personalShopperConciergePercent: parseNumberField(
+        draft.personalShopperConciergePercent,
+      ),
+      personalShopperStoreSharePercent: parseNumberField(
+        draft.personalShopperStoreSharePercent,
+      ),
+      personalShopperConciergeMinKobo: Number.isFinite(conciergeMinNaira)
+        ? nairaToKobo(conciergeMinNaira)
         : Number.NaN,
-      storeConciergeFeeKobo: Number.isFinite(storeConciergeFeeNaira)
-        ? nairaToKobo(storeConciergeFeeNaira)
+      personalShopperConciergeMaxKobo: Number.isFinite(conciergeMaxNaira)
+        ? nairaToKobo(conciergeMaxNaira)
         : Number.NaN,
       deliveryAllowanceTiers: parsedDeliveryTiers,
       defaultStoreProductSlots: parseNumberField(
@@ -329,52 +353,168 @@ export function SettingsEditor({
                     <span className={styles.appliesTag}>New upgrades</span>
                   </div>
                   <p className={styles.cardDesc}>
-                    Optional single-store doorstep upgrade. Partner stores
-                    receive the concierge fee plus the matching distance-tiered
-                    flat delivery allowance on delivery.
+                    Concierge is charged as a percentage of her full basket
+                    (bounded by the floor &amp; cap) and split proportionally
+                    between the Partner Store and Gumdrup. Distance delivery
+                    passes 100% to the store.
                   </p>
 
                   <div className={styles.fieldGrid}>
                     <div className={styles.field}>
-                      <label htmlFor="ps-fee" className={styles.label}>
-                        Customer upgrade fee (₦)
+                      <label htmlFor="ps-concierge-pct" className={styles.label}>
+                        Customer concierge rate (% of basket)
                       </label>
                       <input
-                        id="ps-fee"
+                        id="ps-concierge-pct"
                         type="number"
-                        step="500"
+                        step="0.5"
                         min="0"
+                        max="50"
                         className={styles.input}
-                        value={draft.personalShopperFeeNaira}
+                        value={draft.personalShopperConciergePercent}
                         onChange={(e) =>
                           setDraft((prev) => ({
                             ...prev,
-                            personalShopperFeeNaira: e.target.value,
+                            personalShopperConciergePercent: e.target.value,
                           }))
                         }
                       />
                     </div>
 
                     <div className={styles.field}>
-                      <label htmlFor="concierge-fee" className={styles.label}>
-                        Store concierge payout (₦)
+                      <label htmlFor="ps-store-pct" className={styles.label}>
+                        Store share (% of basket)
                       </label>
                       <input
-                        id="concierge-fee"
+                        id="ps-store-pct"
                         type="number"
-                        step="500"
+                        step="0.5"
                         min="0"
+                        max="50"
                         className={styles.input}
-                        value={draft.storeConciergeFeeNaira}
+                        value={draft.personalShopperStoreSharePercent}
                         onChange={(e) =>
                           setDraft((prev) => ({
                             ...prev,
-                            storeConciergeFeeNaira: e.target.value,
+                            personalShopperStoreSharePercent: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="ps-concierge-min" className={styles.label}>
+                        Minimum concierge floor (₦)
+                      </label>
+                      <input
+                        id="ps-concierge-min"
+                        type="number"
+                        step="100"
+                        min="0"
+                        className={styles.input}
+                        value={draft.personalShopperConciergeMinNaira}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            personalShopperConciergeMinNaira: e.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <label htmlFor="ps-concierge-max" className={styles.label}>
+                        Maximum concierge cap (₦, 0 = uncapped)
+                      </label>
+                      <input
+                        id="ps-concierge-max"
+                        type="number"
+                        step="100"
+                        min="0"
+                        className={styles.input}
+                        value={draft.personalShopperConciergeMaxNaira}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            personalShopperConciergeMaxNaira: e.target.value,
                           }))
                         }
                       />
                     </div>
                   </div>
+
+                  {(() => {
+                    const totalPct = parseNumberField(
+                      draft.personalShopperConciergePercent,
+                    );
+                    const storePct = parseNumberField(
+                      draft.personalShopperStoreSharePercent,
+                    );
+                    const minN = parseNumberField(
+                      draft.personalShopperConciergeMinNaira,
+                    );
+                    const maxN = parseNumberField(
+                      draft.personalShopperConciergeMaxNaira,
+                    );
+                    if (
+                      !Number.isFinite(totalPct) ||
+                      !Number.isFinite(storePct) ||
+                      !Number.isFinite(minN) ||
+                      !Number.isFinite(maxN) ||
+                      totalPct < 0 ||
+                      totalPct > 100 ||
+                      storePct < 0 ||
+                      storePct > 100 ||
+                      minN < 0 ||
+                      maxN < 0
+                    ) {
+                      return null;
+                    }
+                    const minKobo = nairaToKobo(minN);
+                    const maxKobo = nairaToKobo(maxN);
+                    const floorPreview = computePersonalShopperPricing({
+                      basketTotalKobo: 0,
+                      conciergePercent: totalPct,
+                      storeSharePercent: storePct,
+                      minConciergeKobo: minKobo,
+                      maxConciergeKobo: maxKobo,
+                      deliveryFeeKobo: 0,
+                    });
+                    const capPreview =
+                      maxKobo > 0
+                        ? computePersonalShopperPricing({
+                            basketTotalKobo: 100_000_000,
+                            conciergePercent: totalPct,
+                            storeSharePercent: storePct,
+                            minConciergeKobo: minKobo,
+                            maxConciergeKobo: maxKobo,
+                            deliveryFeeKobo: 0,
+                          })
+                        : null;
+                    const storeRatioPct =
+                      totalPct > 0
+                        ? Math.round(
+                            (Math.min(storePct, totalPct) / totalPct) * 100,
+                          )
+                        : 0;
+                    const gumdrupRatioPct = 100 - storeRatioPct;
+                    return (
+                      <p className={styles.cardDesc} style={{ marginTop: "10px" }}>
+                        <strong>Live proportional split:</strong> Store keeps{" "}
+                        {storeRatioPct}% (
+                        {formatKobo(floorPreview.storeConciergeShareKobo)}
+                        {capPreview
+                          ? `–${formatKobo(capPreview.storeConciergeShareKobo)}`
+                          : "+"}
+                        ) · Gumdrup keeps {gumdrupRatioPct}% (
+                        {formatKobo(floorPreview.gumdrupConciergeShareKobo)}
+                        {capPreview
+                          ? `–${formatKobo(capPreview.gumdrupConciergeShareKobo)}`
+                          : "+"}
+                        ) · Distance delivery passes 100% to store.
+                      </p>
+                    );
+                  })()}
                 </section>
               </div>
 

@@ -54,6 +54,8 @@ export interface GiftStore {
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   findRedirect(oldUsernameNormalized: string): Promise<string | null>;
   findWishlist(userId: string): Promise<WishlistDocument | null>;
+  /** Optional lookup for a partner store's private coordinates to compute distance-tiered delivery fees. */
+  findPartnerStoreLocation?(storeId: string): Promise<{ lat: number; lng: number } | null>;
 
   upsertPackage(input: UpsertPackageInput): Promise<PackageDocument>;
   findPackageById(id: string): Promise<PackageDocument | null>;
@@ -172,6 +174,21 @@ export function createMongoGiftStore(): GiftStore {
       const db = await getDb();
       const { wishlists } = getCollections(db);
       return wishlists.findOne({ userId });
+    },
+
+    async findPartnerStoreLocation(storeId) {
+      if (!ObjectId.isValid(storeId)) return null;
+      const db = await getDb();
+      const { partnerStores } = getCollections(db);
+      const doc = await partnerStores.findOne(
+        { _id: new ObjectId(storeId) },
+        { projection: { location: 1 } },
+      );
+      if (!doc?.location?.coordinates) return null;
+      return {
+        lat: doc.location.coordinates[1],
+        lng: doc.location.coordinates[0],
+      };
     },
 
     async upsertPackage(input) {

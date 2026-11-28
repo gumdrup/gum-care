@@ -369,12 +369,23 @@ export function CarePassPanel({
             <p className={styles.hint}>
               Rather stay in? A dedicated concierge at{" "}
               <strong>{initialPersonalShopper.storeName}</strong> can shop your
-              funded basket with your Care Credits and deliver it to your
-              doorstep for{" "}
-              <strong>{formatKobo(initialPersonalShopper.feeKobo)}</strong>{" "}
-              (delivery included). Friends can also cover this on your shareable
-              link.
+              funded basket with your Care Credits and deliver it straight to
+              your doorstep. Friends can also cover this on your shareable link.
             </p>
+            <dl className={styles.shopperBreakdown}>
+              <div className={styles.shopperBreakdownRow}>
+                <dt>Personal Shopper concierge</dt>
+                <dd>{formatKobo(initialPersonalShopper.conciergeFeeKobo)}</dd>
+              </div>
+              <div className={styles.shopperBreakdownRow}>
+                <dt>Doorstep delivery</dt>
+                <dd>{formatKobo(initialPersonalShopper.deliveryFeeKobo)}</dd>
+              </div>
+              <div className={styles.shopperBreakdownTotal}>
+                <dt>Total upgrade</dt>
+                <dd>{formatKobo(initialPersonalShopper.feeKobo)}</dd>
+              </div>
+            </dl>
             {shopperError && (
               <p className={styles.crossStoreNotice} role="alert">
                 {shopperError}
