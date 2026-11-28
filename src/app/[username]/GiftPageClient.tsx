@@ -618,21 +618,35 @@ export function GiftPageClient({
                       }
                       className={styles.checkbox}
                     />
-                    <span>
-                      <strong>
-                        Add Personal Shopper &amp; Delivery (
-                        {formatKobo(data.personalShopper.feeKobo)})
+
+                    <span className={styles.shopperContent}>
+                      <strong className={styles.shopperTitle}>
+                        Add Personal Shopper & Delivery
+                        <span className={styles.shopperTotal}>
+                          {formatKobo(data.personalShopper.feeKobo)}
+                        </span>
                       </strong>
-                      <span
-                        className={styles.fieldHint}
-                        style={{ display: "block" }}
-                      >
-                        Concierge{" "}
-                        {formatKobo(data.personalShopper.conciergeFeeKobo)} +
-                        Doorstep delivery{" "}
-                        {formatKobo(data.personalShopper.deliveryFeeKobo)} — a
-                        concierge at {data.personalShopper.storeName} shops and
-                        delivers her basket directly to her door.
+
+                      <span className={styles.shopperBreakdown}>
+                        <span>
+                          <span>Personal concierge</span>
+                          <strong>
+                            {formatKobo(data.personalShopper.conciergeFeeKobo)}
+                          </strong>
+                        </span>
+
+                        <span>
+                          <span>Doorstep delivery</span>
+                          <strong>
+                            {formatKobo(data.personalShopper.deliveryFeeKobo)}
+                          </strong>
+                        </span>
+                      </span>
+
+                      <span className={styles.shopperHint}>
+                        A concierge at {data.personalShopper.storeName} will
+                        shop for you and deliver your basket straight to your
+                        doorstep.
                       </span>
                     </span>
                   </label>
@@ -649,7 +663,7 @@ export function GiftPageClient({
                   {cartCount > 0 && (
                     <>
                       <div className={styles.totalRow}>
-                        <dt>Care Credits funded (100%)</dt>
+                        <dt>Basket total</dt>
                         <dd>{formatKobo(data.cart.itemsSubtotalKobo)}</dd>
                       </div>
 
@@ -701,21 +715,6 @@ export function GiftPageClient({
                     <dd>{formatKobo(displayTotalKobo)}</dd>
                   </div>
                 </dl>
-
-                <div className={styles.transparencyBox} role="note">
-                  <p>
-                    <strong>Brand &amp; item flexibility:</strong> If her chosen
-                    brand or item isn&apos;t available in-store, she&apos;s free
-                    to pick another brand or self-care item she loves with her
-                    Care Credits.
-                  </p>
-                  <p>
-                    <strong>Partial basket top-up:</strong> If her full basket
-                    isn&apos;t covered before her cycle starts, she can still
-                    redeem everything funded so far and simply cover any
-                    remaining balance at the counter.
-                  </p>
-                </div>
 
                 <form
                   className={styles.checkoutForm}

@@ -654,6 +654,69 @@
   min-height: var(--touch-target);
 }
 
+.personalShopperToggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background-color: var(--color-panel);
+  color: var(--color-text);
+  font-size: 0.9rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.shopperContent {
+  flex: 1;
+  min-width: 0;
+}
+
+.shopperTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--color-text);
+  margin-bottom: 12px;
+}
+
+.shopperTotal {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.shopperBreakdown {
+  display: block;
+  padding: 8px 0;
+}
+
+.shopperBreakdown > span {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.shopperBreakdown strong {
+  color: var(--color-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shopperHint {
+  display: block;
+  margin-top: 9px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+  opacity: 0.85;
+}
 .textarea {
   resize: vertical;
 }
@@ -679,18 +742,6 @@
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: capitalize;
-  cursor: pointer;
-}
-
-.personalShopperToggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  background-color: var(--color-panel);
-  border-radius: 4px;
-  padding: 12px;
-  font-size: 0.9rem;
-  line-height: 1.45;
   cursor: pointer;
 }
 
