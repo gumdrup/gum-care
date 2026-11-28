@@ -189,8 +189,16 @@ export function isProfileReadyForPublicSharing(
   );
 }
 
+export const MAX_ITEM_QUANTITY = 10;
+
+export function normalizeItemQuantity(raw?: number | null): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return 1;
+  return Math.max(1, Math.min(MAX_ITEM_QUANTITY, Math.round(raw)));
+}
+
 export interface SelectedWishlistItem {
   productId: string;
+  quantity?: number;
   brandId?: string | null;
   brandName?: string | null;
   storeId?: string | null;
@@ -199,6 +207,7 @@ export interface SelectedWishlistItem {
 
 export type WishlistSelectionInput = string | {
   productId: string;
+  quantity?: number;
   brandId?: string | null;
   storeId?: string | null;
   storeName?: string | null;
@@ -386,6 +395,7 @@ function createMongoProfileStore(): ProfileStore {
         typeof entry === "string"
           ? {
               productId: entry,
+              quantity: 1,
               brandId: null,
               brandName: null,
               storeId: null,
@@ -394,6 +404,7 @@ function createMongoProfileStore(): ProfileStore {
             }
           : {
               productId: entry.productId,
+              quantity: normalizeItemQuantity(entry.quantity),
               brandId: entry.brandId ?? null,
               brandName: entry.brandName ?? null,
               storeId: entry.storeId ?? null,
@@ -565,19 +576,21 @@ async function syncPackageRecordIfReady(
     for (const entry of selectedItems) {
       const productId = typeof entry === "string" ? entry : entry.productId;
       const brandId = typeof entry === "string" ? null : entry.brandId ?? null;
+      const qty =
+        typeof entry === "string" ? 1 : normalizeItemQuantity(entry.quantity);
       const product = byId.get(productId);
       if (product) {
         if (brandId && product.brands.length > 0) {
           const brand = product.brands.find((b) => b.id === brandId);
-          totalValueKobo += brand ? brand.priceKobo : product.priceKobo;
+          totalValueKobo += (brand ? brand.priceKobo : product.priceKobo) * qty;
         } else {
-          totalValueKobo += product.priceKobo;
+          totalValueKobo += product.priceKobo * qty;
         }
         continue;
       }
       const storeProduct = storeProductsById.get(productId);
       if (storeProduct) {
-        totalValueKobo += storeProduct.priceKobo;
+        totalValueKobo += storeProduct.priceKobo * qty;
       }
     }
 
@@ -613,6 +626,7 @@ export async function getOwnerProfileSummary(
   const selectedItems: SelectedWishlistItem[] = (wishlist?.items ?? []).map(
     (i) => ({
       productId: i.productId,
+      quantity: normalizeItemQuantity(i.quantity),
       brandId: i.brandId ?? null,
       brandName: i.brandName ?? null,
       storeId: i.storeId ?? null,
@@ -694,22 +708,29 @@ export async function getOwnerProfileSummary(
         ]);
         const cityById = new Map(cityCatalogue.map((item) => [item.id, item]));
         const pricedItems = selectedItems.flatMap((entry) => {
+          const quantity = normalizeItemQuantity(entry.quantity);
           const catItem = cityById.get(entry.productId);
           if (catItem) {
             const brand =
               entry.brandId && catItem.brands.length > 0
                 ? catItem.brands.find((b) => b.id === entry.brandId)
                 : null;
+            const unitPriceKobo = brand ? brand.priceKobo : catItem.priceKobo;
             return [
               {
                 productId: entry.productId,
-                priceKobo: brand ? brand.priceKobo : catItem.priceKobo,
+                priceKobo: unitPriceKobo * quantity,
               },
             ];
           }
           const storeProd = storeProductsById.get(entry.productId);
           if (storeProd) {
-            return [{ productId: entry.productId, priceKobo: storeProd.priceKobo }];
+            return [
+              {
+                productId: entry.productId,
+                priceKobo: storeProd.priceKobo * quantity,
+              },
+            ];
           }
           return [];
         });
@@ -1006,6 +1027,7 @@ export async function saveCityAndAddress(
       updatedProfile,
       wishlist?.items.map((i) => ({
         productId: i.productId,
+        quantity: normalizeItemQuantity(i.quantity),
         brandId: i.brandId ?? null,
         brandName: i.brandName ?? null,
         storeId: i.storeId ?? null,
@@ -1124,14 +1146,19 @@ export async function saveWishlistSelection(
     );
   }
 
-  // Deduplicate by productId (keeping the latest brand selection for each product).
-  const deduped = new Map<string, { productId: string; brandId: string | null }>();
+  // Deduplicate by productId (keeping the latest brand & quantity selection for each product).
+  const deduped = new Map<
+    string,
+    { productId: string; brandId: string | null; quantity: number }
+  >();
   for (const raw of rawSelections) {
     const productId = (typeof raw === "string" ? raw : raw.productId).trim();
     if (!productId) continue;
     const brandId =
       typeof raw === "string" ? null : (raw.brandId?.trim() || null);
-    deduped.set(productId, { productId, brandId });
+    const quantity =
+      typeof raw === "string" ? 1 : normalizeItemQuantity(raw.quantity);
+    deduped.set(productId, { productId, brandId, quantity });
   }
   const normalizedSelections = Array.from(deduped.values());
 
@@ -1145,13 +1172,27 @@ export async function saveWishlistSelection(
 
   // Enforce strict paid-item locking for the current cycle.
   // Items covered by rollover are NOT in gift_items as "gifted" and stay editable/unlocked.
-  const lockedPaidIds = await resolveLockedPaidProductIds(userId, deps);
-  const missingLockedId = lockedPaidIds.find((lockedId) => !deduped.has(lockedId));
-  if (missingLockedId) {
+  const [lockedPaidIds, existingWishlist] = await Promise.all([
+    resolveLockedPaidProductIds(userId, deps),
+    store.findWishlist(userId),
+  ]);
+  const existingQtyById = new Map(
+    (existingWishlist?.items ?? []).map((item) => [
+      item.productId,
+      normalizeItemQuantity(item.quantity),
+    ]),
+  );
+  const missingOrMutatedLockedId = lockedPaidIds.find((lockedId) => {
+    const nextSel = deduped.get(lockedId);
+    if (!nextSel) return true;
+    const prevQty = existingQtyById.get(lockedId);
+    return prevQty !== undefined && nextSel.quantity !== prevQty;
+  });
+  if (missingOrMutatedLockedId) {
     throw new ProfileDomainError(
       409,
       "PAID_ITEM_LOCKED",
-      "Items already paid for in your current cycle cannot be removed until your next cycle. You can still swap unpaid items or add new ones up to your basket limit.",
+      "Items already paid for in your current cycle cannot be removed or changed until your next cycle. You can still swap unpaid items or add new ones up to your basket limit.",
     );
   }
 
@@ -1193,19 +1234,24 @@ export async function saveWishlistSelection(
         selectedItems.push({
           ...item,
           name: formatProductWithBrand(item.name, matchedBrand.name),
-          priceKobo: matchedBrand.priceKobo,
+          priceKobo: matchedBrand.priceKobo * sel.quantity,
         });
         toPersist.push({
           productId: item.id,
+          quantity: sel.quantity,
           brandId: matchedBrand.id,
           brandName: matchedBrand.name,
           storeId: null,
           storeName: null,
         });
       } else {
-        selectedItems.push(item);
+        selectedItems.push({
+          ...item,
+          priceKobo: item.priceKobo * sel.quantity,
+        });
         toPersist.push({
           productId: item.id,
+          quantity: sel.quantity,
           brandId: null,
           brandName: null,
           storeId: null,
@@ -1217,9 +1263,14 @@ export async function saveWishlistSelection(
 
     const storeProduct = approvedStoreProducts.get(sel.productId);
     if (storeProduct) {
-      selectedItems.push(storeProductToCityCatalogueItem(storeProduct));
+      const catItem = storeProductToCityCatalogueItem(storeProduct);
+      selectedItems.push({
+        ...catItem,
+        priceKobo: catItem.priceKobo * sel.quantity,
+      });
       toPersist.push({
         productId: storeProduct.id,
+        quantity: sel.quantity,
         brandId: null,
         brandName: storeProduct.brandName,
         storeId: storeProduct.storeId,

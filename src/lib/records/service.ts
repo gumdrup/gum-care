@@ -15,6 +15,7 @@ import { resolveTargetSchedule } from "@/lib/gifting/service";
 import {
   effectiveBasketFundingMode,
   isProfileReadyForDelivery,
+  normalizeItemQuantity,
 } from "@/lib/profile/service";
 import { computeCareCheckoutTotals } from "@/lib/pricing/fees";
 import {
@@ -85,6 +86,8 @@ export interface SelfBuyItemView {
   name: string;
   description: string;
   photoUrl: string;
+  quantity: number;
+  unitPriceKobo: number;
   priceKobo: number;
 }
 
@@ -575,15 +578,10 @@ export async function getSelfBuyCheckoutView(
   const storeProdById = new Map(storeProducts.map((p) => [p.id, p]));
   const slotByProduct = new Map(giftItems.map((slot) => [slot.productId, slot]));
 
-  const resolvedBasketItems: Array<{
-    productId: string;
-    name: string;
-    description: string;
-    photoUrl: string;
-    priceKobo: number;
-  }> = [];
+  const resolvedBasketItems: SelfBuyItemView[] = [];
 
   for (const entry of wishlist?.items ?? []) {
+    const quantity = normalizeItemQuantity(entry.quantity);
     const product = byId.get(entry.productId);
     if (product) {
       let displayName = product.name;
@@ -601,7 +599,9 @@ export async function getSelfBuyCheckoutView(
         name: displayName,
         description: product.description,
         photoUrl: product.photoUrl,
-        priceKobo: effectivePriceKobo,
+        quantity,
+        unitPriceKobo: effectivePriceKobo,
+        priceKobo: effectivePriceKobo * quantity,
       });
       continue;
     }
@@ -615,7 +615,9 @@ export async function getSelfBuyCheckoutView(
           : storeProd.name,
         description: storeProd.description,
         photoUrl: storeProd.photoUrl,
-        priceKobo: storeProd.priceKobo,
+        quantity,
+        unitPriceKobo: storeProd.priceKobo,
+        priceKobo: storeProd.priceKobo * quantity,
       });
     }
   }

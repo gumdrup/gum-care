@@ -91,7 +91,7 @@ const LIST_SECTIONS: Array<{
   {
     key: "cycle",
     label: "Cycle",
-    subtitle: "Private cycle dates used to time your ship date.",
+    subtitle: "Private cycle dates used to set your gifting cutoff date.",
   },
   {
     key: "delivery",
@@ -210,7 +210,7 @@ export function MyListWorkspace({
   // Section 4: Header image
   const [imageBusy, setImageBusy] = useState(false);
 
-  // Section 5: Wishlist (productId -> selected brandId or null)
+  // Section 5: Wishlist (productId -> selected brandId or null, plus quantity)
   const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
     () => {
       const map: Record<string, string | null> = {};
@@ -225,6 +225,13 @@ export function MyListWorkspace({
       return map;
     },
   );
+  const [quantityMap, setQuantityMap] = useState<Record<string, number>>(() => {
+    const map: Record<string, number> = {};
+    for (const entry of initialProfile.selectedItems ?? []) {
+      map[entry.productId] = entry.quantity ?? 1;
+    }
+    return map;
+  });
   const selectedIds = Object.keys(selectedMap);
   const [copied, setCopied] = useState(false);
 
@@ -282,10 +289,13 @@ export function MyListWorkspace({
       setLandmark(res.profile.address?.landmark ?? "");
       setDeliveryNote(res.profile.address?.deliveryNote ?? "");
       const nextMap: Record<string, string | null> = {};
+      const nextQty: Record<string, number> = {};
       for (const entry of res.profile.selectedItems ?? []) {
         nextMap[entry.productId] = entry.brandId ?? null;
+        nextQty[entry.productId] = entry.quantity ?? 1;
       }
       setSelectedMap(nextMap);
+      setQuantityMap(nextQty);
       setSuccessMessage(
         res.profile.basketFundingMode === "me"
           ? "Your Gumdrup basket is saved and ready!"
@@ -356,7 +366,7 @@ export function MyListWorkspace({
       }
       setProfile(res.profile);
       setSuccessMessage(
-        "Updated your cycle and calculated your next ship date.",
+        "Updated your cycle and calculated your next gifting cutoff date.",
       );
     });
   }
@@ -482,7 +492,7 @@ export function MyListWorkspace({
       }
       setProfile(res.profile);
       setSuccessMessage(
-        `Saved your location privately. Public pages show only your area: ${res.cityResult.status === "open" ? res.cityResult.zone : selectedLocation.area}.`,
+        "Saved your location privately. Your address and area are never shown on your public gifting page.",
       );
       router.refresh();
     });
@@ -565,6 +575,7 @@ export function MyListWorkspace({
         const meta = basketItemById.get(productId);
         return {
           productId,
+          quantity: quantityMap[productId] ?? 1,
           brandId,
           storeId: meta?.storeId ?? null,
           storeName: meta?.storeName ?? null,
@@ -578,6 +589,11 @@ export function MyListWorkspace({
         return;
       }
       setProfile(res.profile);
+      const nextQty: Record<string, number> = {};
+      for (const entry of res.profile.selectedItems ?? []) {
+        nextQty[entry.productId] = entry.quantity ?? 1;
+      }
+      setQuantityMap(nextQty);
       setSuccessMessage("Saved your care basket.");
     });
   }
@@ -751,11 +767,11 @@ export function MyListWorkspace({
                           }
                         />
                         <span>
-                          <strong>Remind me to pay before my ship date</strong>
+                          <strong>Remind me to top up before my cycle</strong>
                           <span className={styles.reminderSub}>
-                            Sends one gentle email about 10 days before ship date
-                            if your basket still has unpaid items. No card stored
-                            and never auto-charged.
+                            Sends one gentle email before your gifting window
+                            closes if your basket still has uncovered items. No
+                            card stored and never auto-charged.
                           </span>
                         </span>
                       </label>
@@ -952,12 +968,27 @@ export function MyListWorkspace({
                         items={visibleBasketItems}
                         cityName={profile.city}
                         selectedMap={selectedMap}
+                        quantityMap={quantityMap}
                         lockedPaidIds={profile.lockedPaidProductIds}
                         rolloverCoveredIds={profile.rolloverCoveredProductIds}
                         maxItems={itemsPerListCap}
                         onChange={(nextMap) => {
                           setErrorMessage(null);
                           setSelectedMap(nextMap);
+                          setQuantityMap((prev) => {
+                            const nextQty: Record<string, number> = {};
+                            for (const id of Object.keys(nextMap)) {
+                              nextQty[id] = prev[id] ?? 1;
+                            }
+                            return nextQty;
+                          });
+                        }}
+                        onQuantityChange={(productId, nextQty) => {
+                          setErrorMessage(null);
+                          setQuantityMap((prev) => ({
+                            ...prev,
+                            [productId]: nextQty,
+                          }));
                         }}
                         onLimitError={(msg) => setErrorMessage(msg)}
                       />
@@ -1155,10 +1186,10 @@ export function MyListWorkspace({
                               gumdrup.com/{profile.username}
                             </h2>
                             <p className={styles.hint}>
-                              Your public page shows only your name,{" "}
-                              {profile.zone} zone, ship date (
-                              {profile.schedule?.shipDate}), and selected items.
-                              Never your address, phone, or cycle dates.
+                              Your public page shows only your name, gifting
+                              cutoff date ({profile.schedule?.giftingCutoffDate}
+                              ), and selected items. Never your address,
+                              location, phone, or cycle dates.
                             </p>
                           </>
                         ) : profile.waitlistedCity ? (
@@ -1304,8 +1335,8 @@ export function MyListWorkspace({
                   Your cycle
                 </h2>
                 <p className={styles.hint}>
-                  Private to you. Your gift page shows only the ship date —
-                  never your period dates.
+                  Private to you. Your public page shows only your gifting
+                  cutoff date — never your cycle dates or location.
                 </p>
 
                 <form onSubmit={handleSaveCycle} className={styles.form}>
@@ -1341,10 +1372,6 @@ export function MyListWorkspace({
 
                   {profile.schedule && (
                     <div className={styles.scheduleBox}>
-                      <div>
-                        <span className={styles.metaLabel}>Next ship date</span>
-                        <strong>{profile.schedule.shipDate}</strong>
-                      </div>
                       <div>
                         <span className={styles.metaLabel}>Gifting cutoff</span>
                         <strong>{profile.schedule.giftingCutoffDate}</strong>

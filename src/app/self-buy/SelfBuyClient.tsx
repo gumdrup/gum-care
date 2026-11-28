@@ -175,7 +175,18 @@ export function SelfBuyClient({
                       onChange={() => toggleItem(item.productId)}
                     />
                     <span>
-                      <strong>{item.name}</strong>
+                      <strong>
+                        {item.quantity > 1 ? `${item.quantity}× ` : ""}
+                        {item.name}
+                      </strong>
+                      {item.quantity > 1 && (
+                        <span
+                          className={styles.muted}
+                          style={{ display: "block", fontSize: "0.82rem" }}
+                        >
+                          {item.quantity} × {formatKobo(item.unitPriceKobo)}
+                        </span>
+                      )}
                     </span>
                   </span>
                   <strong>{formatKobo(item.priceKobo)}</strong>

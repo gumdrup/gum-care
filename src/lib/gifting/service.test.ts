@@ -1050,4 +1050,70 @@ describe("Phase 3 gifting service", () => {
     expect(viewC1?.refundDues).toEqual([]);
     expect(viewC2?.refundDues).toEqual([]);
   });
+
+  it("multiplies item prices by wishlist quantity and rolls over to next cycle when current cycle is filled", async () => {
+    const { deps, db, product1Id, product2Id, sign } = makeFixture();
+    const wl = db.wishlists.get("user-ada")!;
+    wl.items = [
+      { productId: product1Id, quantity: 5, addedAt: new Date("2026-11-10T10:00:00.000Z") },
+      { productId: product2Id, quantity: 2, addedAt: new Date("2026-11-10T10:00:00.000Z") },
+    ];
+
+    const page = await getGiftPage("adaeze", null, deps);
+    expect(page.kind).toBe("found");
+    if (page.kind !== "found") return;
+    expect(page.data.items[0]?.quantity).toBe(5);
+    expect(page.data.items[0]?.unitPriceKobo).toBe(320_000);
+    expect(page.data.items[0]?.priceKobo).toBe(1_600_000);
+    expect(page.data.items[1]?.quantity).toBe(2);
+    expect(page.data.items[1]?.unitPriceKobo).toBe(650_000);
+    expect(page.data.items[1]?.priceKobo).toBe(1_300_000);
+
+    // Hold both items and complete checkout
+    await holdItem("adaeze", "tok_qty", product1Id, deps);
+    const heldPage = await holdItem("adaeze", "tok_qty", product2Id, deps);
+    expect(heldPage.cart.lines[0]?.name).toBe("5× Organic Cotton Pads");
+    expect(heldPage.cart.lines[1]?.name).toBe("2× Warming Comfort Patch");
+    expect(heldPage.cart.itemsSubtotalKobo).toBe(2_900_000);
+
+    const checkout = await createCheckout(
+      "adaeze",
+      "tok_qty",
+      {
+        anonymous: false,
+        giverName: "Tunde",
+        email: "tunde@example.com",
+        remindNextCycle: false,
+      },
+      { returnOrigin: "http://localhost:3000" },
+      deps,
+    );
+    const order = db.orders.find((o) => o.reference === checkout.reference)!;
+    expect(order.lines[0]?.quantity).toBe(5);
+    expect(order.lines[0]?.name).toBe("5× Organic Cotton Pads");
+    expect(order.lines[1]?.quantity).toBe(2);
+    expect(order.itemsSubtotalKobo).toBe(2_900_000);
+
+    const signed = sign({
+      eventId: "evt_qty_paid",
+      type: "payment.succeeded",
+      reference: order.reference,
+      amountKobo: order.totalKobo,
+      providerPaymentId: "pay_qty_1",
+    });
+    await handlePaymentWebhook(
+      signed.body,
+      new Headers({ [FAKE_SIGNATURE_HEADER]: signed.signature }),
+      deps,
+    );
+
+    // Now current cycle is 100% filled: a new visitor automatically rolls over to the next cycle
+    const afterFilled = await getGiftPage("adaeze", null, deps);
+    expect(afterFilled.kind).toBe("found");
+    if (afterFilled.kind === "found") {
+      expect(afterFilled.data.nextPackageNotice).toBe(true);
+      expect(afterFilled.data.rolloverReason).toBe("cycle_filled");
+      expect(afterFilled.data.items.every((item) => item.state === "available")).toBe(true);
+    }
+  });
 });

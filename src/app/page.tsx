@@ -56,7 +56,7 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
       question:
         "Will friends or strangers ever see my home address or phone number?",
       answer:
-        "Never. Your home address, and phone number stay strictly private. Anyone with your link sees only your name, your location/neighbourhood area, your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
+        "Never. Your location, delivery area, home address, and phone number stay strictly private. Anyone with your link sees only your name, your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
     },
     {
       question: "Are my period dates shown on my public link?",
@@ -560,17 +560,17 @@ export default async function HomePage() {
 
           <div className={styles.privacyRow}>
             <div className={styles.privacyCol}>
-              <h3 className={styles.privacyHeading}>Zone only</h3>
+              <h3 className={styles.privacyHeading}>Private location</h3>
               <p className={styles.columnText}>
-                Givers see only your area (e.g. Wuse II), never your street
-                address or phone number.
+                Givers never see your city, neighbourhood area, street address,
+                or phone number—only your name and basket.
               </p>
             </div>
             <div className={styles.privacyCol}>
-              <h3 className={styles.privacyHeading}>Ship date only</h3>
+              <h3 className={styles.privacyHeading}>Private cycle</h3>
               <p className={styles.columnText}>
-                Period dates stay completely private—your page displays only a
-                friendly target ship date.
+                Period dates stay completely private. Once a cycle is covered,
+                any new gift rolls smoothly into your next cycle.
               </p>
             </div>
             <div className={styles.privacyCol}>

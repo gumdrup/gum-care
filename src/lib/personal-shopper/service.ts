@@ -16,6 +16,7 @@ import {
   type WishlistDocument,
 } from "@/lib/db/collections";
 import { haversineDistanceKm } from "@/lib/location/places";
+import { normalizeItemQuantity } from "@/lib/profile/service";
 import { buildWhatsAppChatLink } from "@/lib/notifications/whatsapp";
 import { computeDeliveryAllowanceKobo } from "@/lib/pricing/fees";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
@@ -59,6 +60,7 @@ export interface DeliveryBasketItemDto {
   productId: string;
   name: string;
   brandName: string | null;
+  quantity: number;
   priceKobo: number;
   photoUrl: string;
   paid: boolean;
@@ -582,7 +584,14 @@ async function hydratePartnerDeliveryOrder(
     const paidIds = new Set(
       giftItems.filter((g) => g.status === "gifted").map((g) => g.productId),
     );
-    const productIds = (wishlist?.items ?? []).map((item) => item.productId);
+    const wishlistItems = wishlist?.items ?? [];
+    const productIds = wishlistItems.map((item) => item.productId);
+    const qtyByProductId = new Map(
+      wishlistItems.map((item) => [
+        item.productId,
+        normalizeItemQuantity(item.quantity),
+      ]),
+    );
     const products = await repo.listStoreProductsByIds(productIds);
     const prodById = new Map(
       products
@@ -593,12 +602,14 @@ async function hydratePartnerDeliveryOrder(
     basketItems = productIds.flatMap((pid) => {
       const p = prodById.get(pid);
       if (!p) return [];
+      const qty = qtyByProductId.get(pid) ?? 1;
       return [
         {
           productId: pid,
           name: p.name,
           brandName: p.brandName ?? null,
-          priceKobo: p.priceKobo,
+          quantity: qty,
+          priceKobo: p.priceKobo * qty,
           photoUrl: p.photoUrl,
           paid: paidIds.has(pid),
         },

@@ -67,6 +67,7 @@ export function GuestOnboardingFlow({
   const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
     {},
   );
+  const [quantityMap, setQuantityMap] = useState<Record<string, number>>({});
   const [storeFilter, setStoreFilter] = useState<string>("all");
   const selectedProductIds = Object.keys(selectedMap);
   const [basketFundingMode, setBasketFundingMode] =
@@ -205,6 +206,7 @@ export function GuestOnboardingFlow({
         const meta = itemById.get(productId);
         return {
           productId,
+          quantity: quantityMap[productId] ?? 1,
           brandId,
           storeId: meta?.storeId ?? null,
           storeName: meta?.storeName ?? null,
@@ -272,6 +274,7 @@ export function GuestOnboardingFlow({
     }
 
     setSelectedMap({});
+    setQuantityMap({});
     setStep("bucket");
   }
 
@@ -725,10 +728,22 @@ export function GuestOnboardingFlow({
               items={visibleItems}
               cityName={selectedLocation.city}
               selectedMap={selectedMap}
+              quantityMap={quantityMap}
               maxItems={itemsPerListCap}
               onChange={(nextMap) => {
                 setErrorMessage(null);
                 setSelectedMap(nextMap);
+                setQuantityMap((prev) => {
+                  const nextQty: Record<string, number> = {};
+                  for (const id of Object.keys(nextMap)) {
+                    nextQty[id] = prev[id] ?? 1;
+                  }
+                  return nextQty;
+                });
+              }}
+              onQuantityChange={(productId, nextQty) => {
+                setErrorMessage(null);
+                setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
               }}
               onLimitError={(msg) => setErrorMessage(msg)}
             />

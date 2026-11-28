@@ -26,17 +26,24 @@ function formatKoboLabel(priceKobo: number): string {
   return `₦${naira.toLocaleString("en-NG")}`;
 }
 
+const DEFAULT_MAX_QUANTITY = 10;
+
 interface BasketItemGridProps {
   items: OwnerCatalogueItem[];
   cityName: string;
   /** Map of selected productId -> chosen brandId (or null for unbranded items). */
   selectedMap: Record<string, string | null>;
+  /** Map of selected productId -> desired quantity (1..maxQuantity). */
+  quantityMap?: Record<string, number>;
+  /** Max units allowed per item (defaults to 10). */
+  maxQuantity?: number;
   /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
   lockedPaidIds?: string[];
   /** Product IDs dynamically covered by rollover credits (editable/unlocked). */
   rolloverCoveredIds?: string[];
   maxItems: number;
   onChange: (nextMap: Record<string, string | null>) => void;
+  onQuantityChange?: (productId: string, nextQuantity: number) => void;
   onLimitError: (message: string) => void;
 }
 
@@ -44,10 +51,13 @@ export function BasketItemGrid({
   items,
   cityName,
   selectedMap,
+  quantityMap = {},
+  maxQuantity = DEFAULT_MAX_QUANTITY,
   lockedPaidIds = [],
   rolloverCoveredIds = [],
   maxItems,
   onChange,
+  onQuantityChange,
   onLimitError,
 }: BasketItemGridProps) {
   const lockedSet = new Set(lockedPaidIds);
@@ -177,6 +187,21 @@ export function BasketItemGrid({
     }
   }
 
+  function adjustQuantity(productId: string, delta: number) {
+    if (!onQuantityChange || !(productId in selectedMap)) return;
+    if (lockedSet.has(productId)) {
+      onLimitError(
+        "This item is already paid for in your current cycle and its quantity unlocks next cycle.",
+      );
+      return;
+    }
+    const current = Math.max(1, Math.min(maxQuantity, Math.floor(quantityMap[productId] ?? 1)));
+    const next = Math.max(1, Math.min(maxQuantity, current + delta));
+    if (next !== current) {
+      onQuantityChange(productId, next);
+    }
+  }
+
   return (
     <div className={styles.catalogueGrid}>
       {items.map((item) => {
@@ -187,73 +212,128 @@ export function BasketItemGrid({
         const selectedBrandId = isSelected ? selectedMap[item.id] : null;
         const selectedBrand = brands.find((b) => b.id === selectedBrandId);
         const feedback = suggestFeedback[item.id];
+        const qty = isSelected
+          ? Math.max(1, Math.min(maxQuantity, Math.floor(quantityMap[item.id] ?? 1)))
+          : 1;
+        const unitPrice = typeof item.priceKobo === "number" && item.priceKobo > 0 ? item.priceKobo : null;
 
         if (brands.length === 0) {
           return (
-            <button
+            <div
               key={item.id}
-              type="button"
-              onClick={() => toggleUnbranded(item.id)}
-              className={`${styles.productCard} ${isSelected ? styles.productCardSelected : ""}`}
-              aria-pressed={isSelected}
+              className={`${styles.productCard} ${styles.productCardStatic} ${isSelected ? styles.productCardSelected : ""}`}
             >
-              <div className={styles.productRow}>
-                {item.photoUrl && (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={item.photoUrl}
-                    alt={item.name}
-                    className={styles.productThumb}
-                  />
-                )}
-                <div className={styles.productBody}>
-                  <div className={styles.productTop}>
-                    <strong className={styles.productName}>{item.name}</strong>
-                    {typeof item.priceKobo === "number" && item.priceKobo > 0 && (
-                      <span className={styles.productPrice}>
-                        {formatKoboLabel(item.priceKobo)}
-                      </span>
-                    )}
-                  </div>
-                  {(item.storeName || item.categoryName || isLockedPaid || isRolloverCovered) && (
-                    <div className={styles.productMetaRow}>
-                      {item.storeName && (
-                        <span className={styles.productStorePill}>
-                          {item.storeName}
-                        </span>
-                      )}
-                      {item.categoryName && (
-                        <span className={styles.productCategoryPill}>
-                          {item.categoryName}
-                        </span>
-                      )}
-                      {isLockedPaid && (
-                        <span className={styles.lockedPill}>
-                          Paid · Locked this cycle
-                        </span>
-                      )}
-                      {isRolloverCovered && (
-                        <span className={styles.rolloverPill}>
-                          Covered from last cycle
+              <button
+                type="button"
+                onClick={() => toggleUnbranded(item.id)}
+                className={styles.productCardToggle}
+                aria-pressed={isSelected}
+              >
+                <div className={styles.productRow}>
+                  {item.photoUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={item.photoUrl}
+                      alt={item.name}
+                      className={styles.productThumb}
+                    />
+                  )}
+                  <div className={styles.productBody}>
+                    <div className={styles.productTop}>
+                      <strong className={styles.productName}>
+                        {isSelected && qty > 1 ? `${qty}× ` : ""}
+                        {item.name}
+                      </strong>
+                      {unitPrice !== null && (
+                        <span className={styles.productPrice}>
+                          {formatKoboLabel(unitPrice * qty)}
                         </span>
                       )}
                     </div>
-                  )}
-                  {item.description && (
-                    <p className={styles.productDesc}>{item.description}</p>
-                  )}
-                  <span className={styles.productState}>
-                    {isLockedPaid
-                      ? "Locked until next cycle"
-                      : isRolloverCovered
-                        ? "In your basket · Tap to swap"
-                        : isSelected
-                          ? "In your basket"
-                          : "Tap to add"}
-                  </span>
+                    {(item.storeName || item.categoryName || isLockedPaid || isRolloverCovered) && (
+                      <div className={styles.productMetaRow}>
+                        {item.storeName && (
+                          <span className={styles.productStorePill}>
+                            {item.storeName}
+                          </span>
+                        )}
+                        {item.categoryName && (
+                          <span className={styles.productCategoryPill}>
+                            {item.categoryName}
+                          </span>
+                        )}
+                        {isLockedPaid && (
+                          <span className={styles.lockedPill}>
+                            Paid · Locked this cycle
+                          </span>
+                        )}
+                        {isRolloverCovered && (
+                          <span className={styles.rolloverPill}>
+                            Covered from last cycle
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {item.description && (
+                      <p className={styles.productDesc}>{item.description}</p>
+                    )}
+                    <span className={styles.productState}>
+                      {isLockedPaid
+                        ? "Locked until next cycle"
+                        : isRolloverCovered
+                          ? "In your basket · Tap to swap"
+                          : isSelected
+                            ? "In your basket · Tap to remove"
+                            : "Tap to add"}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+
+              {isSelected && onQuantityChange && (
+                <div className={styles.qtyRow}>
+                  <span className={styles.qtyLabel}>
+                    Quantity
+                    {unitPrice !== null && qty > 1
+                      ? ` (${qty} × ${formatKoboLabel(unitPrice)})`
+                      : ""}
+                  </span>
+                  {isLockedPaid ? (
+                    <span className={styles.qtyLockedValue}>
+                      {qty}× · Locked
+                    </span>
+                  ) : (
+                    <div
+                      className={styles.qtyStepper}
+                      role="group"
+                      aria-label={`Quantity for ${item.name}`}
+                    >
+                      <button
+                        type="button"
+                        className={styles.qtyBtn}
+                        aria-label={`Decrease quantity of ${item.name}`}
+                        disabled={qty <= 1}
+                        onClick={() => adjustQuantity(item.id, -1)}
+                      >
+                        −
+                      </button>
+                      <span className={styles.qtyValue} aria-live="polite">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.qtyBtn}
+                        aria-label={`Increase quantity of ${item.name}`}
+                        disabled={qty >= maxQuantity}
+                        onClick={() => adjustQuantity(item.id, 1)}
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           );
         }
 
@@ -273,7 +353,10 @@ export function BasketItemGrid({
               )}
               <div className={styles.productBody}>
                 <div className={styles.productTop}>
-                  <strong className={styles.productName}>{item.name}</strong>
+                  <strong className={styles.productName}>
+                    {isSelected && qty > 1 ? `${qty}× ` : ""}
+                    {item.name}
+                  </strong>
                   {isSelected && !isLockedPaid && (
                     <button
                       type="button"
@@ -327,6 +410,45 @@ export function BasketItemGrid({
                 );
               })}
             </div>
+
+            {isSelected && onQuantityChange && (
+              <div className={styles.qtyRow}>
+                <span className={styles.qtyLabel}>Quantity</span>
+                {isLockedPaid ? (
+                  <span className={styles.qtyLockedValue}>
+                    {qty}× · Locked
+                  </span>
+                ) : (
+                  <div
+                    className={styles.qtyStepper}
+                    role="group"
+                    aria-label={`Quantity for ${item.name}`}
+                  >
+                    <button
+                      type="button"
+                      className={styles.qtyBtn}
+                      aria-label={`Decrease quantity of ${item.name}`}
+                      disabled={qty <= 1}
+                      onClick={() => adjustQuantity(item.id, -1)}
+                    >
+                      −
+                    </button>
+                    <span className={styles.qtyValue} aria-live="polite">
+                      {qty}
+                    </span>
+                    <button
+                      type="button"
+                      className={styles.qtyBtn}
+                      aria-label={`Increase quantity of ${item.name}`}
+                      disabled={qty >= maxQuantity}
+                      onClick={() => adjustQuantity(item.id, 1)}
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {suggestingForId === item.id ? (
               <form

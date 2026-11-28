@@ -176,6 +176,7 @@ export interface OnboardingDraftPayload {
   productIds: string[];
   wishlistItems?: Array<{
     productId: string;
+    quantity?: number;
     brandId?: string | null;
     storeId?: string | null;
     storeName?: string | null;

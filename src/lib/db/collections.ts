@@ -326,6 +326,7 @@ export interface StoreRequestDocument {
 
 export interface WishlistItemRecord {
   productId: string;
+  quantity?: number;
   storeId?: string | null;
   storeName?: string | null;
   brandId?: string | null;
@@ -562,6 +563,7 @@ export type OrderPayerType = "giver" | "owner";
 
 export interface OrderLine {
   productId: string;
+  quantity?: number;
   brandId?: string | null;
   brandName?: string | null;
   name: string;

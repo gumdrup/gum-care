@@ -420,6 +420,7 @@ export function PartnerDeliveriesTab({
                         {order.basketItems.map((item) => (
                           <li key={item.productId} className={styles.deliveryBasketRow}>
                             <span>
+                              {item.quantity > 1 ? `${item.quantity}× ` : ""}
                               {item.name}
                               {item.brandName ? ` (${item.brandName})` : ""}
                             </span>

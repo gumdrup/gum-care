@@ -2,11 +2,13 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { GiftPageData } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
 import styles from "./gift-page.module.css";
+
+const GIVER_EMAIL_STORAGE_KEY = "gumdrup:giver-email";
 
 interface GiftPageClientProps {
   initialData: GiftPageData;
@@ -49,6 +51,40 @@ export function GiftPageClient({
   const [includePersonalShopper, setIncludePersonalShopper] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (prefillEmail) {
+      try {
+        window.localStorage.setItem(
+          GIVER_EMAIL_STORAGE_KEY,
+          prefillEmail.trim(),
+        );
+      } catch {
+        // Ignore storage restrictions
+      }
+      return;
+    }
+    try {
+      const savedEmail = window.localStorage.getItem(GIVER_EMAIL_STORAGE_KEY);
+      if (savedEmail && savedEmail.trim()) {
+        setEmail((current) => (current ? current : savedEmail.trim()));
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, [prefillEmail]);
+
+  function handleEmailChange(nextValue: string) {
+    setEmail(nextValue);
+    const trimmed = nextValue.trim();
+    if (trimmed.includes("@") && trimmed.includes(".")) {
+      try {
+        window.localStorage.setItem(GIVER_EMAIL_STORAGE_KEY, trimmed);
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+  }
 
   const availablePrefillIds = prefillProductIds.filter((pid) =>
     data.items.some((item) => item.id === pid && item.state === "available"),
@@ -173,6 +209,12 @@ export function GiftPageClient({
       return;
     }
 
+    try {
+      window.localStorage.setItem(GIVER_EMAIL_STORAGE_KEY, email.trim());
+    } catch {
+      // Ignore storage restrictions
+    }
+
     setSubmitting(true);
     try {
       const response = await fetch(
@@ -260,22 +302,21 @@ export function GiftPageClient({
           )}
 
           <div className={styles.heroBody}>
-            <div className={styles.pillRow}>
-              <span className={styles.zonePill}>
-                {data.city} · {data.zone}
-              </span>
-              {data.personalShopper.alreadyCovered && (
-                <span className={styles.coveredPill}>
-                  Personal Shopper &amp; Delivery covered
-                </span>
-              )}
-              {topCarerBadge && (
-                <span className={styles.coveredPill}>
-                  Top Carer: {topCarerBadge.displayName} · {topCarerBadge.cyclesCount}{" "}
-                  {topCarerBadge.cyclesCount === 1 ? "cycle" : "cycles"}
-                </span>
-              )}
-            </div>
+            {(data.personalShopper.alreadyCovered || topCarerBadge) && (
+              <div className={styles.pillRow}>
+                {data.personalShopper.alreadyCovered && (
+                  <span className={styles.coveredPill}>
+                    Personal Shopper &amp; Delivery covered
+                  </span>
+                )}
+                {topCarerBadge && (
+                  <span className={styles.coveredPill}>
+                    Top Carer: {topCarerBadge.displayName} · {topCarerBadge.cyclesCount}{" "}
+                    {topCarerBadge.cyclesCount === 1 ? "cycle" : "cycles"}
+                  </span>
+                )}
+              </div>
+            )}
 
             <h1 className={styles.title}>{data.displayName}&apos;s care basket</h1>
             <p className={styles.subtitle}>
@@ -290,13 +331,14 @@ export function GiftPageClient({
                 <strong>{formatCalendarDate(data.giftingCutoffDate)}</strong>
               </span>
               <span aria-hidden="true">·</span>
-              <span>Any unused credit rolls into her next cycle</span>
+              <span>Any unused credit rolls over to her next cycle</span>
             </div>
 
             {data.nextPackageNotice && (
               <p className={styles.noticeBanner} role="status">
-                Gifting for this cycle has closed — any item you pick now goes
-                straight into her next cycle&apos;s Care Credits.
+                {data.rolloverReason === "cycle_filled"
+                  ? `This cycle's basket is already filled — your gift will roll over to ${data.displayName}'s next cycle.`
+                  : `This cycle's gifting window has closed — your gift will roll over to ${data.displayName}'s next cycle.`}
               </p>
             )}
 
@@ -344,10 +386,10 @@ export function GiftPageClient({
                 <p>She hasn&apos;t added items to her care list yet. Check back soon.</p>
               </div>
             ) : allGifted ? (
-              <div className={styles.emptyCard}>
+              <div className={styles.emptyCard} role="status">
                 <p>
-                  Every item on {data.displayName}&apos;s list for this package has
-                  already been gifted.
+                  {data.displayName}&apos;s basket for this cycle is completely
+                  filled. Any future gift will roll over to her next cycle.
                 </p>
               </div>
             ) : null}
@@ -374,10 +416,24 @@ export function GiftPageClient({
 
                     <div className={styles.itemContent}>
                       <div className={styles.itemTop}>
-                        <h3 className={styles.itemName}>{item.name}</h3>
-                        <span className={styles.itemPrice}>
-                          {formatKobo(item.priceKobo)}
-                        </span>
+                        <h3 className={styles.itemName}>
+                          {item.quantity > 1 && (
+                            <span className={styles.qtyBadge}>
+                              {item.quantity}×
+                            </span>
+                          )}
+                          {item.name}
+                        </h3>
+                        <div className={styles.itemPriceCol}>
+                          <span className={styles.itemPrice}>
+                            {formatKobo(item.priceKobo)}
+                          </span>
+                          {item.quantity > 1 && (
+                            <span className={styles.itemUnitHint}>
+                              {item.quantity} × {formatKobo(item.unitPriceKobo)}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {item.description && (
@@ -684,7 +740,7 @@ export function GiftPageClient({
                       autoComplete="email"
                       placeholder="you@example.com"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => handleEmailChange(e.target.value)}
                       className={styles.input}
                     />
                     <span className={styles.fieldHint}>

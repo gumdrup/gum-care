@@ -31,6 +31,7 @@ import type { AppSettings } from "@/lib/settings/schema";
 import {
   isProfileReadyForDelivery,
   isProfileReadyForPublicSharing,
+  normalizeItemQuantity,
 } from "@/lib/profile/service";
 import {
   recordContributionCredit,
@@ -159,6 +160,8 @@ export function resolveTargetSchedule(params: {
 }
 
 interface ResolvedWishlistCatalogueEntry extends CityCatalogueItem {
+  quantity: number;
+  unitPriceKobo: number;
   selectedBrandId: string | null;
   selectedBrandName: string | null;
 }
@@ -170,6 +173,7 @@ interface GiftContext {
   packageId: string;
   schedule: CycleSchedule;
   rolledForward: boolean;
+  rolloverReason: "cycle_filled" | "cutoff_passed" | null;
   /** Items on her list that can be bought in her city, keyed by product id. */
   catalogue: Map<string, ResolvedWishlistCatalogueEntry>;
   listedProductIds: string[];
@@ -253,6 +257,7 @@ async function loadContext(
   const catalogue = new Map<string, ResolvedWishlistCatalogueEntry>();
 
   for (const entry of wishlist?.items ?? []) {
+    const qty = normalizeItemQuantity(entry.quantity);
     const item = byId.get(entry.productId);
     if (item) {
       if (item.brands.length > 0) {
@@ -264,7 +269,9 @@ async function loadContext(
         catalogue.set(item.id, {
           ...item,
           name: formatProductWithBrand(item.name, brand.name),
-          priceKobo: brand.priceKobo,
+          quantity: qty,
+          unitPriceKobo: brand.priceKobo,
+          priceKobo: brand.priceKobo * qty,
           selectedBrandId: brand.id,
           selectedBrandName: brand.name,
         });
@@ -272,6 +279,9 @@ async function loadContext(
         listedProductIds.push(item.id);
         catalogue.set(item.id, {
           ...item,
+          quantity: qty,
+          unitPriceKobo: item.priceKobo,
+          priceKobo: item.priceKobo * qty,
           selectedBrandId: null,
           selectedBrandName: null,
         });
@@ -290,7 +300,9 @@ async function loadContext(
           : storeProd.name,
         description: storeProd.description,
         photoUrl: storeProd.photoUrl,
-        priceKobo: storeProd.priceKobo,
+        quantity: qty,
+        unitPriceKobo: storeProd.priceKobo,
+        priceKobo: storeProd.priceKobo * qty,
         brands: [],
         selectedBrandId: null,
         selectedBrandName: storeProd.brandName,
@@ -298,17 +310,60 @@ async function loadContext(
     }
   }
 
-  await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
+  let activeSchedule = schedule;
+  let activePkg = pkg;
+  let activeRolledForward = rolledForward;
+  let rolloverReason: "cycle_filled" | "cutoff_passed" | null = rolledForward
+    ? "cutoff_passed"
+    : null;
+
+  await store.ensureItems(packageIdOf(activePkg), listedProductIds, now);
+
+  if (
+    !options.allowPrivateOwner &&
+    !activeRolledForward &&
+    listedProductIds.length > 0
+  ) {
+    const currentSlots = await store.listItems(packageIdOf(activePkg));
+    const slotById = new Map(currentSlots.map((slot) => [slot.productId, slot]));
+    const allCurrentItemsGifted = listedProductIds.every(
+      (id) => slotById.get(id)?.status === "gifted",
+    );
+
+    if (allCurrentItemsGifted) {
+      const nextTarget = resolveTargetSchedule({
+        profile: readyProfile,
+        settings,
+        now,
+        afterCycleStart: activeSchedule.predictedPeriodStart,
+      });
+      activeSchedule = nextTarget.schedule;
+      activePkg = await store.upsertPackage({
+        userId: readyProfile.userId,
+        cycleStartDate: activeSchedule.predictedPeriodStart,
+        shipDate: activeSchedule.shipDate,
+        giftingCutoffDate: activeSchedule.giftingCutoffDate,
+        city: readyProfile.city,
+        citySlug: readyProfile.citySlug,
+        zone: readyProfile.zone,
+        now,
+      });
+      await store.ensureItems(packageIdOf(activePkg), listedProductIds, now);
+      activeRolledForward = true;
+      rolloverReason = "cycle_filled";
+    }
+  }
 
   return {
     kind: "ok",
     ctx: {
       profile: readyProfile,
       settings,
-      pkg,
-      packageId: packageIdOf(pkg),
-      schedule,
-      rolledForward,
+      pkg: activePkg,
+      packageId: packageIdOf(activePkg),
+      schedule: activeSchedule,
+      rolledForward: activeRolledForward,
+      rolloverReason,
       catalogue,
       listedProductIds,
       wishlistItems: (wishlist?.items ?? []).map((entry) => {
@@ -350,6 +405,8 @@ export interface GiftPageItem {
   name: string;
   description: string;
   photoUrl: string;
+  quantity: number;
+  unitPriceKobo: number;
   priceKobo: number;
   state: GiftItemState;
 }
@@ -384,8 +441,10 @@ export interface GiftPageData {
   headerImageUrl: string | null;
   shipDate: string;
   giftingCutoffDate: string;
-  /** True when this cycle's gifting has closed and gifts now go to her next package. */
+  /** True when gifts now roll over to her next cycle (either current cycle is filled or cutoff passed). */
   nextPackageNotice: boolean;
+  /** Why gifts are rolling over to her next cycle, if applicable. */
+  rolloverReason?: "cycle_filled" | "cutoff_passed" | null;
   deliveryCovered: boolean;
   packagingCovered: boolean;
   selectedPackaging: SelectedPackagingSummary | null;
@@ -410,7 +469,13 @@ function buildCart(params: {
   const priced: PricedItem[] = held.flatMap((h) => {
     const entry = ctx.catalogue.get(h.productId);
     return entry
-      ? [{ productId: entry.id, name: entry.name, priceKobo: entry.priceKobo }]
+      ? [
+          {
+            productId: entry.id,
+            name: entry.quantity > 1 ? `${entry.quantity}× ${entry.name}` : entry.name,
+            priceKobo: entry.priceKobo,
+          },
+        ]
       : [];
   });
 
@@ -511,6 +576,8 @@ async function buildPageData(
         name: entry.name,
         description: entry.description,
         photoUrl: entry.photoUrl,
+        quantity: entry.quantity,
+        unitPriceKobo: entry.unitPriceKobo,
         priceKobo: entry.priceKobo,
         state,
       },
@@ -538,6 +605,7 @@ async function buildPageData(
     shipDate: ctx.schedule.shipDate,
     giftingCutoffDate: ctx.schedule.giftingCutoffDate,
     nextPackageNotice: ctx.rolledForward,
+    rolloverReason: ctx.rolloverReason,
     deliveryCovered: true,
     packagingCovered: true,
     selectedPackaging: null,
@@ -862,6 +930,7 @@ export async function createCheckoutForItems(
   const reference = newId(deps);
   const lines: OrderLine[] = totals.lines.map((l) => {
     const entry = ctx.catalogue.get(l.productId);
+    const qty = entry?.quantity ?? 1;
     const proportionalServiceFee =
       totals.itemsSubtotalKobo > 0
         ? Math.round(
@@ -870,9 +939,10 @@ export async function createCheckoutForItems(
         : 0;
     return {
       productId: l.productId,
+      quantity: qty,
       brandId: entry?.selectedBrandId ?? null,
       brandName: entry?.selectedBrandName ?? null,
-      name: l.name,
+      name: qty > 1 ? `${qty}× ${l.name}` : l.name,
       priceKobo: l.priceKobo,
       serviceFeeKobo: proportionalServiceFee,
       status: "pending",

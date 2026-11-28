@@ -108,9 +108,10 @@ function createTestDeps() {
         userId,
         items: rawItems.map((entry) =>
           typeof entry === "string"
-            ? { productId: entry, brandId: null, brandName: null, addedAt: now }
+            ? { productId: entry, quantity: 1, brandId: null, brandName: null, addedAt: now }
             : {
                 productId: entry.productId,
+                quantity: entry.quantity ?? 1,
                 brandId: entry.brandId ?? null,
                 brandName: entry.brandName ?? null,
                 addedAt: now,
@@ -333,5 +334,63 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     expect((await lookupPublicListByUsername("zara.abuja", deps)).kind).toBe(
       "found",
     );
+  });
+
+  it("persists per-item quantities (1..10), clamps bounds, and locks quantity changes on paid items", async () => {
+    const { deps } = createTestDeps();
+    await saveAccountDetails("u3", { name: "Bola", phone: "+2348031234567" }, deps);
+    await claimOrChangeUsername("u3", "bola.care", deps);
+    await saveCycleDetails(
+      "u3",
+      { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 },
+      deps,
+    );
+    await saveCityAndAddress(
+      "u3",
+      "bola@example.com",
+      { city: "Abuja", area: "Maitama", street: "10 Park Lane" },
+      deps,
+    );
+
+    await saveWishlistSelection(
+      "u3",
+      [{ productId: "dark-chocolate", quantity: 5 }],
+      deps,
+    );
+
+    const summary = await getOwnerProfileSummary("u3", deps);
+    expect(summary.selectedItems[0]?.quantity).toBe(5);
+
+    // Clamps quantities outside 1..10
+    await saveWishlistSelection(
+      "u3",
+      [{ productId: "dark-chocolate", quantity: 99 }],
+      deps,
+    );
+    const clampedSummary = await getOwnerProfileSummary("u3", deps);
+    expect(clampedSummary.selectedItems[0]?.quantity).toBe(10);
+
+    // Paid-item lock blocks changing quantity of a paid item
+    const lockedDeps: ProfileServiceDeps = {
+      ...deps,
+      findLockedPaidProductIds: async () => ["dark-chocolate"],
+    };
+
+    await expect(
+      saveWishlistSelection(
+        "u3",
+        [{ productId: "dark-chocolate", quantity: 2 }],
+        lockedDeps,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "PAID_ITEM_LOCKED" });
+
+    // Keeping the locked item's quantity unchanged succeeds
+    await saveWishlistSelection(
+      "u3",
+      [{ productId: "dark-chocolate", quantity: 10 }],
+      lockedDeps,
+    );
+    const unchangedSummary = await getOwnerProfileSummary("u3", lockedDeps);
+    expect(unchangedSummary.selectedItems[0]?.quantity).toBe(10);
   });
 });
