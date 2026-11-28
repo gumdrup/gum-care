@@ -147,6 +147,8 @@ export function resolveTargetSchedule(params: {
     const schedule = calculateCycleSchedule({
       lastPeriodStartDate: last,
       cycleLengthDays: params.profile.cycleLengthDays,
+      giftingCutoffDaysBeforePeriod:
+        params.settings.giftingCutoffDaysBeforePeriod,
       shipDateDaysBeforePeriod: params.settings.shipDateDaysBeforePeriod,
       giftingCutoffDaysBeforeShip: params.settings.giftingCutoffDaysBeforeShip,
     });
@@ -841,6 +843,14 @@ export async function createCheckoutForItems(
     return { reference, checkoutUrl: session.checkoutUrl };
   } catch (error) {
     // The provider could not start payment: end the hold and the order.
+    if (process.env.NODE_ENV !== "test" && !deps.store) {
+      void import("@/lib/observability/telemetry").then(({ reportMonitoredError }) =>
+        reportMonitoredError("checkout_provider_failed", error, {
+          provider: provider.name,
+          reference,
+        }),
+      );
+    }
     await store.markOrderFailed(reference);
     await store.releaseAllHolds(ctx.packageId, holdToken);
     throw new GiftingError(
@@ -1091,6 +1101,9 @@ export async function handlePaymentWebhook(
   const verified = provider.verifyWebhook(rawBody, headers);
   if (!verified.ok) {
     return { status: 401, body: { error: "Invalid webhook signature." } };
+  }
+  if (verified.ignored) {
+    return { status: 200, body: { ok: true, ignored: verified.reason } };
   }
 
   const event = verified.event;

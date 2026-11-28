@@ -53,6 +53,23 @@ export const defaultAdminCommissionSchema = z.object({
   percentageOfServiceFee: percentageRate("Commission percentage of service fee"),
 });
 
+export const deliveryAllowanceTierSchema = z.object({
+  maxKm: z
+    .number({ invalid_type_error: "Distance tier must be a number." })
+    .finite("Distance tier must be finite.")
+    .min(1, "Distance tier must be at least 1 km.")
+    .max(200, "Distance tier cannot exceed 200 km."),
+  allowanceKobo: integerKobo("Delivery allowance", 10_000_000),
+});
+
+export type DeliveryAllowanceTier = z.infer<typeof deliveryAllowanceTierSchema>;
+
+export const deliveryAllowanceTiersSchema = z
+  .array(deliveryAllowanceTierSchema)
+  .min(1, "At least one delivery allowance tier is required.")
+  .max(10, "Too many delivery allowance tiers.")
+  .transform((tiers) => [...tiers].sort((a, b) => a.maxKm - b.maxKm));
+
 export interface OpenCitySetting {
   name: string;
   countryCode: string;
@@ -110,6 +127,30 @@ export const openCitiesSchema = z
   });
 
 export const SETTING_SCHEMAS = {
+  serviceFeePercent: z
+    .number({ invalid_type_error: "Service fee percentage must be a number." })
+    .finite("Service fee percentage must be finite.")
+    .min(0, "Service fee percentage cannot be negative.")
+    .max(30, "Service fee percentage cannot exceed 30%."),
+  serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
+  personalShopperFeeKobo: integerKobo("Personal Shopper & Delivery fee", 50_000_000),
+  storeConciergeFeeKobo: integerKobo("Store concierge fee", 20_000_000),
+  deliveryAllowanceTiers: deliveryAllowanceTiersSchema,
+  defaultStoreProductSlots: z
+    .number()
+    .int("Default store product slots must be a whole number.")
+    .min(1, "Default store product slots must be at least 1.")
+    .max(100, "Default store product slots cannot exceed 100."),
+  storeDiscoveryRadiusKm: z
+    .number()
+    .int("Store discovery radius must be a whole number of km.")
+    .min(1, "Store discovery radius must be at least 1 km.")
+    .max(200, "Store discovery radius cannot exceed 200 km."),
+  giftingCutoffDaysBeforePeriod: z
+    .number()
+    .int("Gifting cutoff before cycle must be a whole number of days.")
+    .min(0, "Gifting cutoff before cycle cannot be negative.")
+    .max(14, "Gifting cutoff before cycle cannot exceed 14 days."),
   serviceFeeTiers: serviceFeeTiersSchema,
   deliveryFeePerZoneKobo: integerKobo("Delivery fee per zone", 10_000_000),
   itemsPerBasket: z
@@ -171,6 +212,18 @@ export type AppSettings = {
 export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  serviceFeePercent: 5,
+  serviceFeeMinKobo: 25_000, // ₦250
+  personalShopperFeeKobo: 2_000_000, // ₦20,000
+  storeConciergeFeeKobo: 500_000, // ₦5,000
+  deliveryAllowanceTiers: [
+    { maxKm: 8, allowanceKobo: 400_000 }, // ₦4,000
+    { maxKm: 18, allowanceKobo: 550_000 }, // ₦5,500
+    { maxKm: 30, allowanceKobo: 700_000 }, // ₦7,000
+  ],
+  defaultStoreProductSlots: 10,
+  storeDiscoveryRadiusKm: 30,
+  giftingCutoffDaysBeforePeriod: 2,
   serviceFeeTiers: {
     firstTierLimitKobo: 500_000, // ₦5,000
     firstTierRatePercent: 30,
@@ -211,6 +264,62 @@ export interface SettingMetadata {
 }
 
 export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
+  serviceFeePercent: {
+    key: "serviceFeePercent",
+    label: "Care Credits service charge (%)",
+    appliesTo: "New contributions",
+    description:
+      "Percentage service charge paid by contributors on item gifts (0% taken from partner stores).",
+  },
+  serviceFeeMinKobo: {
+    key: "serviceFeeMinKobo",
+    label: "Minimum service charge",
+    appliesTo: "New contributions",
+    description:
+      "Minimum flat floor in naira (stored as integer kobo) so gateway fees never exceed the service charge on small gifts.",
+  },
+  personalShopperFeeKobo: {
+    key: "personalShopperFeeKobo",
+    label: "Personal Shopper & Delivery fee",
+    appliesTo: "New Personal Shopper upgrades",
+    description:
+      "Optional upgrade price in naira (delivery inclusive) for a store rep to shop and deliver her basket.",
+  },
+  storeConciergeFeeKobo: {
+    key: "storeConciergeFeeKobo",
+    label: "Store concierge payout",
+    appliesTo: "Completed Personal Shopper deliveries",
+    description:
+      "Official concierge incentive paid to the partner store per completed Personal Shopper delivery.",
+  },
+  deliveryAllowanceTiers: {
+    key: "deliveryAllowanceTiers",
+    label: "Store delivery allowance tiers",
+    appliesTo: "Completed Personal Shopper deliveries",
+    description:
+      "Distance-tiered flat delivery allowance paid to the partner store based on store-to-customer distance.",
+  },
+  defaultStoreProductSlots: {
+    key: "defaultStoreProductSlots",
+    label: "Default store product slots",
+    appliesTo: "Partner store submissions",
+    description:
+      "Default maximum active products a partner store can list (can be overridden per store).",
+  },
+  storeDiscoveryRadiusKm: {
+    key: "storeDiscoveryRadiusKm",
+    label: "Store discovery radius (km)",
+    appliesTo: "Nearby partner store search",
+    description:
+      "Maximum distance in kilometres used to show nearby partner stores during onboarding and basket setup.",
+  },
+  giftingCutoffDaysBeforePeriod: {
+    key: "giftingCutoffDaysBeforePeriod",
+    label: "Gifting cutoff before cycle (days)",
+    appliesTo: "Cycle schedule calculation",
+    description:
+      "Days before predicted period start when gifting closes for the current cycle and rolls to the next.",
+  },
   serviceFeeTiers: {
     key: "serviceFeeTiers",
     label: "Service fee tiers",

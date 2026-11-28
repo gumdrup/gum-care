@@ -1,0 +1,173 @@
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.page {
+  min-height: 100dvh;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+.topbar {
+  max-width: var(--container-wide);
+  margin: 0 auto;
+  padding: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.narrowWrap {
+  max-width: var(--container-narrow);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.wideWrap {
+  max-width: var(--container-wide);
+  margin: 0 auto;
+  padding: 0 var(--space-4) var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.workspaceWrap {
+  max-width: var(--container-wide);
+  margin: 0 auto;
+  padding: var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.sidebarCard {
+  display: none;
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mainStack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.card {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.bannerCard {
+  height: 200px;
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.giftGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+
+.cardsColumn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.itemCard {
+  height: 220px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.logoBlock,
+.pillBlock,
+.headingBlock,
+.lineBlock,
+.lineBlockShort,
+.panelBlock,
+.buttonBlock,
+.navBlock {
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.logoBlock {
+  width: 96px;
+  height: 36px;
+}
+
+.pillBlock {
+  width: 110px;
+  height: 28px;
+}
+
+.headingBlock {
+  width: 65%;
+  height: 32px;
+}
+
+.lineBlock {
+  width: 100%;
+  height: 16px;
+}
+
+.lineBlockShort {
+  width: 48%;
+  height: 16px;
+}
+
+.panelBlock {
+  width: 100%;
+  height: 112px;
+}
+
+.buttonBlock {
+  width: 100%;
+  height: 44px;
+}
+
+.navBlock {
+  width: 100%;
+  height: 40px;
+}
+
+@media (min-width: 640px) {
+  .cardsColumn {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 900px) {
+  .workspaceWrap {
+    grid-template-columns: 240px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .sidebarCard {
+    display: flex;
+  }
+
+  .giftGrid {
+    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
+    align-items: start;
+  }
+}

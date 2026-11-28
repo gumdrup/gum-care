@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
-import { computeCheckoutTotals, computeServiceFeeKobo } from "./fees";
+import {
+  computeCareCheckoutTotals,
+  computeCareCreditServiceFeeKobo,
+  computeCheckoutTotals,
+  computeDeliveryAllowanceKobo,
+  computeServiceFeeKobo,
+} from "./fees";
 
 describe("computeServiceFeeKobo", () => {
   const tiers = DEFAULT_SETTINGS.serviceFeeTiers;
@@ -123,5 +129,82 @@ describe("computeCheckoutTotals", () => {
         packagingCovered: false,
       }),
     ).toThrow(RangeError);
+  });
+});
+
+describe("Care Credits pricing engine (Phase 1)", () => {
+  it("charges 5% service fee with a ₦250 minimum floor on small items and zero on empty subtotal", () => {
+    expect(
+      computeCareCreditServiceFeeKobo(0, {
+        serviceFeePercent: 5,
+        serviceFeeMinKobo: 25_000,
+      }),
+    ).toBe(0);
+
+    // ₦2,000 * 5% = ₦100 -> bumped to ₦250 floor (25,000 kobo)
+    expect(
+      computeCareCreditServiceFeeKobo(200_000, {
+        serviceFeePercent: 5,
+        serviceFeeMinKobo: 25_000,
+      }),
+    ).toBe(25_000);
+
+    // ₦10,000 * 5% = ₦500 (50,000 kobo)
+    expect(
+      computeCareCreditServiceFeeKobo(1_000_000, {
+        serviceFeePercent: 5,
+        serviceFeeMinKobo: 25_000,
+      }),
+    ).toBe(50_000);
+  });
+
+  it("computes Care Credits checkout totals with optional Personal Shopper (with items or standalone)", () => {
+    const itemsOnly = computeCareCheckoutTotals({
+      items: [
+        { productId: "p1", name: "Cotton Pads", priceKobo: 400_000 },
+        { productId: "p2", name: "Ginger Tea", priceKobo: 600_000 },
+      ],
+      serviceFeePercent: 5,
+      serviceFeeMinKobo: 25_000,
+    });
+    expect(itemsOnly.itemsSubtotalKobo).toBe(1_000_000);
+    expect(itemsOnly.serviceFeeKobo).toBe(50_000);
+    expect(itemsOnly.personalShopperIncluded).toBe(false);
+    expect(itemsOnly.personalShopperFeeKobo).toBe(0);
+    expect(itemsOnly.totalKobo).toBe(1_050_000);
+
+    // Standalone Personal Shopper upgrade (₦20,000, no extra item service charge)
+    const shopperOnly = computeCareCheckoutTotals({
+      items: [],
+      serviceFeePercent: 5,
+      serviceFeeMinKobo: 25_000,
+      includePersonalShopper: true,
+      personalShopperFeeKobo: 2_000_000,
+    });
+    expect(shopperOnly.itemsSubtotalKobo).toBe(0);
+    expect(shopperOnly.serviceFeeKobo).toBe(0);
+    expect(shopperOnly.personalShopperIncluded).toBe(true);
+    expect(shopperOnly.personalShopperFeeKobo).toBe(2_000_000);
+    expect(shopperOnly.totalKobo).toBe(2_000_000);
+
+    // Items + Personal Shopper together
+    const combined = computeCareCheckoutTotals({
+      items: [{ productId: "p1", name: "Cotton Pads", priceKobo: 1_000_000 }],
+      serviceFeePercent: 5,
+      serviceFeeMinKobo: 25_000,
+      includePersonalShopper: true,
+      personalShopperFeeKobo: 2_000_000,
+    });
+    expect(combined.totalKobo).toBe(1_000_000 + 50_000 + 2_000_000);
+  });
+
+  it("resolves distance-tiered flat store delivery allowances", () => {
+    const tiers = DEFAULT_SETTINGS.deliveryAllowanceTiers;
+    expect(computeDeliveryAllowanceKobo(3.5, tiers)).toBe(400_000);
+    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(400_000);
+    expect(computeDeliveryAllowanceKobo(14.2, tiers)).toBe(550_000);
+    expect(computeDeliveryAllowanceKobo(27, tiers)).toBe(700_000);
+    // Beyond max tier falls back to highest configured tier.
+    expect(computeDeliveryAllowanceKobo(45, tiers)).toBe(700_000);
   });
 });

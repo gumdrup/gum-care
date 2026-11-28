@@ -30,7 +30,20 @@ interface SettingsEditorProps {
   initialAuditLogs: SerializedAuditEntry[];
 }
 
+interface DeliveryTierDraft {
+  maxKm: string;
+  allowanceNaira: string;
+}
+
 interface FormDraft {
+  serviceFeePercent: string;
+  serviceFeeMinNaira: string;
+  personalShopperFeeNaira: string;
+  storeConciergeFeeNaira: string;
+  deliveryAllowanceTiers: DeliveryTierDraft[];
+  defaultStoreProductSlots: string;
+  storeDiscoveryRadiusKm: string;
+  giftingCutoffDaysBeforePeriod: string;
   firstTierLimitNaira: string;
   firstTierRatePercent: string;
   aboveTierRatePercent: string;
@@ -55,6 +68,21 @@ interface FormDraft {
 
 function toDraft(settings: AppSettings): FormDraft {
   return {
+    serviceFeePercent: String(settings.serviceFeePercent),
+    serviceFeeMinNaira: String(koboToNaira(settings.serviceFeeMinKobo)),
+    personalShopperFeeNaira: String(
+      koboToNaira(settings.personalShopperFeeKobo),
+    ),
+    storeConciergeFeeNaira: String(koboToNaira(settings.storeConciergeFeeKobo)),
+    deliveryAllowanceTiers: settings.deliveryAllowanceTiers.map((tier) => ({
+      maxKm: String(tier.maxKm),
+      allowanceNaira: String(koboToNaira(tier.allowanceKobo)),
+    })),
+    defaultStoreProductSlots: String(settings.defaultStoreProductSlots),
+    storeDiscoveryRadiusKm: String(settings.storeDiscoveryRadiusKm),
+    giftingCutoffDaysBeforePeriod: String(
+      settings.giftingCutoffDaysBeforePeriod,
+    ),
     firstTierLimitNaira: String(
       koboToNaira(settings.serviceFeeTiers.firstTierLimitKobo),
     ),
@@ -93,8 +121,31 @@ function toDraft(settings: AppSettings): FormDraft {
 }
 
 function formatAuditValue(key: SettingKey, value: unknown): string {
-  if (key === "deliveryFeePerZoneKobo" && typeof value === "number") {
+  if (
+    (key === "deliveryFeePerZoneKobo" ||
+      key === "serviceFeeMinKobo" ||
+      key === "personalShopperFeeKobo" ||
+      key === "storeConciergeFeeKobo") &&
+    typeof value === "number"
+  ) {
     return formatKobo(value);
+  }
+  if (key === "serviceFeePercent" && typeof value === "number") {
+    return `${value}%`;
+  }
+  if (key === "storeDiscoveryRadiusKm" && typeof value === "number") {
+    return `${value} km`;
+  }
+  if (key === "deliveryAllowanceTiers" && Array.isArray(value)) {
+    return value
+      .map((entry) => {
+        const tier = entry as { maxKm?: number; allowanceKobo?: number };
+        if (typeof tier.maxKm === "number" && typeof tier.allowanceKobo === "number") {
+          return `≤${tier.maxKm} km: ${formatKobo(tier.allowanceKobo)}`;
+        }
+        return JSON.stringify(entry);
+      })
+      .join(" · ");
   }
   if (key === "headerImageMaxSizeBytes" && typeof value === "number") {
     return `${(value / (1024 * 1024)).toFixed(2)} MB`;
@@ -335,12 +386,47 @@ export function SettingsEditor({
       ? Math.round(mb * 1024 * 1024)
       : Number.NaN;
 
+    const serviceFeeMinNaira = parseNumberField(draft.serviceFeeMinNaira);
+    const personalShopperFeeNaira = parseNumberField(
+      draft.personalShopperFeeNaira,
+    );
+    const storeConciergeFeeNaira = parseNumberField(
+      draft.storeConciergeFeeNaira,
+    );
+    const parsedDeliveryTiers = draft.deliveryAllowanceTiers.map((tier) => {
+      const allowanceNaira = parseNumberField(tier.allowanceNaira);
+      return {
+        maxKm: parseNumberField(tier.maxKm),
+        allowanceKobo: Number.isFinite(allowanceNaira)
+          ? nairaToKobo(allowanceNaira)
+          : Number.NaN,
+      };
+    });
+
     const firstTierLimitNaira = parseNumberField(draft.firstTierLimitNaira);
     const roundingStepNaira = parseNumberField(draft.roundingStepNaira);
     const deliveryFeeNaira = parseNumberField(draft.deliveryFeePerZoneNaira);
     const commissionFlatNaira = parseNumberField(draft.commissionFlatNaira);
 
     const patch: Partial<Record<SettingKey, unknown>> = {
+      serviceFeePercent: parseNumberField(draft.serviceFeePercent),
+      serviceFeeMinKobo: Number.isFinite(serviceFeeMinNaira)
+        ? nairaToKobo(serviceFeeMinNaira)
+        : Number.NaN,
+      personalShopperFeeKobo: Number.isFinite(personalShopperFeeNaira)
+        ? nairaToKobo(personalShopperFeeNaira)
+        : Number.NaN,
+      storeConciergeFeeKobo: Number.isFinite(storeConciergeFeeNaira)
+        ? nairaToKobo(storeConciergeFeeNaira)
+        : Number.NaN,
+      deliveryAllowanceTiers: parsedDeliveryTiers,
+      defaultStoreProductSlots: parseNumberField(
+        draft.defaultStoreProductSlots,
+      ),
+      storeDiscoveryRadiusKm: parseNumberField(draft.storeDiscoveryRadiusKm),
+      giftingCutoffDaysBeforePeriod: parseNumberField(
+        draft.giftingCutoffDaysBeforePeriod,
+      ),
       serviceFeeTiers: {
         firstTierLimitKobo: Number.isFinite(firstTierLimitNaira)
           ? nairaToKobo(firstTierLimitNaira)
@@ -419,6 +505,304 @@ export function SettingsEditor({
 
       <form onSubmit={handleSubmit} className={styles.form} noValidate>
         <div className={styles.cardsGrid}>
+          {/* Section 0: Care Credits, Partner Stores & Personal Shopper */}
+          <section className={styles.card} aria-labelledby="care-credits-heading">
+            <div className={styles.cardHeader}>
+              <h2 id="care-credits-heading" className={styles.cardTitle}>
+                Care Credits &amp; Personal Shopper
+              </h2>
+              <p className={styles.cardHint}>
+                Contributors pay the configurable service charge; partner stores
+                keep 100% of redeemed retail spend.
+              </p>
+            </div>
+
+            <div className={styles.twoColFields}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="serviceFeePercent" className={styles.label}>
+                  Service charge (%)
+                </label>
+                <input
+                  id="serviceFeePercent"
+                  type="number"
+                  min={0}
+                  max={30}
+                  step="0.5"
+                  className={styles.input}
+                  value={draft.serviceFeePercent}
+                  onChange={(e) =>
+                    setDraft({ ...draft, serviceFeePercent: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="serviceFeeMinNaira" className={styles.label}>
+                  Minimum service charge (₦)
+                </label>
+                <input
+                  id="serviceFeeMinNaira"
+                  type="number"
+                  min={0}
+                  step={50}
+                  className={styles.input}
+                  value={draft.serviceFeeMinNaira}
+                  onChange={(e) =>
+                    setDraft({ ...draft, serviceFeeMinNaira: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className={styles.twoColFields}>
+              <div className={styles.fieldGroup}>
+                <label
+                  htmlFor="personalShopperFeeNaira"
+                  className={styles.label}
+                >
+                  Personal Shopper &amp; Delivery (₦)
+                </label>
+                <input
+                  id="personalShopperFeeNaira"
+                  type="number"
+                  min={0}
+                  step={500}
+                  className={styles.input}
+                  value={draft.personalShopperFeeNaira}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      personalShopperFeeNaira: e.target.value,
+                    })
+                  }
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label
+                  htmlFor="storeConciergeFeeNaira"
+                  className={styles.label}
+                >
+                  Store concierge payout (₦)
+                </label>
+                <input
+                  id="storeConciergeFeeNaira"
+                  type="number"
+                  min={0}
+                  step={500}
+                  className={styles.input}
+                  value={draft.storeConciergeFeeNaira}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      storeConciergeFeeNaira: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <div className={styles.countryHeaderRow}>
+                <span className={styles.label}>
+                  Store delivery allowance tiers (by distance)
+                </span>
+                <button
+                  type="button"
+                  className={styles.inlineButton}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      deliveryAllowanceTiers: [
+                        ...prev.deliveryAllowanceTiers,
+                        { maxKm: "30", allowanceNaira: "5000" },
+                      ],
+                    }))
+                  }
+                >
+                  + Add tier
+                </button>
+              </div>
+              <div className={styles.addCountryBox}>
+                {draft.deliveryAllowanceTiers.map((tier, idx) => (
+                  <div key={idx} className={styles.twoColFields}>
+                    <div className={styles.fieldGroup}>
+                      <label
+                        htmlFor={`tier-km-${idx}`}
+                        className={styles.toggleSubtext}
+                      >
+                        Up to distance (km)
+                      </label>
+                      <input
+                        id={`tier-km-${idx}`}
+                        type="number"
+                        min={1}
+                        max={200}
+                        step={1}
+                        className={styles.input}
+                        value={tier.maxKm}
+                        onChange={(e) =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            deliveryAllowanceTiers:
+                              prev.deliveryAllowanceTiers.map((row, i) =>
+                                i === idx
+                                  ? { ...row, maxKm: e.target.value }
+                                  : row,
+                              ),
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className={styles.fieldGroup}>
+                      <label
+                        htmlFor={`tier-naira-${idx}`}
+                        className={styles.toggleSubtext}
+                      >
+                        Flat allowance (₦)
+                      </label>
+                      <div className={styles.addCityRow}>
+                        <input
+                          id={`tier-naira-${idx}`}
+                          type="number"
+                          min={0}
+                          step={500}
+                          className={styles.input}
+                          value={tier.allowanceNaira}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              deliveryAllowanceTiers:
+                                prev.deliveryAllowanceTiers.map((row, i) =>
+                                  i === idx
+                                    ? { ...row, allowanceNaira: e.target.value }
+                                    : row,
+                                ),
+                            }))
+                          }
+                        />
+                        {draft.deliveryAllowanceTiers.length > 1 && (
+                          <button
+                            type="button"
+                            className={styles.inlineButton}
+                            onClick={() =>
+                              setDraft((prev) => ({
+                                ...prev,
+                                deliveryAllowanceTiers:
+                                  prev.deliveryAllowanceTiers.filter(
+                                    (_, i) => i !== idx,
+                                  ),
+                              }))
+                            }
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* Section 0b: Partner Store Discovery, Slots & 2-Day Cycle Cutoff */}
+          <section
+            className={styles.card}
+            aria-labelledby="partner-stores-settings-heading"
+          >
+            <div className={styles.cardHeader}>
+              <h2
+                id="partner-stores-settings-heading"
+                className={styles.cardTitle}
+              >
+                Partner stores &amp; cycle cutoff
+              </h2>
+              <p className={styles.cardHint}>
+                Controls nearby store discovery distance, default product slot
+                caps, and the 2-day cycle gifting window.
+              </p>
+            </div>
+
+            <div className={styles.twoColFields}>
+              <div className={styles.fieldGroup}>
+                <label
+                  htmlFor="storeDiscoveryRadiusKm"
+                  className={styles.label}
+                >
+                  Store discovery radius (km)
+                </label>
+                <input
+                  id="storeDiscoveryRadiusKm"
+                  type="number"
+                  min={1}
+                  max={200}
+                  step={1}
+                  className={styles.input}
+                  value={draft.storeDiscoveryRadiusKm}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      storeDiscoveryRadiusKm: e.target.value,
+                    })
+                  }
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label
+                  htmlFor="defaultStoreProductSlots"
+                  className={styles.label}
+                >
+                  Default store product slots
+                </label>
+                <input
+                  id="defaultStoreProductSlots"
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  className={styles.input}
+                  value={draft.defaultStoreProductSlots}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      defaultStoreProductSlots: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <label
+                htmlFor="giftingCutoffDaysBeforePeriod"
+                className={styles.label}
+              >
+                Gifting cutoff before predicted period (days)
+              </label>
+              <input
+                id="giftingCutoffDaysBeforePeriod"
+                type="number"
+                min={0}
+                max={14}
+                step={1}
+                className={styles.input}
+                value={draft.giftingCutoffDaysBeforePeriod}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    giftingCutoffDaysBeforePeriod: e.target.value,
+                  })
+                }
+              />
+              <span className={styles.toggleSubtext}>
+                Default is 2 days before her predicted cycle start. Contributions
+                after this date automatically roll into her next cycle.
+              </span>
+            </div>
+          </section>
+
           {/* Section 1: Pricing & Commission */}
           <section className={styles.card} aria-labelledby="pricing-heading">
             <div className={styles.cardHeader}>

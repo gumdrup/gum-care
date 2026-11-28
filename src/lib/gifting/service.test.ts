@@ -801,7 +801,7 @@ describe("Phase 3 gifting service", () => {
     const { deps, db, setNow, product1Id, sign } = makeFixture();
 
     // First cycle: lastPeriodStart 2026-11-01 + 28d = 2026-11-29.
-    // Default shipDateDaysBeforePeriod=5 -> ~2026-11-24, cutoff 3 days before -> ~2026-11-21.
+    // Default giftingCutoffDaysBeforePeriod=2 -> cutoff is 2026-11-27.
     await holdItem("adaeze", "giver_cutoff", product1Id, deps);
     const checkout = await createCheckout(
       "adaeze",
@@ -813,8 +813,8 @@ describe("Phase 3 gifting service", () => {
     const order = db.orders.find((o) => o.reference === checkout.reference)!;
     const originalPackageId = order.packageId;
 
-    // Payment arrives after the cutoff date (e.g. Nov 26).
-    setNow(new Date("2026-11-26T12:00:00.000Z"));
+    // Payment arrives after the 2-day cutoff date (Nov 28).
+    setNow(new Date("2026-11-28T12:00:00.000Z"));
     const signed = sign({
       eventId: "evt_after_cutoff",
       type: "payment.succeeded",

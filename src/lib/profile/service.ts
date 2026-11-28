@@ -436,6 +436,7 @@ async function syncPackageRecordIfReady(
   const schedule = calculateCycleSchedule({
     lastPeriodStartDate: profile.lastPeriodStartDate,
     cycleLengthDays: profile.cycleLengthDays,
+    giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
     shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
     giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
   });
@@ -527,6 +528,7 @@ export async function getOwnerProfileSummary(
       ? calculateCycleSchedule({
           lastPeriodStartDate: profile.lastPeriodStartDate,
           cycleLengthDays: profile.cycleLengthDays,
+          giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
           shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
           giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
         })

@@ -28,7 +28,8 @@ export interface PaymentEvent {
 }
 
 export type WebhookVerification =
-  | { ok: true; event: PaymentEvent }
+  | { ok: true; event: PaymentEvent; ignored?: false }
+  | { ok: true; ignored: true; reason: string }
   | { ok: false; reason: string };
 
 export interface RefundRequest {

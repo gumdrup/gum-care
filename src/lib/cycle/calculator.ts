@@ -22,13 +22,26 @@ export const cycleInputSchema = z.object({
 export interface CycleScheduleInput {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
-  /** Read from settings.shipDateDaysBeforePeriod */
+  /**
+   * Care Credits model: days before predicted period start when gifting closes
+   * (default 2 days). When provided, giftingCutoffDate and ready/shipDate are
+   * computed directly as `predictedPeriodStart - giftingCutoffDaysBeforePeriod`.
+   */
+  giftingCutoffDaysBeforePeriod?: number;
+  /** Legacy physical-delivery lead time (used only when giftingCutoffDaysBeforePeriod is omitted). */
   shipDateDaysBeforePeriod: number;
-  /** Read from settings.giftingCutoffDaysBeforeShip */
+  /** Legacy cutoff days before ship date (used only when giftingCutoffDaysBeforePeriod is omitted). */
   giftingCutoffDaysBeforeShip: number;
   /** Days of week (0 = Sunday .. 6 = Saturday) on which deliveries run */
   deliveryDaysOfWeek?: readonly number[];
   /** Optional YYYY-MM-DD reference date; if set, rolls past predicted starts forward */
+  referenceDate?: string;
+}
+
+export interface CareCycleWindowInput {
+  lastPeriodStartDate: string;
+  cycleLengthDays: number;
+  giftingCutoffDaysBeforePeriod: number;
   referenceDate?: string;
 }
 
@@ -111,13 +124,65 @@ export function snapToNearestDeliveryDay(
   return new Date(targetDate.getTime());
 }
 
+export function calculateCareCycleWindow(
+  input: CareCycleWindowInput,
+): CycleSchedule {
+  const validated = cycleInputSchema.parse({
+    lastPeriodStartDate: input.lastPeriodStartDate,
+    cycleLengthDays: input.cycleLengthDays,
+  });
+
+  if (
+    !Number.isInteger(input.giftingCutoffDaysBeforePeriod) ||
+    input.giftingCutoffDaysBeforePeriod < 0
+  ) {
+    throw new RangeError(
+      "giftingCutoffDaysBeforePeriod must be a non-negative integer.",
+    );
+  }
+
+  let predictedStart = addUtcDays(
+    parseIsoDateUtc(validated.lastPeriodStartDate),
+    validated.cycleLengthDays,
+  );
+
+  if (input.referenceDate) {
+    const ref = parseIsoDateUtc(input.referenceDate);
+    while (predictedStart.getTime() <= ref.getTime()) {
+      predictedStart = addUtcDays(predictedStart, validated.cycleLengthDays);
+    }
+  }
+
+  const cutoffDate = addUtcDays(
+    predictedStart,
+    -input.giftingCutoffDaysBeforePeriod,
+  );
+  const formattedCutoff = formatIsoDateUtc(cutoffDate);
+
+  return {
+    predictedPeriodStart: formatIsoDateUtc(predictedStart),
+    shipDate: formattedCutoff,
+    giftingCutoffDate: formattedCutoff,
+  };
+}
+
 /**
- * Pure function returning predicted period start, ship date (moved to the
- * nearest delivery day), and gifting cutoff. Lead times must come from settings.
+ * Pure function returning predicted period start, ready/ship date, and gifting cutoff.
+ * When `giftingCutoffDaysBeforePeriod` is supplied (the Care Credits 2-day model),
+ * gifting stays open until `predictedPeriodStart - giftingCutoffDaysBeforePeriod`.
  */
 export function calculateCycleSchedule(
   input: CycleScheduleInput,
 ): CycleSchedule {
+  if (input.giftingCutoffDaysBeforePeriod !== undefined) {
+    return calculateCareCycleWindow({
+      lastPeriodStartDate: input.lastPeriodStartDate,
+      cycleLengthDays: input.cycleLengthDays,
+      giftingCutoffDaysBeforePeriod: input.giftingCutoffDaysBeforePeriod,
+      referenceDate: input.referenceDate,
+    });
+  }
+
   const validated = cycleInputSchema.parse({
     lastPeriodStartDate: input.lastPeriodStartDate,
     cycleLengthDays: input.cycleLengthDays,

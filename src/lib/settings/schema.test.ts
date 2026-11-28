@@ -76,4 +76,31 @@ describe("settings validation schema", () => {
       { name: "Accra", countryCode: "GH", countryName: "Ghana" },
     ]);
   });
+
+  it("validates Care Credits, partner store discovery radius, slot caps, and 2-day cycle cutoff", () => {
+    expect(DEFAULT_SETTINGS.serviceFeePercent).toBe(5);
+    expect(DEFAULT_SETTINGS.serviceFeeMinKobo).toBe(25_000);
+    expect(DEFAULT_SETTINGS.personalShopperFeeKobo).toBe(2_000_000);
+    expect(DEFAULT_SETTINGS.storeConciergeFeeKobo).toBe(500_000);
+    expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBe(10);
+    expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBe(30);
+    expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBe(2);
+
+    // Sorts delivery allowance tiers ascending by maxKm automatically.
+    const sorted = validateSettingValue("deliveryAllowanceTiers", [
+      { maxKm: 30, allowanceKobo: 700_000 },
+      { maxKm: 8, allowanceKobo: 400_000 },
+    ]);
+    expect(sorted.map((t) => t.maxKm)).toEqual([8, 30]);
+
+    // Rejects out-of-range values.
+    expect(() => validateSettingValue("serviceFeePercent", -1)).toThrow();
+    expect(() => validateSettingValue("serviceFeePercent", 35)).toThrow();
+    expect(() => validateSettingValue("storeDiscoveryRadiusKm", 0)).toThrow();
+    expect(() => validateSettingValue("defaultStoreProductSlots", 0)).toThrow();
+    expect(() =>
+      validateSettingValue("giftingCutoffDaysBeforePeriod", -1),
+    ).toThrow();
+    expect(() => validateSettingValue("deliveryAllowanceTiers", [])).toThrow();
+  });
 });

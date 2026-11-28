@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateCycleSchedule } from "./calculator";
+import { calculateCareCycleWindow, calculateCycleSchedule } from "./calculator";
 
 describe("calculateCycleSchedule (pure cycle function)", () => {
   it("calculates a normal 28-day cycle using lead times from settings", () => {
@@ -106,6 +106,34 @@ describe("calculateCycleSchedule (pure cycle function)", () => {
       predictedPeriodStart: "2026-12-03",
       shipDate: "2026-11-27",
       giftingCutoffDate: "2026-11-20",
+    });
+  });
+
+  it("uses the 2-day before period cutoff when giftingCutoffDaysBeforePeriod is provided", () => {
+    // 2026-11-01 + 28 = 2026-11-29 -> 2 days before = 2026-11-27 (no Tue/Fri snap)
+    const careWindow = calculateCareCycleWindow({
+      lastPeriodStartDate: "2026-11-01",
+      cycleLengthDays: 28,
+      giftingCutoffDaysBeforePeriod: 2,
+    });
+    expect(careWindow).toEqual({
+      predictedPeriodStart: "2026-11-29",
+      shipDate: "2026-11-27",
+      giftingCutoffDate: "2026-11-27",
+    });
+
+    const viaSchedule = calculateCycleSchedule({
+      lastPeriodStartDate: "2026-11-05",
+      cycleLengthDays: 28,
+      giftingCutoffDaysBeforePeriod: 2,
+      shipDateDaysBeforePeriod: 3,
+      giftingCutoffDaysBeforeShip: 5,
+    });
+    // 2026-11-05 + 28 = 2026-12-03 -> 2 days before = 2026-12-01
+    expect(viaSchedule).toEqual({
+      predictedPeriodStart: "2026-12-03",
+      shipDate: "2026-12-01",
+      giftingCutoffDate: "2026-12-01",
     });
   });
 });
