@@ -32,11 +32,16 @@ import type {
 import { analyzeBasketStores } from "@/lib/stores/basket";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
+import type {
+  CarePassSummaryDto,
+  RecipientActiveRequestDto,
+} from "@/lib/care-pass/service";
 import { SelfBuyClient } from "@/app/self-buy/SelfBuyClient";
 import {
   BasketItemGrid,
   type OwnerCatalogueItem,
 } from "./BasketItemGrid";
+import { CarePassPanel } from "./CarePassPanel";
 import { ONBOARDING_DRAFT_STORAGE_KEY } from "./GuestOnboardingFlow";
 import { HistoryClient } from "./history/HistoryClient";
 import {
@@ -65,6 +70,12 @@ const LIST_SECTIONS: Array<{
     key: "basket",
     label: "My Basket",
     subtitle: "Pick the care items you want on your list.",
+  },
+  {
+    key: "pass",
+    label: "Care Pass",
+    subtitle:
+      "Redeem your Care Credits at any participating partner store with a single-use 4-digit PIN.",
   },
   {
     key: "details",
@@ -106,6 +117,8 @@ interface MyListWorkspaceProps {
   signOutAction: () => Promise<void>;
   initialSection?: ListSectionKey;
   initialProfile: ProfileSummaryForOwner;
+  initialCarePass: CarePassSummaryDto;
+  initialActiveRedemption: RecipientActiveRequestDto | null;
   initialHistory: OwnerHistoryView;
   initialSelfBuyView: SelfBuyCheckoutView | null;
   openCities: OpenCityOption[];
@@ -124,6 +137,8 @@ export function MyListWorkspace({
   signOutAction,
   initialSection = "basket",
   initialProfile,
+  initialCarePass,
+  initialActiveRedemption,
   initialHistory,
   initialSelfBuyView,
   initialCityCatalogue,
@@ -791,6 +806,13 @@ export function MyListWorkspace({
                       <div className={styles.rowActions}>
                         <button
                           type="button"
+                          className={styles.primaryButton}
+                          onClick={() => selectSection("pass")}
+                        >
+                          Open Care Pass
+                        </button>
+                        <button
+                          type="button"
                           className={styles.secondaryButton}
                           onClick={() => selectSection("history")}
                         >
@@ -799,7 +821,7 @@ export function MyListWorkspace({
                         {profile.readyForSelfBuy && (
                           <button
                             type="button"
-                            className={styles.primaryButton}
+                            className={styles.secondaryButton}
                             onClick={() => selectSection("self-buy")}
                           >
                             Set aside more
@@ -940,6 +962,15 @@ export function MyListWorkspace({
                   </section>
                 )}
               </>
+            )}
+
+            {/* SECTION: CARE PASS */}
+            {activeSection === "pass" && (
+              <CarePassPanel
+                initialPass={initialCarePass}
+                initialActiveRequest={initialActiveRedemption}
+                nearbyStores={nearbyStores}
+              />
             )}
 
             {/* SECTION: DETAILS (Account Details + Header Image) */}

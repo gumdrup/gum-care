@@ -21,6 +21,9 @@ export const COLLECTION_NAMES = {
   packages: "packages",
   giftItems: "gift_items",
   careCreditEntries: "care_credit_entries",
+  carePasses: "care_passes",
+  carePassRedemptions: "care_pass_redemptions",
+  storePayouts: "store_payouts",
   orders: "orders",
   paymentEvents: "payment_events",
   refundDues: "refund_dues",
@@ -433,6 +436,70 @@ export interface CareCreditEntryDocument {
   createdAt: Date;
 }
 
+export interface CarePassDocument {
+  _id?: ObjectId;
+  userId: string;
+  /** Unambiguous 6-character uppercase backup code (e.g. GD4K9P). */
+  code: string;
+  /** Per-pass random hex secret used to sign the QR payload (non-PII). */
+  tokenSecret: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type CarePassRedemptionStatus =
+  | "awaiting_pin"
+  | "insufficient_credits"
+  | "completed"
+  | "cancelled"
+  | "expired"
+  | "locked";
+
+export interface CarePassRedemptionDocument {
+  _id?: ObjectId;
+  ownerUserId: string;
+  recipientFirstName: string;
+  packageId: string;
+  cycleStartDate: string;
+  storeId: string;
+  storeName: string;
+  cashierEmail: string;
+  requestedAmountKobo: number;
+  /** Snapshot of recipient's available Care Credits at request time (never shown to cashier). */
+  availableAtRequestKobo: number;
+  covered: boolean;
+  /** True when recipient's curated basket stores do not include this storeId. */
+  crossStoreNotice: boolean;
+  pinHash: string | null;
+  pinSalt: string | null;
+  /** Cleared immediately once status leaves awaiting_pin. Never returned to partner/cashier APIs. */
+  pinCode: string | null;
+  attempts: number;
+  maxAttempts: number;
+  status: CarePassRedemptionStatus;
+  receiptCode: string | null;
+  payoutId: string | null;
+  expiresAt: Date;
+  completedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface StorePayoutDocument {
+  _id?: ObjectId;
+  storeId: string;
+  storeName: string;
+  bankName: string;
+  bankLast4: string;
+  redemptionIds: string[];
+  /** 100% of redeemed retail spend in integer kobo (0% commission). */
+  totalAmountKobo: number;
+  bankTransferReference: string;
+  paidByEmail: string;
+  paidAt: Date;
+  createdAt: Date;
+}
+
 export type OrderStatus = "pending" | "paid" | "failed" | "needs_review";
 export type OrderLineStatus = "pending" | "gifted" | "refund_due" | "rolled";
 export type OrderPayerType = "giver" | "owner";
@@ -641,6 +708,9 @@ export function getCollections(db: Db): {
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
   careCreditEntries: Collection<CareCreditEntryDocument>;
+  carePasses: Collection<CarePassDocument>;
+  carePassRedemptions: Collection<CarePassRedemptionDocument>;
+  storePayouts: Collection<StorePayoutDocument>;
   orders: Collection<OrderDocument>;
   paymentEvents: Collection<PaymentEventDocument>;
   refundDues: Collection<RefundDueDocument>;
@@ -699,6 +769,13 @@ export function getCollections(db: Db): {
     giftItems: db.collection<GiftItemDocument>(COLLECTION_NAMES.giftItems),
     careCreditEntries: db.collection<CareCreditEntryDocument>(
       COLLECTION_NAMES.careCreditEntries,
+    ),
+    carePasses: db.collection<CarePassDocument>(COLLECTION_NAMES.carePasses),
+    carePassRedemptions: db.collection<CarePassRedemptionDocument>(
+      COLLECTION_NAMES.carePassRedemptions,
+    ),
+    storePayouts: db.collection<StorePayoutDocument>(
+      COLLECTION_NAMES.storePayouts,
     ),
     orders: db.collection<OrderDocument>(COLLECTION_NAMES.orders),
     paymentEvents: db.collection<PaymentEventDocument>(

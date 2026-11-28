@@ -8,6 +8,7 @@ import styles from "./my-list.module.css";
 
 export type ListSectionKey =
   | "basket"
+  | "pass"
   | "details"
   | "link"
   | "cycle"
@@ -17,6 +18,7 @@ export type ListSectionKey =
 
 const PRIMARY_NAV: Array<{ key: ListSectionKey; label: string }> = [
   { key: "basket", label: "My Basket" },
+  { key: "pass", label: "Care Pass" },
   { key: "details", label: "Details" },
   { key: "link", label: "My Link" },
   { key: "cycle", label: "Cycle" },
@@ -25,6 +27,7 @@ const PRIMARY_NAV: Array<{ key: ListSectionKey; label: string }> = [
 
 const MOBILE_PILL_LABELS: Record<ListSectionKey, string> = {
   basket: "My Basket",
+  pass: "Care Pass",
   details: "Details",
   link: "My Link",
   cycle: "Cycle",

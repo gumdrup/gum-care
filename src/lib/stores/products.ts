@@ -474,6 +474,18 @@ export async function reviewStoreProduct(
   return serializeProduct(updated, storeNames, categoryNames);
 }
 
+export async function listStoreProductsForStore(
+  storeId: string,
+  deps: StoreProductServiceDeps = {},
+): Promise<StoreProductDto[]> {
+  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
+  const [docs, { storeNames, categoryNames }] = await Promise.all([
+    productRepo.listByStore(storeId),
+    loadLookupMaps(deps),
+  ]);
+  return docs.map((doc) => serializeProduct(doc, storeNames, categoryNames));
+}
+
 export async function listStoreProductsForReview(
   status?: StoreProductApprovalStatus,
   deps: StoreProductServiceDeps = {},

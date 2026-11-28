@@ -43,6 +43,9 @@ async function createAllIndexes(db: Db): Promise<void> {
     packages,
     giftItems,
     careCreditEntries,
+    carePasses,
+    carePassRedemptions,
+    storePayouts,
     orders,
     paymentEvents,
     refundDues,
@@ -211,6 +214,26 @@ async function createAllIndexes(db: Db): Promise<void> {
     careCreditEntries.createIndex(
       { ownerUserId: 1, packageId: 1, createdAt: 1 },
       { name: "care_credit_entries_owner_package_created" },
+    ),
+    carePasses.createIndex(
+      { userId: 1 },
+      { unique: true, name: "care_passes_user_id_unique" },
+    ),
+    carePasses.createIndex(
+      { code: 1 },
+      { unique: true, name: "care_passes_code_unique" },
+    ),
+    carePassRedemptions.createIndex(
+      { ownerUserId: 1, createdAt: -1 },
+      { name: "care_pass_redemptions_owner_created" },
+    ),
+    carePassRedemptions.createIndex(
+      { storeId: 1, status: 1, payoutId: 1, createdAt: -1 },
+      { name: "care_pass_redemptions_store_status_payout" },
+    ),
+    storePayouts.createIndex(
+      { storeId: 1, paidAt: -1 },
+      { name: "store_payouts_store_paid_at" },
     ),
     // Unique payment reference makes the payment webhook idempotent.
     orders.createIndex(

@@ -3,6 +3,10 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import {
+  getActiveRequestForRecipient,
+  getCarePassSummaryForOwner,
+} from "@/lib/care-pass/service";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
@@ -160,8 +164,16 @@ export default async function MyListPage({
     );
   }
 
-  const [profile, initialHistory, initialSelfBuyView] = await Promise.all([
+  const [
+    profile,
+    initialCarePass,
+    initialActiveRedemption,
+    initialHistory,
+    initialSelfBuyView,
+  ] = await Promise.all([
     getOwnerProfileSummary(actor.userId),
+    getCarePassSummaryForOwner(actor.userId),
+    getActiveRequestForRecipient(actor.userId),
     getOwnerHistory(actor.userId),
     getSelfBuyCheckoutView({
       ownerUserId: actor.userId,
@@ -222,6 +234,7 @@ export default async function MyListPage({
   const rawTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
   const initialSection =
     rawTab === "basket" ||
+    rawTab === "pass" ||
     rawTab === "details" ||
     rawTab === "link" ||
     rawTab === "cycle" ||
@@ -238,6 +251,8 @@ export default async function MyListPage({
       signOutAction={handleSignOut}
       initialSection={initialSection}
       initialProfile={profile}
+      initialCarePass={initialCarePass}
+      initialActiveRedemption={initialActiveRedemption}
       initialHistory={initialHistory}
       initialSelfBuyView={initialSelfBuyView}
       openCities={serializedOpenCities}
