@@ -19,7 +19,10 @@ export function computeCareCreditServiceFeeKobo(
       "Items subtotal must be a non-negative integer number of kobo.",
     );
   }
-  if (!Number.isInteger(params.serviceFeeMinKobo) || params.serviceFeeMinKobo < 0) {
+  if (
+    !Number.isInteger(params.serviceFeeMinKobo) ||
+    params.serviceFeeMinKobo < 0
+  ) {
     throw new RangeError(
       "Minimum service fee must be a non-negative integer number of kobo.",
     );
@@ -43,7 +46,7 @@ export function computeCareCreditServiceFeeKobo(
  * Straight-line (haversine) to road-distance multiplier used to price local
  * store-dispatched delivery allowances realistically for urban Nigerian roads.
  */
-export const ROAD_DISTANCE_MULTIPLIER = 1.35;
+export const ROAD_DISTANCE_MULTIPLIER = 1.5;
 
 /**
  * Converts a straight-line distance (km) into an estimated road distance (km),
@@ -51,7 +54,9 @@ export const ROAD_DISTANCE_MULTIPLIER = 1.35;
  */
 export function computeEstimatedRoadDistanceKm(straightLineKm: number): number {
   if (!Number.isFinite(straightLineKm) || straightLineKm < 0) {
-    throw new RangeError("Distance must be a non-negative finite number of km.");
+    throw new RangeError(
+      "Distance must be a non-negative finite number of km.",
+    );
   }
   return Math.round(straightLineKm * ROAD_DISTANCE_MULTIPLIER * 10) / 10;
 }
@@ -65,7 +70,9 @@ export function computeDeliveryAllowanceKobo(
   tiers: ReadonlyArray<DeliveryAllowanceTier>,
 ): number {
   if (!Number.isFinite(distanceKm) || distanceKm < 0) {
-    throw new RangeError("Distance must be a non-negative finite number of km.");
+    throw new RangeError(
+      "Distance must be a non-negative finite number of km.",
+    );
   }
   if (tiers.length === 0) {
     throw new RangeError("At least one delivery allowance tier is required.");
@@ -115,22 +122,40 @@ export function computePersonalShopperPricing(params: {
   } = params;
 
   if (!Number.isInteger(basketTotalKobo) || basketTotalKobo < 0) {
-    throw new RangeError("Basket total must be a non-negative integer number of kobo.");
+    throw new RangeError(
+      "Basket total must be a non-negative integer number of kobo.",
+    );
   }
   if (!Number.isInteger(minConciergeKobo) || minConciergeKobo < 0) {
-    throw new RangeError("Minimum concierge fee must be a non-negative integer number of kobo.");
+    throw new RangeError(
+      "Minimum concierge fee must be a non-negative integer number of kobo.",
+    );
   }
   if (!Number.isInteger(maxConciergeKobo) || maxConciergeKobo < 0) {
-    throw new RangeError("Maximum concierge fee must be a non-negative integer number of kobo.");
+    throw new RangeError(
+      "Maximum concierge fee must be a non-negative integer number of kobo.",
+    );
   }
   if (!Number.isInteger(deliveryFeeKobo) || deliveryFeeKobo < 0) {
-    throw new RangeError("Delivery fee must be a non-negative integer number of kobo.");
+    throw new RangeError(
+      "Delivery fee must be a non-negative integer number of kobo.",
+    );
   }
-  if (!Number.isFinite(conciergePercent) || conciergePercent < 0 || conciergePercent > 100) {
+  if (
+    !Number.isFinite(conciergePercent) ||
+    conciergePercent < 0 ||
+    conciergePercent > 100
+  ) {
     throw new RangeError("Concierge percentage must be between 0 and 100.");
   }
-  if (!Number.isFinite(storeSharePercent) || storeSharePercent < 0 || storeSharePercent > 100) {
-    throw new RangeError("Store concierge share percentage must be between 0 and 100.");
+  if (
+    !Number.isFinite(storeSharePercent) ||
+    storeSharePercent < 0 ||
+    storeSharePercent > 100
+  ) {
+    throw new RangeError(
+      "Store concierge share percentage must be between 0 and 100.",
+    );
   }
 
   const bps = Math.round(conciergePercent * 100);
@@ -232,7 +257,9 @@ export function computeServiceFeeKobo(
   tiers: ServiceFeeTiers,
 ): number {
   if (!Number.isInteger(priceKobo) || priceKobo < 0) {
-    throw new RangeError("Item price must be a non-negative integer number of kobo.");
+    throw new RangeError(
+      "Item price must be a non-negative integer number of kobo.",
+    );
   }
 
   const firstPortion = Math.min(priceKobo, tiers.firstTierLimitKobo);
@@ -295,7 +322,7 @@ export function computeCheckoutTotals(params: {
   const deliveryFeeKobo = deliveryIncluded ? params.deliveryFeeKobo : 0;
 
   const packagingCovered =
-    params.packagingCovered ?? (params.packagingFeeKobo === undefined);
+    params.packagingCovered ?? params.packagingFeeKobo === undefined;
   const packagingIncluded = !packagingCovered && lines.length > 0;
   const packagingFeeKobo = packagingIncluded ? rawPackagingFeeKobo : 0;
 

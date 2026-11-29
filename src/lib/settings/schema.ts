@@ -359,7 +359,7 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     label: "Store delivery allowance tiers",
     appliesTo: "Completed Personal Shopper deliveries",
     description:
-      "Default road-adjusted (1.35×) rider allowance tiers paid 100% to the partner store unless overridden per store.",
+      "Default road-adjusted (1.5×) rider allowance tiers paid 100% to the partner store unless overridden per store.",
   },
   riderFareAdjustmentCapKobo: {
     key: "riderFareAdjustmentCapKobo",
