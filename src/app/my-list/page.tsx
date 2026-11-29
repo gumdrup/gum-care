@@ -1,34 +1,35 @@
 import Image from "next/image";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
-import {
-  getActiveRequestForRecipient,
-  getCarePassSummaryForOwner,
-} from "@/lib/care-pass/service";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
-import { getRecipientPersonalShopperSummary } from "@/lib/personal-shopper/service";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
-import {
-  getOwnerHistory,
-  getSelfBuyCheckoutView,
-} from "@/lib/records/service";
 import { getSettings } from "@/lib/settings/service";
 import { listApprovedProductsForStores } from "@/lib/stores/products";
 import {
   findNearbyPartnerStores,
   type NearbyPartnerStoreDto,
 } from "@/lib/stores/service";
+import { BasketSectionClient } from "./BasketSectionClient";
 import {
   GuestOnboardingFlow,
   type OwnerCatalogueItem,
 } from "./GuestOnboardingFlow";
-import { MyListWorkspace } from "./MyListWorkspace";
 import styles from "./my-list.module.css";
 
 export const dynamic = "force-dynamic";
+
+const LEGACY_TAB_ROUTES: Record<string, string> = {
+  pass: "/my-list/care-pass",
+  details: "/my-list/details",
+  link: "/my-list/link",
+  cycle: "/my-list/cycle",
+  delivery: "/my-list/location",
+  history: "/my-list/history",
+  "self-buy": "/my-list/self-buy",
+};
 
 export default async function MyListPage({
   searchParams,
@@ -36,29 +37,29 @@ export default async function MyListPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  const rawTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+  if (rawTab && LEGACY_TAB_ROUTES[rawTab]) {
+    redirect(LEGACY_TAB_ROUTES[rawTab]!);
+  }
+
   const reason = Array.isArray(params.reason)
     ? params.reason[0]
     : params.reason;
 
-  const [actor, openCities, settings] = await Promise.all([
+  const [actor, settings] = await Promise.all([
     getAuthenticatedActor().catch(() => null),
-    listOpenCities(),
     getSettings(),
   ]);
 
-  const serializedOpenCities = openCities.map((c) => ({
-    name: c.name,
-    slug: c.slug,
-    countryCode: c.countryCode,
-    countryName: c.countryName,
-  }));
-
-  async function handleSignOut() {
-    "use server";
-    await signOut({ redirectTo: "/" });
-  }
-
   if (!actor) {
+    const openCities = await listOpenCities();
+    const serializedOpenCities = openCities.map((c) => ({
+      name: c.name,
+      slug: c.slug,
+      countryCode: c.countryCode,
+      countryName: c.countryName,
+    }));
+
     const catalogueEntries = await Promise.all(
       serializedOpenCities.map(async (city) => {
         const items = await listCatalogueForCity(city.slug);
@@ -165,24 +166,7 @@ export default async function MyListPage({
     );
   }
 
-  const [
-    profile,
-    initialCarePass,
-    initialActiveRedemption,
-    initialPersonalShopper,
-    initialHistory,
-    initialSelfBuyView,
-  ] = await Promise.all([
-    getOwnerProfileSummary(actor.userId),
-    getCarePassSummaryForOwner(actor.userId),
-    getActiveRequestForRecipient(actor.userId),
-    getRecipientPersonalShopperSummary(actor.userId),
-    getOwnerHistory(actor.userId),
-    getSelfBuyCheckoutView({
-      ownerUserId: actor.userId,
-      ownerEmail: actor.email,
-    }),
-  ]);
+  const profile = await getOwnerProfileSummary(actor.userId);
   const [rawCityCatalogue, nearbyResult] = await Promise.all([
     profile.citySlug && !profile.waitlistedCity
       ? listCatalogueForCity(profile.citySlug)
@@ -234,39 +218,13 @@ export default async function MyListPage({
     }),
   );
 
-  const rawTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
-  const initialSection =
-    rawTab === "basket" ||
-    rawTab === "pass" ||
-    rawTab === "details" ||
-    rawTab === "link" ||
-    rawTab === "cycle" ||
-    rawTab === "delivery" ||
-    rawTab === "history" ||
-    rawTab === "self-buy"
-      ? rawTab
-      : "basket";
-
   return (
-    <MyListWorkspace
-      userEmail={actor.email}
-      isAdmin={actor.role === "root" || actor.role === "location_admin"}
-      signOutAction={handleSignOut}
-      initialSection={initialSection}
+    <BasketSectionClient
       initialProfile={profile}
-      initialCarePass={initialCarePass}
-      initialActiveRedemption={initialActiveRedemption}
-      initialPersonalShopper={initialPersonalShopper}
-      initialHistory={initialHistory}
-      initialSelfBuyView={initialSelfBuyView}
-      openCities={serializedOpenCities}
       initialCityCatalogue={cityCatalogue}
-      initialNearbyStores={nearbyResult.stores}
       initialStoreProducts={storeCatalogueItems}
-      discoveryRadiusKm={nearbyResult.radiusKm}
+      initialNearbyStores={nearbyResult.stores}
       itemsPerListCap={settings.itemsPerList}
-      headerImageMaxSizeBytes={settings.headerImageMaxSizeBytes}
-      usernameChangeLimitDays={settings.usernameChangeLimitDays}
     />
   );
 }

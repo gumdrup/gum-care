@@ -196,12 +196,12 @@ export default async function AdminOverviewPage() {
         <div className={styles.pageHeaderRow}>
           <div>
             <h1 className={styles.pageTitle}>
-              {isRoot ? "Gumdrup Financial & Operations Overview" : "Support Overview"}
+              {isRoot ? "Overview" : "Support Overview"}
             </h1>
             <p className={styles.pageSubtitle}>
               {isRoot
-                ? "Live user growth, open care baskets, and immutable per-checkout financial ledger."
-                : "Live user activity, open care baskets, product reviews, and refunds."}
+                ? "Users, open baskets, financials, and store operations."
+                : "Users, open baskets, product reviews, and refunds."}
             </p>
           </div>
           <OverviewShortcutsModal

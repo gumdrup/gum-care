@@ -65,3 +65,134 @@ textarea {
   white-space: nowrap;
   border: 0;
 }
+
+/* Shared Gumdrup UI primitives — flat tonal surfaces, 4px corners, >=44px targets */
+.g-card {
+  background-color: var(--color-surface);
+  border-radius: var(--radius-sm);
+  padding: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.g-input {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+}
+
+.g-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.g-btn-primary,
+.g-btn-secondary {
+  min-height: var(--touch-target);
+  padding: 10px 18px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: capitalize;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.g-btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.g-btn-secondary {
+  background-color: var(--color-panel);
+  color: var(--color-text);
+}
+
+.g-btn-primary:disabled,
+.g-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.g-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px;
+  background-color: var(--color-surface);
+  border-radius: var(--radius-sm);
+}
+
+.g-tab {
+  flex: 1 1 auto;
+  min-height: var(--touch-target);
+  padding: 8px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.g-tab:hover {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+}
+
+.g-tab-active {
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-weight: 700;
+}
+
+.g-badge,
+.g-badge-ok,
+.g-badge-warn {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.g-badge {
+  background-color: var(--color-bg);
+  color: var(--color-text-muted);
+}
+
+.g-badge-ok {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.g-badge-warn {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}

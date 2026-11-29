@@ -169,7 +169,7 @@ export function SelfBuyClient({
               View your care history
             </button>
           ) : (
-            <Link href="/my-list?tab=history" className={styles.primaryLink}>
+            <Link href="/my-list/history" className={styles.primaryLink}>
               View your care history
             </Link>
           )}
@@ -272,9 +272,8 @@ export function SelfBuyClient({
             </span>
           </div>
           <p className={styles.muted}>
-            Opt in for one gentle email before your cycle gifting window closes
-            if your basket still has uncovered items. No card is stored and
-            nothing is ever charged automatically.
+            One gentle nudge before your cutoff if items remain uncovered. Never
+            auto-charged.
           </p>
 
           <label className={styles.toggleRow}>
@@ -289,10 +288,7 @@ export function SelfBuyClient({
                 )
               }
             />
-            <span>
-              Remind me before my cycle if my basket still has uncovered items so
-              I can set aside Care Credits myself
-            </span>
+            <span>Remind me before my cycle</span>
           </label>
 
           {reminderOptedIn && (
@@ -305,9 +301,7 @@ export function SelfBuyClient({
                   handleToggleReminder(true, e.target.checked)
                 }
               />
-              <span>
-                Also send a WhatsApp reminder to my saved phone number
-              </span>
+              <span>Also send on WhatsApp</span>
             </label>
           )}
 

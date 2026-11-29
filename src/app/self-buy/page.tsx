@@ -39,9 +39,9 @@ export default async function SelfBuyPage({
     }
   }
 
-  // Signed-in owner without a foreign token goes straight to the instant tab inside /my-list.
+  // Signed-in owner without a foreign token goes straight to /my-list/self-buy.
   if (actor && (!ownerUserId || actor.userId === ownerUserId)) {
-    redirect("/my-list?tab=self-buy");
+    redirect("/my-list/self-buy");
   }
 
   if (!ownerUserId || !ownerEmail) {
@@ -56,7 +56,7 @@ export default async function SelfBuyPage({
                 your care basket.
               </p>
               <Link
-                href="/auth/signin?callbackUrl=/my-list?tab=self-buy"
+                href="/auth/signin?callbackUrl=/my-list/self-buy"
                 className={styles.primaryLink}
               >
                 Sign in to Gumdrup
@@ -66,7 +66,7 @@ export default async function SelfBuyPage({
         </div>
       );
     }
-    redirect("/auth/signin?callbackUrl=/my-list?tab=self-buy");
+    redirect("/auth/signin?callbackUrl=/my-list/self-buy");
   }
 
   const view = await getSelfBuyCheckoutView({ ownerUserId, ownerEmail });

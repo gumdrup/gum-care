@@ -57,7 +57,7 @@ export async function runSaveAccountAction(
     const actor = await requireActor({}, deps.auth);
     await saveAccountDetails(actor.userId, input, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile };
   } catch (error) {
     return mapError(error);
@@ -76,7 +76,7 @@ export async function runClaimUsernameAction(
       deps.profile,
     );
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile, previousUsername: result.previousUsername };
   } catch (error) {
     return mapError(error);
@@ -91,7 +91,7 @@ export async function runSaveCycleAction(
     const actor = await requireActor({}, deps.auth);
     await saveCycleDetails(actor.userId, input, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile };
   } catch (error) {
     return mapError(error);
@@ -118,7 +118,7 @@ export async function runSaveCityAddressAction(
       deps.profile,
     );
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile, cityResult };
   } catch (error) {
     return mapError(error);
@@ -133,7 +133,7 @@ export async function runSaveWishlistAction(
     const actor = await requireActor({}, deps.auth);
     await saveWishlistSelection(actor.userId, selections, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile };
   } catch (error) {
     return mapError(error);
@@ -152,8 +152,7 @@ export async function runSaveBasketFundingAction(
     await saveBasketFundingPreferences(actor.userId, input, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
     if (!deps.profile?.store) {
-      revalidatePath("/my-list");
-      revalidatePath("/my-list/history");
+      revalidatePath("/my-list", "layout");
     }
     return { ok: true, profile };
   } catch (error) {
@@ -241,7 +240,7 @@ export async function runCompleteOnboardingAction(
     );
 
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
-    if (!deps.profile?.store) revalidatePath("/my-list");
+    if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile };
   } catch (error) {
     return mapError(error);

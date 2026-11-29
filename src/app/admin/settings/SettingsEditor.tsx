@@ -9,10 +9,7 @@ import {
   type AppSettings,
   type SettingKey,
 } from "@/lib/settings/schema";
-import {
-  saveSettingsAction,
-  type SerializedAuditEntry,
-} from "./actions";
+import { saveSettingsAction, type SerializedAuditEntry } from "./actions";
 import styles from "./settings.module.css";
 
 interface SettingsEditorProps {
@@ -257,7 +254,11 @@ export function SettingsEditor({
       )}
 
       {/* Settings Tabs */}
-      <div className={styles.tabBar} role="tablist" aria-label="Settings sections">
+      <div
+        className={styles.tabBar}
+        role="tablist"
+        aria-label="Settings sections"
+      >
         {(
           [
             { id: "pricing", label: "Pricing & Payouts" },
@@ -294,11 +295,6 @@ export function SettingsEditor({
                     </h2>
                     <span className={styles.appliesTag}>New contributions</span>
                   </div>
-                  <p className={styles.cardDesc}>
-                    100% of every gifted item subtotal converts into Care Credits
-                    (0% taken from partner stores, ₦0 packaging/delivery fees).
-                    Contributors pay this service charge with a minimum floor.
-                  </p>
 
                   <div className={styles.fieldGrid}>
                     <div className={styles.field}>
@@ -352,16 +348,13 @@ export function SettingsEditor({
                     </h2>
                     <span className={styles.appliesTag}>New upgrades</span>
                   </div>
-                  <p className={styles.cardDesc}>
-                    Concierge is charged as a percentage of her full basket
-                    (bounded by the floor &amp; cap) and split proportionally
-                    between the Partner Store and Gumdrup. Distance delivery
-                    passes 100% to the store.
-                  </p>
 
                   <div className={styles.fieldGrid}>
                     <div className={styles.field}>
-                      <label htmlFor="ps-concierge-pct" className={styles.label}>
+                      <label
+                        htmlFor="ps-concierge-pct"
+                        className={styles.label}
+                      >
                         Customer concierge rate (% of basket)
                       </label>
                       <input
@@ -403,7 +396,10 @@ export function SettingsEditor({
                     </div>
 
                     <div className={styles.field}>
-                      <label htmlFor="ps-concierge-min" className={styles.label}>
+                      <label
+                        htmlFor="ps-concierge-min"
+                        className={styles.label}
+                      >
                         Minimum concierge floor (₦)
                       </label>
                       <input
@@ -423,7 +419,10 @@ export function SettingsEditor({
                     </div>
 
                     <div className={styles.field}>
-                      <label htmlFor="ps-concierge-max" className={styles.label}>
+                      <label
+                        htmlFor="ps-concierge-max"
+                        className={styles.label}
+                      >
                         Maximum concierge cap (₦, 0 = uncapped)
                       </label>
                       <input
@@ -499,7 +498,10 @@ export function SettingsEditor({
                         : 0;
                     const gumdrupRatioPct = 100 - storeRatioPct;
                     return (
-                      <p className={styles.cardDesc} style={{ marginTop: "10px" }}>
+                      <p
+                        className={styles.cardDesc}
+                        style={{ marginTop: "10px" }}
+                      >
                         <strong>Live proportional split:</strong> Store keeps{" "}
                         {storeRatioPct}% (
                         {formatKobo(floorPreview.storeConciergeShareKobo)}
@@ -569,7 +571,9 @@ export function SettingsEditor({
                               ...prev,
                               deliveryAllowanceTiers:
                                 prev.deliveryAllowanceTiers.map((t, i) =>
-                                  i === idx ? { ...t, maxKm: e.target.value } : t,
+                                  i === idx
+                                    ? { ...t, maxKm: e.target.value }
+                                    : t,
                                 ),
                             }))
                           }

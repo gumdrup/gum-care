@@ -341,11 +341,16 @@
   min-height: 48px;
   padding: 12px 14px;
   background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
+  border: none;
   border-radius: 4px;
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: 0.95rem;
+}
+
+.input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
 }
 
 .prefixInput {
@@ -353,13 +358,19 @@
   align-items: center;
   gap: var(--space-2);
   background-color: var(--color-bg);
-  border: 1px solid var(--color-border);
+  border: none;
   border-radius: 4px;
   padding-left: 14px;
 }
 
+.prefixInput:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
 .prefixInput .input {
   border: none;
+  outline: none;
 }
 
 .prefix {
@@ -1375,5 +1386,271 @@
 @media (min-width: 640px) {
   .nearbyList {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Store-grouped basket browser */
+
+.storeBrowserWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.storeBrowserViewport {
+  overflow-x: hidden;
+}
+
+.storeBrowserPane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+@keyframes slideFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideFromLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes toastSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.slideFromRight {
+  animation: slideFromRight 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.slideFromLeft {
+  animation: slideFromLeft 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.storeDirectoryHint {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.storeDirectoryGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.storeDirCard {
+  width: 100%;
+  min-height: 64px;
+  padding: 16px 18px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: background-color 140ms ease;
+}
+
+.storeDirCard:hover {
+  background-color: var(--color-panel);
+}
+
+.storeDirCardPicked {
+  background-color: var(--color-panel);
+}
+
+.storeDirMain {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.storeDirName {
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--color-text);
+  line-height: 1.3;
+}
+
+.storeDirMeta {
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  line-height: 1.35;
+}
+
+.storeDirRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.storeDirPickedPill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 4px;
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.storeDirChevron {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-accent-link);
+}
+
+.storeCatalogueHeader {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.backToStoresBtn {
+  min-height: var(--touch-target);
+  padding: 8px 14px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.backToStoresBtn:hover {
+  background-color: var(--color-panel);
+}
+
+.storeCatalogueInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.storeCatalogueTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.storeCatalogueTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.3rem;
+  font-weight: 500;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.storeCatalogueMeta {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--color-text-muted);
+}
+
+.multiStoreToastWrap {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 20px;
+  z-index: 60;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.multiStoreToast {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 540px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 4px;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  animation: toastSlideUp 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.multiStoreToastText {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.multiStoreToastClose {
+  flex-shrink: 0;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-warning-text);
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.multiStoreToastClose:hover {
+  background-color: var(--color-panel);
+}
+
+@media (min-width: 640px) {
+  .storeDirectoryGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slideFromRight,
+  .slideFromLeft,
+  .multiStoreToast {
+    animation: none;
   }
 }

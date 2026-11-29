@@ -273,8 +273,7 @@ export function PartnerDeliveriesTab({
     <div className={styles.stack}>
       <div className={styles.cardTop}>
         <p className={styles.subtitle}>
-          Shared store queue — any authorised staff member can claim and fulfil
-          paid Personal Shopper orders.
+          Shared store delivery queue.
         </p>
         <button
           type="button"
@@ -282,7 +281,7 @@ export function PartnerDeliveriesTab({
           disabled={isPending}
           onClick={handleRefresh}
         >
-          {isPending ? "Refreshing…" : "Refresh queue"}
+          {isPending ? "Refreshing…" : "Refresh"}
         </button>
       </div>
 

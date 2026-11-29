@@ -236,9 +236,7 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
       <section className={styles.card}>
         <h2 className={styles.sectionTitle}>Delete my list and data</h2>
         <p className={styles.muted}>
-          Permanently removes your care list, private address, phone number, cycle
-          dates, and profile details. Past payment totals stay anonymised only as
-          required for accounting.
+          Permanently deletes your list, address, phone, and cycle dates.
         </p>
 
         {!showDeleteBox ? (

@@ -42,6 +42,8 @@ interface BasketItemGridProps {
   /** Product IDs dynamically covered by rollover credits (editable/unlocked). */
   rolloverCoveredIds?: string[];
   maxItems: number;
+  /** Hide the per-card store badge when browsing inside a single store's catalogue. */
+  hideStorePill?: boolean;
   onChange: (nextMap: Record<string, string | null>) => void;
   onQuantityChange?: (productId: string, nextQuantity: number) => void;
   onLimitError: (message: string) => void;
@@ -56,6 +58,7 @@ export function BasketItemGrid({
   lockedPaidIds = [],
   rolloverCoveredIds = [],
   maxItems,
+  hideStorePill = false,
   onChange,
   onQuantityChange,
   onLimitError,
@@ -250,9 +253,12 @@ export function BasketItemGrid({
                         </span>
                       )}
                     </div>
-                    {(item.storeName || item.categoryName || isLockedPaid || isRolloverCovered) && (
+                    {((!hideStorePill && item.storeName) ||
+                      item.categoryName ||
+                      isLockedPaid ||
+                      isRolloverCovered) && (
                       <div className={styles.productMetaRow}>
-                        {item.storeName && (
+                        {!hideStorePill && item.storeName && (
                           <span className={styles.productStorePill}>
                             {item.storeName}
                           </span>

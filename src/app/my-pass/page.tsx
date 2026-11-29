@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export default async function MyPassRedirectPage() {
   const actor = await getAuthenticatedActor();
   if (!actor) {
-    redirect("/auth/signin?callbackUrl=/my-list?tab=pass");
+    redirect("/auth/signin?callbackUrl=/my-list/care-pass");
   }
-  redirect("/my-list?tab=pass");
+  redirect("/my-list/care-pass");
 }

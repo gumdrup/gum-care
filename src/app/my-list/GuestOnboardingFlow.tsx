@@ -16,10 +16,10 @@ import {
   parseAndValidatePhone,
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
-import { analyzeBasketStores } from "@/lib/stores/basket";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
-import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
+import type { OwnerCatalogueItem } from "./BasketItemGrid";
+import { StoreBasketBrowser } from "./StoreBasketBrowser";
 import styles from "./my-list.module.css";
 
 export const ONBOARDING_DRAFT_STORAGE_KEY = "gumdrup-onboarding-draft";
@@ -68,7 +68,6 @@ export function GuestOnboardingFlow({
     {},
   );
   const [quantityMap, setQuantityMap] = useState<Record<string, number>>({});
-  const [storeFilter, setStoreFilter] = useState<string>("all");
   const selectedProductIds = Object.keys(selectedMap);
   const [basketFundingMode, setBasketFundingMode] =
     useState<BasketFundingMode>("friends_family");
@@ -97,38 +96,15 @@ export function GuestOnboardingFlow({
   const availableItems =
     nearbyStoreProducts.length > 0 ? nearbyStoreProducts : fallbackCityItems;
 
-  const storeFilterOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const item of nearbyStoreProducts) {
-      if (item.storeId && item.storeName) {
-        map.set(item.storeId, item.storeName);
-      }
-    }
-    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
-  }, [nearbyStoreProducts]);
-
-  const visibleItems = useMemo(() => {
-    if (storeFilter === "all") return availableItems;
-    return availableItems.filter((item) => item.storeId === storeFilter);
-  }, [availableItems, storeFilter]);
-
   const itemById = useMemo(
     () => new Map(availableItems.map((item) => [item.id, item])),
     [availableItems],
   );
 
-  const basketStoreAnalysis = useMemo(() => {
-    const selectedStoreEntries = selectedProductIds.map((productId) => ({
-      storeId: itemById.get(productId)?.storeId ?? null,
-    }));
-    return analyzeBasketStores(selectedStoreEntries);
-  }, [itemById, selectedProductIds]);
-
   async function handleLocationSelect(place: ResolvedPlace | null) {
     setSelectedLocation(place);
     setErrorMessage(null);
     setStatusMessage(null);
-    setStoreFilter("all");
     if (!place) {
       setNearbyStores([]);
       setNearbyStoreProducts([]);
@@ -621,17 +597,17 @@ export function GuestOnboardingFlow({
                   {
                     value: "me",
                     title: "Me",
-                    desc: "Just for you. Keeps your public link private and pauses friend reminders.",
+                    desc: "Private basket — only you fund it.",
                   },
                   {
                     value: "friends_family",
                     title: "Friends / Family",
-                    desc: "Share your link so loved ones can gift items from your basket.",
+                    desc: "Share your link for loved ones to gift.",
                   },
                   {
                     value: "both",
                     title: "Both",
-                    desc: "Friends & family can gift items, and you can fill any unpaid gaps.",
+                    desc: "Loved ones gift, and you can top up gaps.",
                   },
                 ] as const
               ).map((option) => {
@@ -670,11 +646,10 @@ export function GuestOnboardingFlow({
                     }
                   />
                   <span>
-                    <strong>Remind me to top up before my cycle</strong>
+                    <strong>Remind me before my cycle</strong>
                     <span className={styles.reminderSub}>
-                      Sends one gentle email before your gifting window closes
-                      if your basket still has uncovered items. No card stored
-                      and never auto-charged.
+                      One gentle email if items remain uncovered. Never
+                      auto-charged.
                     </span>
                   </span>
                 </label>
@@ -682,78 +657,39 @@ export function GuestOnboardingFlow({
             )}
           </div>
 
-          {storeFilterOptions.length > 1 && (
-            <div
-              className={styles.filterBar}
-              role="group"
-              aria-label="Filter by store"
-            >
-              <button
-                type="button"
-                className={`${styles.filterChip} ${storeFilter === "all" ? styles.filterChipActive : ""}`}
-                onClick={() => setStoreFilter("all")}
-              >
-                All nearby stores ({nearbyStoreProducts.length})
-              </button>
-              {storeFilterOptions.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className={`${styles.filterChip} ${storeFilter === opt.id ? styles.filterChipActive : ""}`}
-                  onClick={() => setStoreFilter(opt.id)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {basketStoreAnalysis.isMultiStore && (
-            <div role="status" className={styles.multiStoreNotice}>
-              <strong>
-                Items from {basketStoreAnalysis.storeIds.length} partner stores
-                selected
-              </strong>
-              <span>
-                Shopping across multiple stores means you&apos;ll need to visit
-                each store in person to pick up your items. Optional Personal
-                Shopper &amp; Delivery is automatically disabled for multi-store
-                baskets.
-              </span>
-            </div>
-          )}
-
-          {visibleItems.length > 0 ? (
-            <BasketItemGrid
-              items={visibleItems}
-              cityName={selectedLocation.city}
-              selectedMap={selectedMap}
-              quantityMap={quantityMap}
-              maxItems={itemsPerListCap}
-              onChange={(nextMap) => {
-                setErrorMessage(null);
-                setSelectedMap(nextMap);
-                setQuantityMap((prev) => {
-                  const nextQty: Record<string, number> = {};
-                  for (const id of Object.keys(nextMap)) {
-                    nextQty[id] = prev[id] ?? 1;
-                  }
-                  return nextQty;
-                });
-              }}
-              onQuantityChange={(productId, nextQty) => {
-                setErrorMessage(null);
-                setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
-              }}
-              onLimitError={(msg) => setErrorMessage(msg)}
-            />
-          ) : (
-            <p className={styles.hint}>
-              Partner stores near {selectedLocation.area} are still adding
-              products. You can finish setting up your link now and add items
-              anytime from My Basket.
-            </p>
-          )}
+          <StoreBasketBrowser
+            key={selectedLocation.formattedAddress}
+            storeProducts={nearbyStoreProducts}
+            fallbackCatalogue={fallbackCityItems}
+            nearbyStores={nearbyStores}
+            cityName={selectedLocation.city}
+            selectedMap={selectedMap}
+            quantityMap={quantityMap}
+            maxItems={itemsPerListCap}
+            onChange={(nextMap) => {
+              setErrorMessage(null);
+              setSelectedMap(nextMap);
+              setQuantityMap((prev) => {
+                const nextQty: Record<string, number> = {};
+                for (const id of Object.keys(nextMap)) {
+                  nextQty[id] = prev[id] ?? 1;
+                }
+                return nextQty;
+              });
+            }}
+            onQuantityChange={(productId, nextQty) => {
+              setErrorMessage(null);
+              setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
+            }}
+            onLimitError={(msg) => setErrorMessage(msg)}
+            emptyState={
+              <p className={styles.hint}>
+                Partner stores near {selectedLocation.area} are still adding
+                products. You can finish setting up your link now and add items
+                anytime from My Basket.
+              </p>
+            }
+          />
 
           <div className={styles.rowActions}>
             <button

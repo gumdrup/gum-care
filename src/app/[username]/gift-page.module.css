@@ -517,6 +517,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   font-size: 0.94rem;
+  font-weight: 700;
 }
 
 .totalRow dt {
@@ -537,6 +538,7 @@
 }
 .feeItems {
   font-size: 14px;
+  font-weight: 700;
 }
 
 .whyButton {

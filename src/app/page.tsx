@@ -257,9 +257,9 @@ export default async function HomePage() {
               Care baskets made to feel <em>soft</em> &amp; supported.
             </h1>
             <p className={styles.heroLead}>
-              Curate your essentials from partner stores near you, share one
-              link with the people who love you, and redeem in seconds with your
-              Gumdrup Care Pass — or book a Personal Shopper to your door.
+              Build your monthly period-care basket from nearby partner stores,
+              share one link, and redeem with your Care Pass — or book doorstep
+              delivery.
             </p>
             <div className={styles.heroActions}>
               <Link href="/my-list" className={styles.heroButton}>
@@ -422,8 +422,7 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Gifted with love</h3>
               <p className={styles.columnText}>
-                Share one personal link so loved ones can fund items and leave a
-                kind digital note.
+                Share one link so loved ones can fund items and leave a note.
               </p>
             </div>
 
@@ -433,19 +432,17 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
-                Got a stipend or extra cash? Earmark items into your Care
-                Credits early so everything is safely waiting when your cycle
-                arrives.
+                Earmark Care Credits early so everything is ready when your
+                cycle starts.
               </p>
             </div>
 
             <div className={styles.columnBlock}>
               <span className={styles.microLabelAccent}>Personal Shopper</span>
-              <h3 className={styles.columnTitle}>Optional doorstep delivery</h3>
+              <h3 className={styles.columnTitle}>Doorstep delivery</h3>
               <p className={styles.columnText}>
-                Rather stay in? You or a loved one can add Personal Shopper
-                &amp; Delivery on any single-store basket and have a store
-                concierge deliver to your door.
+                Optional store concierge shopping and delivery on single-store
+                baskets.
               </p>
             </div>
           </div>
@@ -496,8 +493,7 @@ export default async function HomePage() {
                 <DelicateBow tone="peach" />
                 <span className={styles.microLabel}>Step one</span>
                 <p className={styles.stepText}>
-                  Enter your location to browse partner stores near you and
-                  curate your care basket.
+                  Pick essentials from partner stores near you.
                 </p>
               </li>
 
@@ -505,8 +501,7 @@ export default async function HomePage() {
                 <DelicateBow tone="pink" />
                 <span className={styles.microLabel}>Step two</span>
                 <p className={styles.stepText}>
-                  Share your link with loved ones—or set aside Care Credits for
-                  yourself anytime before your cycle window closes.
+                  Share your link—or pre-fund Care Credits yourself.
                 </p>
               </li>
 
@@ -514,8 +509,8 @@ export default async function HomePage() {
                 <DelicateBow tone="lavender" />
                 <span className={styles.microLabel}>Step three</span>
                 <p className={styles.stepText}>
-                  Redeem in 15 seconds with your Care Pass QR &amp; 4-digit PIN
-                  at any partner store—or let a Personal Shopper deliver.
+                  Redeem in-store with your Care Pass, or book doorstep
+                  delivery.
                 </p>
               </li>
             </ol>

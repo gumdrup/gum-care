@@ -45,10 +45,10 @@
   --color-warning-text: #8a5a00;
   --color-warning-bg: #fbeccb;
 
-  /* Radii */
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
+  /* Radii (crisp editorial corners across cards, inputs, buttons, and tabs) */
+  --radius-sm: 4px;
+  --radius-md: 4px;
+  --radius-lg: 4px;
   --radius-pill: 9999px;
 
   /* Spacing scale */

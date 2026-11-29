@@ -286,9 +286,8 @@ export function CarePassPanel({
             {formatKobo(pass.availableKobo)}
           </p>
           <p className={styles.hint}>
-            Show this QR code or 6-character code at any participating Gumdrup
-            partner store. Once the cashier enters your till total, a single-use
-            4-digit PIN appears right here to confirm.
+            Show this QR or 6-character code at any partner store, then read the
+            4-digit PIN to the cashier.
           </p>
 
           <div className={styles.metricsRow}>
@@ -299,39 +298,21 @@ export function CarePassPanel({
               </span>
             </div>
             <div>
-              <span className={styles.microLabel}>Rolled from last cycle</span>
+              <span className={styles.microLabel}>Rolled over</span>
               <span className={styles.metricVal}>
                 {formatKobo(pass.rolledInKobo)}
               </span>
             </div>
             <div>
-              <span className={styles.microLabel}>Redeemed so far</span>
+              <span className={styles.microLabel}>Redeemed</span>
               <span className={styles.metricVal}>
                 {formatKobo(pass.redeemedKobo)}
               </span>
             </div>
             <div>
               <span className={styles.microLabel}>Status</span>
-              <span className={styles.metricVal}>Ready at any partner</span>
+              <span className={styles.metricVal}>Ready in-store</span>
             </div>
-          </div>
-
-          <p className={styles.listeningNote}>
-            Listening automatically for till requests while this pass is open.
-          </p>
-
-          <div className={styles.transparencyNotes}>
-            <p className={styles.hint}>
-              <strong>Brand &amp; item flexibility:</strong> If a chosen brand
-              or item isn&apos;t available in-store, you&apos;re free to pick
-              another brand or self-care item you love with your Care Credits.
-            </p>
-            <p className={styles.hint}>
-              <strong>Partial basket top-up:</strong> If your full basket
-              isn&apos;t covered before your cycle starts, you can still redeem
-              everything funded so far and simply cover any remaining balance at
-              the counter.
-            </p>
           </div>
         </div>
       </section>
@@ -339,7 +320,7 @@ export function CarePassPanel({
       <section className={styles.storesCard} aria-label="Personal Shopper & Delivery">
         <div className={styles.shopperHeader}>
           <div>
-            <span className={styles.microLabel}>Optional delivery upgrade</span>
+            <span className={styles.microLabel}>Optional delivery</span>
             <h2 className={styles.cardTitle}>Personal Shopper &amp; Delivery</h2>
           </div>
           {initialPersonalShopper.alreadyCovered &&
@@ -356,21 +337,18 @@ export function CarePassPanel({
 
         {initialPersonalShopper.alreadyCovered ? (
           <p className={styles.hint}>
-            Personal Shopper &amp; Delivery is booked for this cycle
+            Booked for this cycle
             {initialPersonalShopper.storeName
               ? ` with ${initialPersonalShopper.storeName}`
               : ""}
-            . A store rep will call or WhatsApp you to confirm your drop-off
-            address, shop your basket with your Care Credits, and deliver right
-            to your door.
+            . A store concierge will reach out to confirm delivery.
           </p>
         ) : initialPersonalShopper.eligible ? (
           <>
             <p className={styles.hint}>
-              Rather stay in? A dedicated concierge at{" "}
-              <strong>{initialPersonalShopper.storeName}</strong> can shop your
-              funded basket with your Care Credits and deliver it straight to
-              your doorstep. Friends can also cover this on your shareable link.
+              Have a concierge at{" "}
+              <strong>{initialPersonalShopper.storeName}</strong> shop and
+              deliver your basket to your door.
             </p>
             <dl className={styles.shopperBreakdown}>
               <div className={styles.shopperBreakdownRow}>
@@ -400,35 +378,31 @@ export function CarePassPanel({
               >
                 {bookingShopper
                   ? "Starting checkout…"
-                  : `Book Personal Shopper myself · ${formatKobo(initialPersonalShopper.feeKobo)}`}
+                  : `Book Personal Shopper · ${formatKobo(initialPersonalShopper.feeKobo)}`}
               </button>
             </div>
           </>
         ) : initialPersonalShopper.reason === "multi_store" ? (
           <p className={styles.hint}>
-            Your basket currently spans multiple partner stores. Personal
-            Shopper &amp; Delivery is available when all items in your basket
-            come from a single partner store.
+            Available only when all basket items are from one partner store.
           </p>
         ) : (
           <p className={styles.hint}>
-            Add items from a partner store to your basket to unlock optional
-            Personal Shopper &amp; Delivery.
+            Add items from a partner store to unlock doorstep delivery.
           </p>
         )}
       </section>
 
       <section className={styles.storesCard}>
-        <h2 className={styles.cardTitle}>Participating partner stores near you</h2>
+        <h2 className={styles.cardTitle}>Partner stores near you</h2>
         <p className={styles.hint}>
-          Your Care Pass works at any participating store — even if your basket
-          was curated somewhere else (prices may vary between stores).
+          Redeem at any participating store — prices may vary by branch.
         </p>
 
         {nearbyStores.length === 0 ? (
           <p className={styles.hint}>
-            No active partner stores within your radius yet. Visit Location
-            &amp; Stores to update your area or request your favourite store.
+            No partner stores within your radius yet. Update your area in
+            Location &amp; Stores.
           </p>
         ) : (
           <div className={styles.storesGrid}>

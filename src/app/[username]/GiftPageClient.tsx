@@ -360,7 +360,6 @@ export function GiftPageClient({
                 Gifting closes{" "}
                 <strong>{formatCalendarDate(data.giftingCutoffDate)}</strong>
               </span>
-              <span aria-hidden="true">·</span>
             </div>
 
             {data.nextPackageNotice && (
@@ -664,10 +663,9 @@ export function GiftPageClient({
 
                       {showFeeWhy && (
                         <div className={styles.whyBox}>
-                          100% of your item subtotal goes into her Care Credits
-                          (0% commission taken from partner stores, ₦0 packaging
-                          or delivery fees). This small service charge covers
-                          payment processing and running Gumdrup.
+                          100% of your basket total goes into her Care Credits.
+                          This small fee covers payment processing and running
+                          Gumdrup.
                         </div>
                       )}
                     </>
@@ -693,8 +691,10 @@ export function GiftPageClient({
                   )}
 
                   <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
-                    <dt>Total</dt>
-                    <dd>{formatKobo(displayTotalKobo)}</dd>
+                    <dt className={styles.totalItems}>Total</dt>
+                    <dd className={styles.totalItems}>
+                      {formatKobo(displayTotalKobo)}
+                    </dd>
                   </div>
                 </dl>
 
@@ -806,8 +806,8 @@ export function GiftPageClient({
                       className={styles.checkbox}
                     />
                     <span>
-                      Remind me before {data.displayName}&apos;s next cycle so I
-                      can gift again. You can unsubscribe anytime.
+                      Remind me before {data.displayName}&apos;s next cycle
+                      (unsubscribe anytime)
                     </span>
                   </label>
 

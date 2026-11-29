@@ -1,9 +1,19 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
+import { completeOnboardingAction } from "./actions";
+import { ONBOARDING_DRAFT_STORAGE_KEY } from "./GuestOnboardingFlow";
 import styles from "./my-list.module.css";
 
 export type ListSectionKey =
@@ -16,54 +26,122 @@ export type ListSectionKey =
   | "history"
   | "self-buy";
 
-const PRIMARY_NAV: Array<{ key: ListSectionKey; label: string }> = [
-  { key: "basket", label: "My Basket" },
-  { key: "pass", label: "Care Pass" },
-  { key: "details", label: "Details" },
-  { key: "link", label: "My Link" },
-  { key: "cycle", label: "Cycle" },
-  { key: "delivery", label: "Location & Stores" },
-];
-
-const MOBILE_PILL_LABELS: Record<ListSectionKey, string> = {
-  basket: "My Basket",
-  pass: "Care Pass",
-  details: "Details",
-  link: "My Link",
-  cycle: "Cycle",
-  delivery: "Location & Stores",
-  history: "Past Baskets",
-  "self-buy": "Set aside",
-};
-
-interface OwnerWorkspaceShellProps {
-  activeKey: ListSectionKey;
+interface SectionMeta {
+  key: ListSectionKey;
+  href: string;
+  label: string;
+  mobilePill: string;
   title: string;
   subtitle: string;
+}
+
+const ALL_SECTIONS: SectionMeta[] = [
+  {
+    key: "basket",
+    href: "/my-list",
+    label: "My Basket",
+    mobilePill: "My Basket",
+    title: "My Basket",
+    subtitle: "Pick items for your monthly care basket.",
+  },
+  {
+    key: "pass",
+    href: "/my-list/care-pass",
+    label: "Care Pass",
+    mobilePill: "Care Pass",
+    title: "Care Pass",
+    subtitle: "Redeem Care Credits in-store or book doorstep delivery.",
+  },
+  {
+    key: "details",
+    href: "/my-list/details",
+    label: "Details",
+    mobilePill: "Details",
+    title: "Details",
+    subtitle: "Name, private phone, and optional header banner.",
+  },
+  {
+    key: "link",
+    href: "/my-list/link",
+    label: "My Link",
+    mobilePill: "My Link",
+    title: "My Link",
+    subtitle: "Share or update your Gumdrup link.",
+  },
+  {
+    key: "cycle",
+    href: "/my-list/cycle",
+    label: "Cycle",
+    mobilePill: "Cycle",
+    title: "Cycle",
+    subtitle: "Private dates used to time your gifting cutoff.",
+  },
+  {
+    key: "delivery",
+    href: "/my-list/location",
+    label: "Location & Stores",
+    mobilePill: "Location & Stores",
+    title: "Location & Stores",
+    subtitle: "Your private area and nearby partner stores.",
+  },
+  {
+    key: "history",
+    href: "/my-list/history",
+    label: "Past Baskets & Notes",
+    mobilePill: "Past Baskets",
+    title: "Past Baskets & Notes",
+    subtitle: "Funded cycles, gift notes, and privacy controls.",
+  },
+  {
+    key: "self-buy",
+    href: "/my-list/self-buy",
+    label: "Set aside for myself",
+    mobilePill: "Set aside",
+    title: "Set aside for myself",
+    subtitle: "Pre-fund items into your Care Credits anytime.",
+  },
+];
+
+const PRIMARY_SECTIONS = ALL_SECTIONS.slice(0, 6);
+
+function resolveSectionFromPathname(pathname: string): SectionMeta {
+  const clean = pathname.replace(/\/+$/, "") || "/my-list";
+  const matched = ALL_SECTIONS.find(
+    (section) => section.href !== "/my-list" && clean.startsWith(section.href),
+  );
+  return matched ?? ALL_SECTIONS[0]!;
+}
+
+interface OwnerWorkspaceShellProps {
   userName: string;
   userEmail: string;
   isAdmin: boolean;
   readyForSelfBuy?: boolean;
   basketCountLabel?: string;
-  onSelectSection: (key: ListSectionKey) => void;
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }
 
 export function OwnerWorkspaceShell({
-  activeKey,
-  title,
-  subtitle,
   userName,
   userEmail,
   isAdmin,
   readyForSelfBuy = true,
   basketCountLabel,
-  onSelectSection,
   signOutAction,
   children,
 }: OwnerWorkspaceShellProps) {
+  const pathname = usePathname();
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [onboardingNotice, setOnboardingNotice] = useState<{
+    kind: "ok" | "error";
+    text: string;
+  } | null>(null);
+  const [, startTransition] = useTransition();
+  const hydratedDraftRef = useRef(false);
+
+  const activeMeta = resolveSectionFromPathname(pathname);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -74,10 +152,45 @@ export function OwnerWorkspaceShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
 
-  function handleSelect(key: ListSectionKey) {
-    onSelectSection(key);
-    setDrawerOpen(false);
-  }
+  // If the user just completed guest onboarding and signed up, publish their draft automatically.
+  useEffect(() => {
+    if (hydratedDraftRef.current) return;
+    hydratedDraftRef.current = true;
+
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(ONBOARDING_DRAFT_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+
+    let draft: OnboardingDraftPayload;
+    try {
+      draft = JSON.parse(raw) as OnboardingDraftPayload;
+    } catch {
+      sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await completeOnboardingAction(draft);
+      sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+      if (!res.ok) {
+        setOnboardingNotice({ kind: "error", text: res.error });
+        return;
+      }
+      setOnboardingNotice({
+        kind: "ok",
+        text:
+          res.profile.basketFundingMode === "me"
+            ? "Your Gumdrup basket is saved and ready!"
+            : "Your Gumdrup list is live and ready to share!",
+      });
+      router.replace("/my-list");
+      router.refresh();
+    });
+  }, [router]);
 
   return (
     <div className={styles.workspaceShell}>
@@ -116,7 +229,7 @@ export function OwnerWorkspaceShell({
           />
         </Link>
 
-        <span className={styles.sectionPill}>{MOBILE_PILL_LABELS[activeKey]}</span>
+        <span className={styles.sectionPill}>{activeMeta.mobilePill}</span>
       </header>
 
       {drawerOpen && (
@@ -180,19 +293,19 @@ export function OwnerWorkspaceShell({
           <nav className={styles.sidebarNav}>
             <div className={styles.navGroup}>
               <span className={styles.navGroupLabel}>My list</span>
-              {PRIMARY_NAV.map((section) => {
-                const isActive = activeKey === section.key;
+              {PRIMARY_SECTIONS.map((section) => {
+                const isActive = activeMeta.key === section.key;
                 return (
-                  <button
+                  <Link
                     key={section.key}
-                    type="button"
+                    href={section.href}
                     aria-current={isActive ? "page" : undefined}
                     className={
                       isActive
                         ? `${styles.sidebarLink} ${styles.sidebarLinkActive}`
                         : styles.sidebarLink
                     }
-                    onClick={() => handleSelect(section.key)}
+                    onClick={() => setDrawerOpen(false)}
                   >
                     <span>{section.label}</span>
                     {section.key === "basket" && basketCountLabel && (
@@ -200,38 +313,40 @@ export function OwnerWorkspaceShell({
                         {basketCountLabel}
                       </span>
                     )}
-                  </button>
+                  </Link>
                 );
               })}
             </div>
 
             <div className={styles.navGroup}>
               <span className={styles.navGroupLabel}>More</span>
-              <button
-                type="button"
-                aria-current={activeKey === "history" ? "page" : undefined}
+              <Link
+                href="/my-list/history"
+                aria-current={activeMeta.key === "history" ? "page" : undefined}
                 className={
-                  activeKey === "history"
+                  activeMeta.key === "history"
                     ? `${styles.sidebarLink} ${styles.sidebarLinkActive}`
                     : styles.sidebarLink
                 }
-                onClick={() => handleSelect("history")}
+                onClick={() => setDrawerOpen(false)}
               >
                 Past Baskets &amp; Notes
-              </button>
+              </Link>
               {readyForSelfBuy && (
-                <button
-                  type="button"
-                  aria-current={activeKey === "self-buy" ? "page" : undefined}
+                <Link
+                  href="/my-list/self-buy"
+                  aria-current={
+                    activeMeta.key === "self-buy" ? "page" : undefined
+                  }
                   className={
-                    activeKey === "self-buy"
+                    activeMeta.key === "self-buy"
                       ? `${styles.sidebarLink} ${styles.sidebarLinkActive}`
                       : styles.sidebarLink
                   }
-                  onClick={() => handleSelect("self-buy")}
+                  onClick={() => setDrawerOpen(false)}
                 >
                   Set aside for myself
-                </button>
+                </Link>
               )}
               {isAdmin && (
                 <Link
@@ -257,10 +372,23 @@ export function OwnerWorkspaceShell({
 
         <main className={styles.workspaceMain}>
           <header className={styles.workspaceIntro}>
-            <span className={styles.microLabel}>My Gumdrup studio</span>
-            <h1 className={styles.pageTitle}>{title}</h1>
-            <p className={styles.pageSubtitle}>{subtitle}</p>
+            <h1 className={styles.pageTitle}>{activeMeta.title}</h1>
+            <p className={styles.pageSubtitle}>{activeMeta.subtitle}</p>
           </header>
+
+          {onboardingNotice && (
+            <div
+              role={onboardingNotice.kind === "error" ? "alert" : "status"}
+              className={
+                onboardingNotice.kind === "error"
+                  ? styles.bannerWarning
+                  : styles.bannerSuccess
+              }
+              style={{ marginBottom: "16px" }}
+            >
+              {onboardingNotice.text}
+            </div>
+          )}
 
           {children}
         </main>
