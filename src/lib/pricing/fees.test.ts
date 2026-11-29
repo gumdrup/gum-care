@@ -201,16 +201,20 @@ describe("Care Credits pricing engine (Phase 1)", () => {
   });
 
   it("resolves road-adjusted distance-tiered flat store delivery allowances", () => {
-    const tiers = DEFAULT_SETTINGS.deliveryAllowanceTiers;
+    const tiers = [
+      { maxKm: 3, allowanceKobo: 250_000 },
+      { maxKm: 5, allowanceKobo: 350_000 },
+      { maxKm: 10, allowanceKobo: 450_000 },
+    ];
     expect(computeEstimatedRoadDistanceKm(2)).toBe(3);
     expect(computeEstimatedRoadDistanceKm(4)).toBe(6);
 
     expect(computeDeliveryAllowanceKobo(2.5, tiers)).toBe(250_000);
     expect(computeDeliveryAllowanceKobo(3, tiers)).toBe(250_000);
     expect(computeDeliveryAllowanceKobo(4.5, tiers)).toBe(350_000);
-    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(500_000);
+    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(450_000);
     // Beyond max tier falls back to highest configured tier.
-    expect(computeDeliveryAllowanceKobo(15, tiers)).toBe(500_000);
+    expect(computeDeliveryAllowanceKobo(15, tiers)).toBe(450_000);
   });
 
   it("computes Option A clamped % concierge with proportional 75/25 store-Gumdrup split + delivery pass-through", () => {

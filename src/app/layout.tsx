@@ -21,6 +21,11 @@ export const metadata: Metadata = {
   title: "Gumdrup",
   description:
     "Period care wishlists made warm and simple for the people who care about her.",
+  appleWebApp: {
+    capable: true,
+    title: "Gumdrup",
+    statusBarStyle: "default",
+  },
   icons: {
     icon: [
       { url: "/brand/logo-64.png", sizes: "64x64", type: "image/png" },
@@ -35,6 +40,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFF9FA" },
+    { media: "(prefers-color-scheme: dark)", color: "#100A0D" },
+  ],
 };
 
 const themeInitScript = `

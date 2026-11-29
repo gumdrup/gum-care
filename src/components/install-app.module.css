@@ -1,0 +1,281 @@
+/* Flat tonal Add-to-Home-Screen trigger & modal — zero borders, zero shadows, 4px corners */
+
+.sidebarTrigger {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 10px 12px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background-color 140ms ease;
+}
+
+.sidebarTrigger:hover {
+  background-color: var(--color-bg);
+}
+
+.compactTrigger {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color 140ms ease;
+}
+
+.compactTrigger:hover {
+  background-color: var(--color-bg);
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background-color: rgba(16, 10, 13, 0.56);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 4px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-family: var(--font-body);
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.modalBrandRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.appIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.modalTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.modalSubtitle {
+  margin: 4px 0 0;
+  font-size: 0.86rem;
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.closeBtn {
+  width: var(--touch-target);
+  height: var(--touch-target);
+  flex-shrink: 0;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.closeBtn:hover {
+  background-color: var(--color-panel);
+}
+
+.nativeInstallBox {
+  background-color: var(--color-panel);
+  border-radius: 4px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nativeInstallText {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--color-text);
+  line-height: 1.4;
+}
+
+.primaryBtn {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 10px 16px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.primaryBtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.tabBar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+}
+
+.tabBtn {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tabBtnActive {
+  background-color: var(--color-surface);
+  color: var(--color-accent-link);
+}
+
+.stepsList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stepItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--color-text);
+}
+
+.stepNum {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.inlineChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-weight: 600;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.doneBtn {
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: 10px 16px;
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.doneBtn:hover {
+  background-color: var(--color-panel);
+}
+
+.statusNote {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+@media (min-width: 640px) {
+  .overlay {
+    align-items: center;
+  }
+
+  .modal {
+    padding: 24px;
+  }
+}

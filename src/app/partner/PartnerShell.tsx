@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { AuthorizedPartnerStore } from "@/lib/partner/auth";
 import type { PartnerAlertPollDto } from "@/lib/personal-shopper/service";
@@ -246,7 +247,10 @@ export function PartnerShell({
           />
           <span>Partner</span>
         </Link>
-        <span className={styles.pill}>{activeRoute.label}</span>
+        <div className={styles.mobileBarRight}>
+          <span className={styles.pill}>{activeRoute.label}</span>
+          <InstallAppButton context="partner" variant="compact" />
+        </div>
       </header>
 
       {drawerOpen && (
@@ -350,6 +354,12 @@ export function PartnerShell({
               </Link>
             )}
           </nav>
+
+          <InstallAppButton
+            context="partner"
+            variant="sidebar"
+            onOpen={() => setDrawerOpen(false)}
+          />
 
           <div className={styles.sidebarFooter}>
             <ThemeToggle variant="bg" />

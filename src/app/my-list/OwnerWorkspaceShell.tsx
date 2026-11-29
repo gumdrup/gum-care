@@ -10,6 +10,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { InstallAppButton } from "@/components/InstallAppButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
 import { completeOnboardingAction } from "./actions";
@@ -229,7 +230,10 @@ export function OwnerWorkspaceShell({
           />
         </Link>
 
-        <span className={styles.sectionPill}>{activeMeta.mobilePill}</span>
+        <div className={styles.mobileBarRight}>
+          <span className={styles.sectionPill}>{activeMeta.mobilePill}</span>
+          <InstallAppButton context="my-list" variant="compact" />
+        </div>
       </header>
 
       {drawerOpen && (
@@ -359,6 +363,12 @@ export function OwnerWorkspaceShell({
               )}
             </div>
           </nav>
+
+          <InstallAppButton
+            context="my-list"
+            variant="sidebar"
+            onOpen={() => setDrawerOpen(false)}
+          />
 
           <div className={styles.sidebarFooter}>
             <ThemeToggle variant="bg" />

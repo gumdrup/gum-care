@@ -19,6 +19,13 @@
   gap: 10px;
 }
 
+.mobileBarRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .menuBtn,
 .closeBtn {
   width: 44px;
