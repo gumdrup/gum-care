@@ -242,7 +242,7 @@ export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 
 export const DEFAULT_SETTINGS: AppSettings = {
   serviceFeePercent: 8.5,
-  serviceFeeMinKobo: 10_000, // ₦250
+  serviceFeeMinKobo: 25_000, // ₦250
   personalShopperFeeKobo: 2_000_000, // ₦20,000 (legacy fallback)
   storeConciergeFeeKobo: 500_000, // ₦5,000 (legacy fallback)
   personalShopperConciergePercent: 20, // 20% of full basket value
@@ -252,11 +252,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deliveryAllowanceTiers: [
     { maxKm: 3, allowanceKobo: 250_000 }, // ₦2,000
     { maxKm: 5, allowanceKobo: 350_000 }, // ₦3,000
-    { maxKm: 10, allowanceKobo: 500_000 }, // ₦4,500
+    { maxKm: 10, allowanceKobo: 450_000 }, // ₦4,500
   ],
   riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
-  defaultStoreProductSlots: 30,
-  storeDiscoveryRadiusKm: 5,
+  defaultStoreProductSlots: 50,
+  storeDiscoveryRadiusKm: 8,
   giftingCutoffDaysBeforePeriod: 2,
   serviceFeeTiers: {
     firstTierLimitKobo: 500_000, // ₦5,000
