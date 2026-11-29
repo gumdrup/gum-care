@@ -11,18 +11,28 @@ import {
 } from "./service";
 
 function createInMemorySettingsStore() {
-  const data = new Map<string, unknown>();
+  const data = new Map<
+    string,
+    { value: unknown; updatedByEmail: string | null }
+  >();
   const auditLogs: SettingsAuditEntry[] = [];
   let readCount = 0;
 
   const store: SettingsStore = {
     async readAll() {
       readCount += 1;
-      return Array.from(data.entries()).map(([key, value]) => ({ key, value }));
+      return Array.from(data.entries()).map(([key, entry]) => ({
+        key,
+        value: entry.value,
+        updatedByEmail: entry.updatedByEmail,
+      }));
     },
     async upsertMany(entries) {
       for (const entry of entries) {
-        data.set(entry.key, structuredClone(entry.value));
+        data.set(entry.key, {
+          value: structuredClone(entry.value),
+          updatedByEmail: entry.updatedByEmail,
+        });
       }
     },
     async insertAuditLogs(entries) {
@@ -60,16 +70,34 @@ describe("settings service, 60s cache, and audit log", () => {
     expect(first).toEqual(DEFAULT_SETTINGS);
     expect(getReadCount()).toBe(1);
 
-    // Within 60 seconds -> served from cache without another DB read
-    currentTime += 30_000;
+    // Within cache TTL -> served from cache without another DB read
+    currentTime += Math.floor(SETTINGS_CACHE_TTL_MS / 2);
     const cached = await getSettings({ store, now, useCache: true });
     expect(cached).toEqual(DEFAULT_SETTINGS);
     expect(getReadCount()).toBe(1);
 
-    // After 60 seconds -> refreshes from DB without redeploy
+    // After cache TTL -> refreshes from DB without redeploy
     currentTime += SETTINGS_CACHE_TTL_MS;
     await getSettings({ store, now, useCache: true });
     expect(getReadCount()).toBe(2);
+  });
+
+  it("auto-syncs untouched default rows when DEFAULT_SETTINGS changes but preserves admin overrides", async () => {
+    const { store, data } = createInMemorySettingsStore();
+    // Simulate an older auto-seeded row (updatedByEmail: null) vs an admin-saved override
+    data.set("serviceFeePercent", { value: 5, updatedByEmail: null });
+    data.set("itemsPerBasket", {
+      value: 12,
+      updatedByEmail: "founder@gumdrup.com",
+    });
+
+    const loaded = await getSettings({ store, useCache: false });
+    expect(loaded.serviceFeePercent).toBe(DEFAULT_SETTINGS.serviceFeePercent);
+    expect(loaded.itemsPerBasket).toBe(12);
+    expect(data.get("serviceFeePercent")).toEqual({
+      value: DEFAULT_SETTINGS.serviceFeePercent,
+      updatedByEmail: null,
+    });
   });
 
   it("saves valid changes, writes audit log entries, and refreshes cache immediately", async () => {
@@ -106,7 +134,7 @@ describe("settings service, 60s cache, and audit log", () => {
       actorUserId: "root-1",
       actorEmail: "founder@gumdrup.com",
       changedAt: t1,
-      oldValue: 6,
+      oldValue: DEFAULT_SETTINGS.itemsPerBasket,
       newValue: 8,
     });
     expect(byKey.get("deliveryFeePerZoneKobo")).toMatchObject({
@@ -128,6 +156,6 @@ describe("settings service, 60s cache, and audit log", () => {
 
     expect(auditLogs).toHaveLength(0);
     const current = await getSettings({ store });
-    expect(current.itemsPerBasket).toBe(6);
+    expect(current.itemsPerBasket).toBe(DEFAULT_SETTINGS.itemsPerBasket);
   });
 });

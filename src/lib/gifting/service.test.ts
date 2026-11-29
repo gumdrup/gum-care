@@ -361,7 +361,11 @@ function makeFixture(overrides: {
   settings?: AppSettings;
   headerStatus?: "approved" | "pending" | "rejected";
 } = {}) {
-  const settings = overrides.settings ?? DEFAULT_SETTINGS;
+  const settings: AppSettings = overrides.settings ?? {
+    ...DEFAULT_SETTINGS,
+    serviceFeePercent: 5,
+    serviceFeeMinKobo: 25_000,
+  };
   let currentNow = new Date("2026-11-10T10:00:00.000Z");
   const nowFn = overrides.now ?? (() => currentNow);
   const setNow = (next: Date) => {

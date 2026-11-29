@@ -622,7 +622,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       { store: f.creditsStore, now: f.now },
     );
 
-    // 0. Recipient summary computes 2-line Option A pricing (₦4,500 basket -> ₦2,000 floor + ₦3,000 road-adjusted delivery = ₦5,000)
+    // 0. Recipient summary computes 2-line Option A pricing (₦4,500 basket -> ₦1,000 floor + ₦3,500 road-adjusted delivery = ₦4,500)
     const summaryBefore = await getRecipientPersonalShopperSummary("user-zara", {
       repo: f.repo,
       settingsDeps: f.settingsDeps,
@@ -630,9 +630,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     });
     expect(summaryBefore).toMatchObject({
       eligible: true,
-      conciergeFeeKobo: 200_000,
-      deliveryFeeKobo: 300_000,
-      feeKobo: 500_000,
+      conciergeFeeKobo: 100_000,
+      deliveryFeeKobo: 350_000,
+      feeKobo: 450_000,
       storeId: f.storeId,
     });
 
@@ -645,7 +645,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
         storeId: f.storeId,
         paidOrderReference: "ord-ps-1",
         payerType: "giver",
-        feePaidKobo: 500_000,
+        feePaidKobo: 450_000,
       },
       {
         repo: f.repo,
@@ -661,9 +661,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     );
     expect(created.created).toBe(true);
     expect(created.alertChannels).toEqual(["whatsapp", "email"]);
-    // Wuse II -> Maitama is ~2.4 km straight (~3.2 km road -> 3–5 km tier ₦3,000) + 75% store share of ₦2,000 floor (₦1,500) = ₦4,500
-    expect(created.order?.conciergeFeeKobo).toBe(150_000);
-    expect(created.order?.deliveryAllowanceKobo).toBe(300_000);
+    // Wuse II -> Maitama is ~2.4 km straight (~3.6 km road -> 3–5 km tier ₦3,500) + 75% store share of ₦1,000 floor (₦750) = ₦4,250
+    expect(created.order?.conciergeFeeKobo).toBe(75_000);
+    expect(created.order?.deliveryAllowanceKobo).toBe(350_000);
     expect(f.sentWhatsApps).toHaveLength(1);
     expect(f.sentEmails).toHaveLength(2); // manager + staff
 
@@ -866,20 +866,20 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(adminPayouts.pendingGroups).toHaveLength(1);
     expect(adminPayouts.pendingGroups[0]?.pendingDeliveryCount).toBe(1);
     expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
-      450_000,
+      425_000,
     );
-    // ₦4,500 till spend + ₦1,500 store concierge share + ₦3,000 delivery allowance = ₦9,000 (900_000 kobo)
-    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(900_000);
+    // ₦4,500 till spend + ₦750 store concierge share + ₦3,500 delivery allowance = ₦8,750 (875_000 kobo)
+    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(875_000);
 
     const settled = await markStorePayoutPaid(
       { storeId: f.storeId, bankTransferReference: "NIP-20261128-999" },
       "founder@gumdrup.com",
       { repo: f.payoutsRepo, now: f.now },
     );
-    expect(settled.totalAmountKobo).toBe(900_000);
+    expect(settled.totalAmountKobo).toBe(875_000);
     expect(settled.redemptionCount).toBe(1);
     expect(settled.deliveryCount).toBe(1);
-    expect(settled.conciergeAllowanceTotalKobo).toBe(450_000);
+    expect(settled.conciergeAllowanceTotalKobo).toBe(425_000);
   });
 
   it("enforces store delivery opt-out, 5 km radius cap, custom store tiers, and capped rider fare adjustment payouts", async () => {
@@ -920,9 +920,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     });
     expect(customPriced).toMatchObject({
       eligible: true,
-      conciergeFeeKobo: 200_000,
+      conciergeFeeKobo: 100_000,
       deliveryFeeKobo: 250_000,
-      feeKobo: 450_000,
+      feeKobo: 350_000,
     });
 
     // 4. Create & deliver order, then test receipt-backed rider fare top-up + cap + payout
@@ -934,7 +934,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
         storeId: f.storeId,
         paidOrderReference: "ord-ps-adj",
         payerType: "giver",
-        feePaidKobo: 450_000,
+        feePaidKobo: 350_000,
       },
       { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
     );
@@ -1026,9 +1026,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       repo: f.payoutsRepo,
       now: f.now,
     });
-    // Concierge ₦1,500 + Delivery allowance ₦2,500 + Approved rider top-up ₦2,000 = ₦6,000 (600_000 kobo)
+    // Concierge ₦750 + Delivery allowance ₦2,500 + Approved rider top-up ₦2,000 = ₦5,250 (525_000 kobo)
     expect(payoutsAfter.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
-      600_000,
+      525_000,
     );
     expect(payoutsAfter.pendingGroups[0]?.deliveries[0]?.approvedRiderAdjustmentKobo).toBe(
       200_000,

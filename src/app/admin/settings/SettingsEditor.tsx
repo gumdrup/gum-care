@@ -539,7 +539,7 @@ export function SettingsEditor({
                       Default store delivery allowances
                     </h2>
                     <p className={styles.cardDesc}>
-                      Road-adjusted (1.35×) rider allowance paid 100% to stores
+                      Road-adjusted (1.5×) rider allowance paid 100% to stores
                       unless overridden per store. Stores keep any surplus.
                     </p>
                   </div>

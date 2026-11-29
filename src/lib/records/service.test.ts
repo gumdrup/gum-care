@@ -299,7 +299,11 @@ function makeRecordsFixture() {
   const settingsDeps: SettingsServiceDeps = {
     store: {
       readAll: async () =>
-        Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value })),
+        Object.entries({
+          ...DEFAULT_SETTINGS,
+          serviceFeePercent: 5,
+          serviceFeeMinKobo: 25_000,
+        }).map(([key, value]) => ({ key, value })),
       upsertMany: async () => {},
       insertAuditLogs: async () => {},
       listAuditLogs: async () => [],

@@ -202,38 +202,38 @@ describe("Care Credits pricing engine (Phase 1)", () => {
 
   it("resolves road-adjusted distance-tiered flat store delivery allowances", () => {
     const tiers = DEFAULT_SETTINGS.deliveryAllowanceTiers;
-    expect(computeEstimatedRoadDistanceKm(2)).toBe(2.7);
-    expect(computeEstimatedRoadDistanceKm(4)).toBe(5.4);
+    expect(computeEstimatedRoadDistanceKm(2)).toBe(3);
+    expect(computeEstimatedRoadDistanceKm(4)).toBe(6);
 
-    expect(computeDeliveryAllowanceKobo(2.5, tiers)).toBe(200_000);
-    expect(computeDeliveryAllowanceKobo(3, tiers)).toBe(200_000);
-    expect(computeDeliveryAllowanceKobo(4.5, tiers)).toBe(300_000);
-    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(450_000);
+    expect(computeDeliveryAllowanceKobo(2.5, tiers)).toBe(250_000);
+    expect(computeDeliveryAllowanceKobo(3, tiers)).toBe(250_000);
+    expect(computeDeliveryAllowanceKobo(4.5, tiers)).toBe(350_000);
+    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(500_000);
     // Beyond max tier falls back to highest configured tier.
-    expect(computeDeliveryAllowanceKobo(15, tiers)).toBe(450_000);
+    expect(computeDeliveryAllowanceKobo(15, tiers)).toBe(500_000);
   });
 
   it("computes Option A clamped % concierge with proportional 75/25 store-Gumdrup split + delivery pass-through", () => {
     const base = {
       conciergePercent: DEFAULT_SETTINGS.personalShopperConciergePercent, // 20%
       storeSharePercent: DEFAULT_SETTINGS.personalShopperStoreSharePercent, // 15%
-      minConciergeKobo: DEFAULT_SETTINGS.personalShopperConciergeMinKobo, // ₦2,000
+      minConciergeKobo: DEFAULT_SETTINGS.personalShopperConciergeMinKobo, // ₦1,000
       maxConciergeKobo: DEFAULT_SETTINGS.personalShopperConciergeMaxKobo, // ₦5,000
       deliveryFeeKobo: 400_000, // ₦4,000
     };
 
-    // Floor case: ₦8,000 basket -> 20% = ₦1,600 -> clamped to ₦2,000 (Store ₦1,500, Gumdrup ₦500)
+    // Floor case: ₦4,000 basket -> 20% = ₦800 -> clamped to ₦1,000 (Store ₦750, Gumdrup ₦250)
     const floor = computePersonalShopperPricing({
       ...base,
-      basketTotalKobo: 800_000,
+      basketTotalKobo: 400_000,
     });
     expect(floor).toEqual({
-      basketTotalKobo: 800_000,
-      conciergeFeeKobo: 200_000,
-      storeConciergeShareKobo: 150_000,
-      gumdrupConciergeShareKobo: 50_000,
+      basketTotalKobo: 400_000,
+      conciergeFeeKobo: 100_000,
+      storeConciergeShareKobo: 75_000,
+      gumdrupConciergeShareKobo: 25_000,
       deliveryFeeKobo: 400_000,
-      totalFeeKobo: 600_000,
+      totalFeeKobo: 500_000,
     });
 
     // Middle case: ₦15,000 basket -> 20% = ₦3,000 (Store ₦2,250, Gumdrup ₦750)

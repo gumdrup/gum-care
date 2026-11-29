@@ -10,7 +10,7 @@ import {
   type SettingKey,
 } from "./schema";
 
-export const SETTINGS_CACHE_TTL_MS = 60_000; // ~60 seconds
+export const SETTINGS_CACHE_TTL_MS = 30_000; // ~60 seconds
 
 export interface SettingsAuditEntry {
   id: string;
@@ -23,7 +23,9 @@ export interface SettingsAuditEntry {
 }
 
 export interface SettingsStore {
-  readAll(): Promise<Array<{ key: string; value: unknown }>>;
+  readAll(): Promise<
+    Array<{ key: string; value: unknown; updatedByEmail?: string | null }>
+  >;
   upsertMany(
     entries: Array<{
       key: SettingKey;
@@ -60,7 +62,11 @@ export function createMongoSettingsStore(): SettingsStore {
       const db = await getDb();
       const { settings } = getCollections(db);
       const docs = await settings.find({}).toArray();
-      return docs.map((doc) => ({ key: doc.key, value: doc.value }));
+      return docs.map((doc) => ({
+        key: doc.key,
+        value: doc.value,
+        updatedByEmail: doc.updatedByEmail ?? null,
+      }));
     },
 
     async upsertMany(entries) {
@@ -106,7 +112,9 @@ export function createMongoSettingsStore(): SettingsStore {
           isSettingKey(doc.settingKey),
         )
         .map((doc) => ({
-          id: doc._id ? doc._id.toHexString() : `${doc.settingKey}-${doc.changedAt.getTime()}`,
+          id: doc._id
+            ? doc._id.toHexString()
+            : `${doc.settingKey}-${doc.changedAt.getTime()}`,
           settingKey: doc.settingKey,
           actorUserId: doc.actorUserId,
           actorEmail: doc.actorEmail,
@@ -192,8 +200,14 @@ export async function getSettings(
 
   const store = deps.store ?? createMongoSettingsStore();
   const storedRows = await store.readAll();
-  const storedMap = new Map<string, unknown>(
-    storedRows.map((row) => [row.key, row.value]),
+  const storedMap = new Map<
+    string,
+    { value: unknown; updatedByEmail?: string | null }
+  >(
+    storedRows.map((row) => [
+      row.key,
+      { value: row.value, updatedByEmail: row.updatedByEmail },
+    ]),
   );
 
   const resolved: Record<string, unknown> = {};
@@ -206,10 +220,18 @@ export async function getSettings(
   const nowDate = nowFn();
 
   for (const key of SETTING_KEYS) {
-    if (storedMap.has(key)) {
+    const existing = storedMap.get(key);
+    if (existing) {
       try {
-        resolved[key] = validateSettingValue(key, storedMap.get(key));
-        continue;
+        const validated = validateSettingValue(key, existing.value);
+        // If this row was only auto-seeded (never manually customized by an admin),
+        // keep it in sync with code DEFAULT_SETTINGS updates.
+        const isAutoSeededDefault = existing.updatedByEmail === null;
+        const codeDefault = DEFAULT_SETTINGS[key];
+        if (!isAutoSeededDefault || areValuesEqual(validated, codeDefault)) {
+          resolved[key] = validated;
+          continue;
+        }
       } catch {
         // Fall back to default if a legacy/corrupt record fails validation.
       }
@@ -227,8 +249,14 @@ export async function getSettings(
 
   if (missingToSeed.length > 0) {
     await store.upsertMany(missingToSeed);
-    if (missingToSeed.some((entry) => entry.key === "openCities") && store.syncOpenCities) {
-      await store.syncOpenCities(resolved.openCities as OpenCitySetting[], nowDate);
+    if (
+      missingToSeed.some((entry) => entry.key === "openCities") &&
+      store.syncOpenCities
+    ) {
+      await store.syncOpenCities(
+        resolved.openCities as OpenCitySetting[],
+        nowDate,
+      );
     }
   }
 
@@ -336,7 +364,10 @@ export async function updateSettings(
     await store.insertAuditLogs(auditEntries);
 
     if (changedKeys.includes("openCities") && store.syncOpenCities) {
-      await store.syncOpenCities(nextSettings.openCities as OpenCitySetting[], nowDate);
+      await store.syncOpenCities(
+        nextSettings.openCities as OpenCitySetting[],
+        nowDate,
+      );
     }
   }
 

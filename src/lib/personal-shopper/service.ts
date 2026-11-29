@@ -494,7 +494,7 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
 }
 
 /**
- * Computes private straight-line distance, road-adjusted distance (× 1.35), and
+ * Computes private straight-line distance, road-adjusted distance (× 1.5), and
  * the 2-line Personal Shopper pricing breakdown (clamped % concierge with
  * proportional store/Gumdrup split + road-distance-tiered delivery pass-through).
  * Uses store-specific delivery tiers when configured, falling back to global settings.

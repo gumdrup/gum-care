@@ -8,7 +8,7 @@ import {
 describe("settings validation schema", () => {
   it("accepts all PRD default settings", () => {
     expect(() => appSettingsSchema.parse(DEFAULT_SETTINGS)).not.toThrow();
-    expect(DEFAULT_SETTINGS.reminderLeadTimeDays).toBe(10);
+    expect(DEFAULT_SETTINGS.reminderLeadTimeDays).toBe(5);
   });
 
   it("rejects service fee rates over 100% or below 0%", () => {
@@ -78,16 +78,16 @@ describe("settings validation schema", () => {
   });
 
   it("validates Care Credits, partner store discovery radius, slot caps, and 2-day cycle cutoff", () => {
-    expect(DEFAULT_SETTINGS.serviceFeePercent).toBe(5);
-    expect(DEFAULT_SETTINGS.serviceFeeMinKobo).toBe(25_000);
+    expect(DEFAULT_SETTINGS.serviceFeePercent).toBe(8.5);
+    expect(DEFAULT_SETTINGS.serviceFeeMinKobo).toBe(10_000);
     expect(DEFAULT_SETTINGS.personalShopperFeeKobo).toBe(2_000_000);
     expect(DEFAULT_SETTINGS.storeConciergeFeeKobo).toBe(500_000);
     expect(DEFAULT_SETTINGS.personalShopperConciergePercent).toBe(20);
     expect(DEFAULT_SETTINGS.personalShopperStoreSharePercent).toBe(15);
-    expect(DEFAULT_SETTINGS.personalShopperConciergeMinKobo).toBe(200_000);
+    expect(DEFAULT_SETTINGS.personalShopperConciergeMinKobo).toBe(100_000);
     expect(DEFAULT_SETTINGS.personalShopperConciergeMaxKobo).toBe(500_000);
     expect(DEFAULT_SETTINGS.riderFareAdjustmentCapKobo).toBe(200_000);
-    expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBe(10);
+    expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBe(30);
     expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBe(5);
     expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBe(2);
 

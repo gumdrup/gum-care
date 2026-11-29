@@ -208,7 +208,10 @@ function makeReminderFixture(options: {
   const settingsDeps: SettingsServiceDeps = {
     store: {
       readAll: async () =>
-        Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value })),
+        Object.entries({
+          ...DEFAULT_SETTINGS,
+          reminderLeadTimeDays: 10,
+        }).map(([key, value]) => ({ key, value })),
       upsertMany: async () => {},
       insertAuditLogs: async () => {},
       listAuditLogs: async () => [],
