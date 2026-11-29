@@ -26,6 +26,12 @@ export interface MetaWhatsAppConfig {
   apiVersion: string;
 }
 
+export interface WhatsAppTemplateButtonParam {
+  index: number;
+  subType: "url";
+  text: string;
+}
+
 export interface WhatsAppAlertPayload {
   toPhone: string;
   /** Plain text body (used when templateName is omitted). */
@@ -36,6 +42,8 @@ export interface WhatsAppAlertPayload {
   templateLang?: string;
   /** Ordered body variable strings passed when `templateName` is provided. */
   templateParams?: string[];
+  /** Optional button parameters (e.g. Authentication "Copy code" URL button at index 0). */
+  templateButtons?: WhatsAppTemplateButtonParam[];
 }
 
 export interface WhatsAppSendResult {
@@ -43,6 +51,7 @@ export interface WhatsAppSendResult {
   provider: "meta_cloud_api";
   messageId?: string;
   reason?: string;
+  errorDetail?: string;
 }
 
 export interface WhatsAppSender {
@@ -118,6 +127,27 @@ export function createMetaWhatsAppSender(options?: {
       const templateName = payload.templateName?.trim() || null;
       const templateLang = payload.templateLang?.trim() || "en";
 
+      const templateComponents: Array<Record<string, unknown>> = [];
+      if (payload.templateParams && payload.templateParams.length > 0) {
+        templateComponents.push({
+          type: "body",
+          parameters: payload.templateParams.map((text) => ({
+            type: "text",
+            text,
+          })),
+        });
+      }
+      if (payload.templateButtons && payload.templateButtons.length > 0) {
+        for (const button of payload.templateButtons) {
+          templateComponents.push({
+            type: "button",
+            sub_type: button.subType,
+            index: String(button.index),
+            parameters: [{ type: "text", text: button.text }],
+          });
+        }
+      }
+
       const requestBody = templateName
         ? {
             messaging_product: "whatsapp",
@@ -127,18 +157,8 @@ export function createMetaWhatsAppSender(options?: {
             template: {
               name: templateName,
               language: { code: templateLang },
-              ...(payload.templateParams && payload.templateParams.length > 0
-                ? {
-                    components: [
-                      {
-                        type: "body",
-                        parameters: payload.templateParams.map((text) => ({
-                          type: "text",
-                          text,
-                        })),
-                      },
-                    ],
-                  }
+              ...(templateComponents.length > 0
+                ? { components: templateComponents }
                 : {}),
             },
           }
@@ -164,10 +184,28 @@ export function createMetaWhatsAppSender(options?: {
       });
 
       if (!response.ok) {
+        const errBody = (await response.json().catch(() => null)) as {
+          error?: {
+            message?: string;
+            code?: number;
+            error_subcode?: number;
+            error_data?: { details?: string };
+          };
+        } | null;
+        const metaErr = errBody?.error;
+        const detailParts = [
+          metaErr?.code ? `#${metaErr.code}` : null,
+          metaErr?.message ?? null,
+          metaErr?.error_data?.details ?? null,
+        ].filter(Boolean);
         return {
           sent: false,
           provider: "meta_cloud_api",
           reason: `http_${response.status}`,
+          errorDetail:
+            detailParts.length > 0
+              ? detailParts.join(" — ")
+              : `HTTP ${response.status}`,
         };
       }
 

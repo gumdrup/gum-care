@@ -137,6 +137,7 @@ export async function sendWhatsAppVerificationCode(
     toPhone: checked.e164,
     templateName: WHATSAPP_TEMPLATES.whatsappVerifyCode,
     templateParams: [code],
+    templateButtons: [{ index: 0, subType: "url", text: code }],
     bodyText: `Your Gumdrup WhatsApp verification code is ${code}. It expires in 10 minutes.`,
   });
 
@@ -157,10 +158,15 @@ export async function sendWhatsAppVerificationCode(
     };
   }
 
+  const devDetail =
+    process.env.NODE_ENV !== "production" && (res.errorDetail || res.reason)
+      ? ` (Meta API: ${res.errorDetail ?? res.reason})`
+      : "";
+
   throw new WhatsAppVerifyError(
     502,
     "WHATSAPP_SEND_FAILED",
-    "Could not send WhatsApp code right now. Double-check the number or try again shortly.",
+    `Could not send WhatsApp code right now. Double-check the number or try again shortly.${devDetail}`,
   );
 }
 

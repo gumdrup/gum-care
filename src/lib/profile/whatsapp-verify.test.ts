@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { RecipientProfileDocument } from "@/lib/db/collections";
-import type { WhatsAppAlertPayload, WhatsAppSender } from "@/lib/notifications/whatsapp";
+import {
+  createMetaWhatsAppSender,
+  type WhatsAppAlertPayload,
+  type WhatsAppSender,
+} from "@/lib/notifications/whatsapp";
 import { isProfileReadyForPublicSharing, resolveRecipientWhatsAppPhone } from "./service";
 import {
   confirmNoWhatsApp,
@@ -121,5 +125,52 @@ describe("WhatsApp verification & public link activation gate", () => {
     await expect(
       verifyWhatsAppCode("u-wa-1", "654321", { store: f.store, now: f.now }),
     ).rejects.toMatchObject({ code: "CODE_EXPIRED" });
+  });
+
+  it("sends both body and index-0 url button components for Meta Authentication copy-code template", async () => {
+    const f = createFixture();
+    let capturedBody: Record<string, unknown> | null = null;
+    const sender = createMetaWhatsAppSender({
+      config: {
+        accessToken: "test-token",
+        phoneNumberId: "1234567890",
+        apiVersion: "v21.0",
+      },
+      fetchImpl: async (_url, init) => {
+        capturedBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ messages: [{ id: "wamid.otp" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    });
+
+    await sendWhatsAppVerificationCode("u-wa-1", "+2348031112222", {
+      store: f.store,
+      whatsapp: sender,
+      generateCode: () => "482910",
+      now: f.now,
+    });
+
+    expect(capturedBody).toMatchObject({
+      to: "2348031112222",
+      type: "template",
+      template: {
+        name: "gumdrup_whatsapp_verify",
+        language: { code: "en" },
+        components: [
+          {
+            type: "body",
+            parameters: [{ type: "text", text: "482910" }],
+          },
+          {
+            type: "button",
+            sub_type: "url",
+            index: "0",
+            parameters: [{ type: "text", text: "482910" }],
+          },
+        ],
+      },
+    });
   });
 });
