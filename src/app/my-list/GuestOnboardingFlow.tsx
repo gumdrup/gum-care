@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
@@ -16,10 +17,11 @@ import {
   parseAndValidatePhone,
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
+import { analyzeBasketStores } from "@/lib/stores/basket";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
-import type { OwnerCatalogueItem } from "./BasketItemGrid";
-import { StoreBasketBrowser } from "./StoreBasketBrowser";
+import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
+import { groupStoreProducts, StoreBasketBrowser } from "./StoreBasketBrowser";
 import styles from "./my-list.module.css";
 
 export const ONBOARDING_DRAFT_STORAGE_KEY = "gumdrup-onboarding-draft";
@@ -72,6 +74,17 @@ export function GuestOnboardingFlow({
   const [basketFundingMode, setBasketFundingMode] =
     useState<BasketFundingMode>("friends_family");
   const [selfBuyReminderOptedIn, setSelfBuyReminderOptedIn] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [modalInitialStoreId, setModalInitialStoreId] = useState<string | null>(
+    null,
+  );
+  const [draftSelectedMap, setDraftSelectedMap] = useState<
+    Record<string, string | null>
+  >({});
+  const [draftQuantityMap, setDraftQuantityMap] = useState<
+    Record<string, number>
+  >({});
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Step 4: Cycle & restock interval
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
@@ -105,6 +118,70 @@ export function GuestOnboardingFlow({
     () => new Map(availableItems.map((item) => [item.id, item])),
     [availableItems],
   );
+
+  const onboardingStoreGroups = useMemo(
+    () => groupStoreProducts(nearbyStoreProducts, nearbyStores, selectedMap),
+    [nearbyStoreProducts, nearbyStores, selectedMap],
+  );
+
+  const selectedCatalogueItems = useMemo<OwnerCatalogueItem[]>(() => {
+    const items: OwnerCatalogueItem[] = [];
+    for (const productId of selectedProductIds) {
+      const found = itemById.get(productId);
+      if (found) {
+        items.push(found);
+      }
+    }
+    return items;
+  }, [itemById, selectedProductIds]);
+
+  const basketStoreAnalysis = useMemo(() => {
+    const entries = selectedProductIds.map((productId) => ({
+      storeId: itemById.get(productId)?.storeId ?? null,
+    }));
+    return analyzeBasketStores(entries);
+  }, [itemById, selectedProductIds]);
+
+  const draftSelectedIds = Object.keys(draftSelectedMap);
+
+  useEffect(() => {
+    if (!addModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setAddModalOpen(false);
+        setModalError(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [addModalOpen]);
+
+  function openOnboardingStoreModal(initialStoreId: string | null = null) {
+    setErrorMessage(null);
+    setModalError(null);
+    setDraftSelectedMap({ ...selectedMap });
+    setDraftQuantityMap({ ...quantityMap });
+    setModalInitialStoreId(initialStoreId);
+    setAddModalOpen(true);
+  }
+
+  function closeOnboardingStoreModal() {
+    setAddModalOpen(false);
+    setModalError(null);
+  }
+
+  function handleSaveOnboardingModal() {
+    setSelectedMap({ ...draftSelectedMap });
+    setQuantityMap({ ...draftQuantityMap });
+    setErrorMessage(null);
+    setModalError(null);
+    setAddModalOpen(false);
+  }
 
   async function handleLocationSelect(place: ResolvedPlace | null) {
     setSelectedLocation(place);
@@ -521,10 +598,23 @@ export function GuestOnboardingFlow({
                   <span className={styles.label}>
                     Partner stores around {selectedLocation.area}
                   </span>
-                  {loadingNearby && (
-                    <span className={styles.hint}>Checking nearby stores…</span>
-                  )}
                 </div>
+
+                {loadingNearby && (
+                  <div
+                    className={styles.nearbyLoadingBox}
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <span
+                      className={styles.nearbySpinner}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Finding partner stores near {selectedLocation.area}…
+                    </span>
+                  </div>
+                )}
 
                 {!loadingNearby && nearbyStores.length > 0 && (
                   <div className={styles.nearbyList}>
@@ -570,7 +660,7 @@ export function GuestOnboardingFlow({
                 disabled={!selectedLocation || loadingNearby}
                 onClick={handleLocationNext}
               >
-                Continue to basket
+                {loadingNearby ? "Finding stores…" : "Continue to basket"}
               </button>
             </div>
 
@@ -596,11 +686,22 @@ export function GuestOnboardingFlow({
                 {itemsPerListCap})
               </h2>
               <p className={styles.hint}>
-                {basketFundingMode === "me"
-                  ? `Tap the care items you want to set aside near ${selectedLocation.area}.`
-                  : `Tap the items from stores near ${selectedLocation.area} that loved ones can cover for you.`}
+                {selectedCatalogueItems.length > 0
+                  ? "Items in your basket so far. Adjust quantities, remove items, or add more from nearby stores."
+                  : basketFundingMode === "me"
+                    ? `Pick a store near ${selectedLocation.area} to choose the care items you want to set aside.`
+                    : `Pick a store near ${selectedLocation.area} to choose items loved ones can cover for you.`}
               </p>
             </div>
+            {selectedCatalogueItems.length > 0 && availableItems.length > 0 && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => openOnboardingStoreModal(null)}
+              >
+                Add more
+              </button>
+            )}
           </div>
 
           <div className={styles.field}>
@@ -675,39 +776,110 @@ export function GuestOnboardingFlow({
             )}
           </div>
 
-          <StoreBasketBrowser
-            key={selectedLocation.formattedAddress}
-            storeProducts={nearbyStoreProducts}
-            fallbackCatalogue={fallbackCityItems}
-            nearbyStores={nearbyStores}
-            cityName={selectedLocation.city}
-            selectedMap={selectedMap}
-            quantityMap={quantityMap}
-            maxItems={itemsPerListCap}
-            onChange={(nextMap) => {
-              setErrorMessage(null);
-              setSelectedMap(nextMap);
-              setQuantityMap((prev) => {
-                const nextQty: Record<string, number> = {};
-                for (const id of Object.keys(nextMap)) {
-                  nextQty[id] = prev[id] ?? 1;
-                }
-                return nextQty;
-              });
-            }}
-            onQuantityChange={(productId, nextQty) => {
-              setErrorMessage(null);
-              setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
-            }}
-            onLimitError={(msg) => setErrorMessage(msg)}
-            emptyState={
-              <p className={styles.hint}>
-                Partner stores near {selectedLocation.area} are still adding
-                products. You can finish setting up your link now and add items
-                anytime from My Basket.
+          {selectedCatalogueItems.length > 0 ? (
+            <div className={styles.storeBrowserWrap}>
+              {basketStoreAnalysis.isMultiStore && (
+                <div role="status" className={styles.multiStoreNotice}>
+                  <strong>
+                    {basketStoreAnalysis.storeIds.length} partner stores
+                    selected
+                  </strong>
+                  <span>
+                    Delivery &amp; concierge is disabled — you&apos;ll redeem
+                    in-store at each store.
+                  </span>
+                </div>
+              )}
+
+              <BasketItemGrid
+                items={selectedCatalogueItems}
+                cityName={selectedLocation.city}
+                selectedMap={selectedMap}
+                quantityMap={quantityMap}
+                maxItems={itemsPerListCap}
+                onChange={(nextMap) => {
+                  setErrorMessage(null);
+                  setSelectedMap(nextMap);
+                  setQuantityMap((prev) => {
+                    const nextQty: Record<string, number> = {};
+                    for (const id of Object.keys(nextMap)) {
+                      nextQty[id] = prev[id] ?? 1;
+                    }
+                    return nextQty;
+                  });
+                }}
+                onQuantityChange={(productId, nextQty) => {
+                  setErrorMessage(null);
+                  setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
+                }}
+                onLimitError={(msg) => setErrorMessage(msg)}
+              />
+            </div>
+          ) : onboardingStoreGroups.length > 0 ? (
+            <div className={styles.storeBrowserWrap}>
+              <p className={styles.storeDirectoryHint}>
+                Choose a store to pick items. Pick from one store to keep
+                delivery &amp; concierge available.
               </p>
-            }
-          />
+              <div className={styles.storeDirectoryGrid}>
+                {onboardingStoreGroups.map((store) => {
+                  const metaParts = [
+                    store.area,
+                    typeof store.distanceKm === "number"
+                      ? `${store.distanceKm.toFixed(1)} km`
+                      : null,
+                    `${store.items.length} ${store.items.length === 1 ? "item" : "items"}`,
+                  ].filter(Boolean);
+
+                  return (
+                    <button
+                      key={store.id}
+                      type="button"
+                      className={styles.storeDirCard}
+                      onClick={() => openOnboardingStoreModal(store.id)}
+                    >
+                      <div className={styles.storeDirMain}>
+                        <strong className={styles.storeDirName}>
+                          {store.displayName}
+                        </strong>
+                        <span className={styles.storeDirMeta}>
+                          {metaParts.join(" · ")}
+                        </span>
+                      </div>
+                      <div className={styles.storeDirRight}>
+                        <span
+                          className={styles.storeDirChevron}
+                          aria-hidden="true"
+                        >
+                          →
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : fallbackCityItems.length > 0 ? (
+            <div className={styles.basketEmptyState}>
+              <p className={styles.hint}>
+                Tap below to pick care items available in {selectedLocation.city}
+                .
+              </p>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => openOnboardingStoreModal(null)}
+              >
+                Add items
+              </button>
+            </div>
+          ) : (
+            <p className={styles.hint}>
+              Partner stores near {selectedLocation.area} are still adding
+              products. You can finish setting up your link now and add items
+              anytime from My Basket.
+            </p>
+          )}
 
           <div className={styles.rowActions}>
             <button
@@ -727,6 +899,112 @@ export function GuestOnboardingFlow({
           </div>
         </section>
       )}
+
+      {addModalOpen &&
+        typeof document !== "undefined" &&
+        selectedLocation &&
+        createPortal(
+          <div
+            className={styles.basketModal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="onboarding-add-items-title"
+          >
+            <header className={styles.basketModalHeader}>
+              <div className={styles.basketModalHeaderInner}>
+                <div className={styles.basketModalTitleWrap}>
+                  <h2
+                    id="onboarding-add-items-title"
+                    className={styles.basketModalTitle}
+                  >
+                    Add items
+                  </h2>
+                  <span className={styles.basketModalMeta}>
+                    {draftSelectedIds.length} / {itemsPerListCap} selected
+                    {nearbyStoreProducts.length > 0
+                      ? ` · Partner stores near ${selectedLocation.area}`
+                      : ` · ${selectedLocation.city}`}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className={styles.basketModalCloseBtn}
+                  onClick={closeOnboardingStoreModal}
+                  aria-label="Close add items"
+                >
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div className={styles.basketModalBody}>
+              <div className={styles.basketModalBodyInner}>
+                {modalError && (
+                  <div role="alert" className={styles.bannerWarning}>
+                    {modalError}
+                  </div>
+                )}
+
+                <div className={styles.card}>
+                  <StoreBasketBrowser
+                    key={`${selectedLocation.formattedAddress}-${modalInitialStoreId ?? "all"}`}
+                    storeProducts={nearbyStoreProducts}
+                    fallbackCatalogue={fallbackCityItems}
+                    nearbyStores={nearbyStores}
+                    cityName={selectedLocation.city}
+                    selectedMap={draftSelectedMap}
+                    quantityMap={draftQuantityMap}
+                    maxItems={itemsPerListCap}
+                    initialStoreId={modalInitialStoreId}
+                    toastAboveFooter
+                    onChange={(nextMap) => {
+                      setModalError(null);
+                      setDraftSelectedMap(nextMap);
+                      setDraftQuantityMap((prev) => {
+                        const nextQty: Record<string, number> = {};
+                        for (const id of Object.keys(nextMap)) {
+                          nextQty[id] = prev[id] ?? 1;
+                        }
+                        return nextQty;
+                      });
+                    }}
+                    onQuantityChange={(productId, nextQty) => {
+                      setModalError(null);
+                      setDraftQuantityMap((prev) => ({
+                        ...prev,
+                        [productId]: nextQty,
+                      }));
+                    }}
+                    onLimitError={(msg) => setModalError(msg)}
+                    emptyState={
+                      <p className={styles.hint}>
+                        Partner stores near {selectedLocation.area} are still
+                        adding products.
+                      </p>
+                    }
+                  />
+                </div>
+              </div>
+            </div>
+
+            <footer className={styles.basketModalFooter}>
+              <div className={styles.basketModalFooterInner}>
+                <span className={styles.basketModalFooterCount}>
+                  {draftSelectedIds.length} / {itemsPerListCap} item
+                  {draftSelectedIds.length === 1 ? "" : "s"} in basket
+                </span>
+                <button
+                  type="button"
+                  className={`${styles.primaryButton} ${styles.basketModalSaveBtn}`}
+                  onClick={handleSaveOnboardingModal}
+                >
+                  Save basket
+                </button>
+              </div>
+            </footer>
+          </div>,
+          document.body,
+        )}
 
       {step === "cycle" && (
         <section className={styles.card}>

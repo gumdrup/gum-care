@@ -7,7 +7,10 @@ import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
 import { getSettings } from "@/lib/settings/service";
-import { listApprovedProductsForStores } from "@/lib/stores/products";
+import {
+  findApprovedStoreProductsByIds,
+  listApprovedProductsForStores,
+} from "@/lib/stores/products";
 import {
   findNearbyPartnerStores,
   type NearbyPartnerStoreDto,
@@ -192,20 +195,35 @@ export default async function MyListPage({
         ).catch(() => [])
       : [];
 
-  const storeCatalogueItems: OwnerCatalogueItem[] = approvedStoreProducts.map(
-    (p) => ({
-      id: p.id,
-      slug: p.id,
-      name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
-      description: p.description,
-      photoUrl: p.photoUrl,
-      brands: [],
-      storeId: p.storeId,
-      storeName: p.storeName,
-      categoryName: p.categoryName,
-      priceKobo: p.priceKobo,
-    }),
+  const nearbyProductIdSet = new Set(approvedStoreProducts.map((p) => p.id));
+  const cityProductIdSet = new Set(rawCityCatalogue.map((p) => p.id));
+  const missingSelectedIds = profile.selectedProductIds.filter(
+    (id) => !nearbyProductIdSet.has(id) && !cityProductIdSet.has(id),
   );
+  const extraSelectedStoreProducts =
+    missingSelectedIds.length > 0
+      ? await findApprovedStoreProductsByIds(missingSelectedIds).catch(() => [])
+      : [];
+
+  const toOwnerCatalogueItem = (
+    p: (typeof approvedStoreProducts)[number],
+  ): OwnerCatalogueItem => ({
+    id: p.id,
+    slug: p.id,
+    name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
+    description: p.description,
+    photoUrl: p.photoUrl,
+    brands: [],
+    storeId: p.storeId,
+    storeName: p.storeName,
+    categoryName: p.categoryName,
+    priceKobo: p.priceKobo,
+  });
+
+  const storeCatalogueItems: OwnerCatalogueItem[] =
+    approvedStoreProducts.map(toOwnerCatalogueItem);
+  const extraSelectedItems: OwnerCatalogueItem[] =
+    extraSelectedStoreProducts.map(toOwnerCatalogueItem);
 
   const cityCatalogue: OwnerCatalogueItem[] = rawCityCatalogue.map(
     ({ id, slug, name, description, photoUrl, brands }) => ({
@@ -223,6 +241,7 @@ export default async function MyListPage({
       initialProfile={profile}
       initialCityCatalogue={cityCatalogue}
       initialStoreProducts={storeCatalogueItems}
+      initialExtraSelectedProducts={extraSelectedItems}
       initialNearbyStores={nearbyResult.stores}
       itemsPerListCap={settings.itemsPerList}
     />

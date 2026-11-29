@@ -1221,6 +1221,33 @@
   gap: 10px;
 }
 
+.nearbyLoadingBox {
+  background-color: var(--color-bg);
+  border-radius: 4px;
+  padding: 18px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.nearbySpinner {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 2.5px solid var(--color-panel);
+  border-top-color: var(--color-primary);
+  animation: nearbySpin 700ms linear infinite;
+}
+
+@keyframes nearbySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .nearbyStoreCard {
   background-color: var(--color-bg);
   border-radius: 4px;
@@ -1601,10 +1628,14 @@
   left: 16px;
   right: 16px;
   bottom: 20px;
-  z-index: 60;
+  z-index: 120;
   display: flex;
   justify-content: center;
   pointer-events: none;
+}
+
+.multiStoreToastAboveFooter {
+  bottom: 88px;
 }
 
 .multiStoreToast {
@@ -1657,7 +1688,168 @@
 @media (prefers-reduced-motion: reduce) {
   .slideFromRight,
   .slideFromLeft,
-  .multiStoreToast {
+  .multiStoreToast,
+  .nearbySpinner {
     animation: none;
+  }
+}
+
+/* Basket empty state & full-screen Add items modal */
+
+.basketEmptyState {
+  background-color: var(--color-bg);
+  border-radius: 4px;
+  padding: var(--space-6) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+
+.basketModal {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.basketModalHeader {
+  flex-shrink: 0;
+  background-color: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  padding: 12px var(--space-4);
+}
+
+.basketModalHeaderInner {
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.basketModalTitleWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.basketModalTitle {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.35rem;
+  font-weight: 500;
+  color: var(--color-text);
+  line-height: 1.2;
+}
+
+.basketModalMeta {
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  line-height: 1.35;
+}
+
+.basketModalCloseBtn {
+  flex-shrink: 0;
+  width: var(--touch-target);
+  height: var(--touch-target);
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-size: 1.45rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease;
+}
+
+.basketModalCloseBtn:hover {
+  background-color: var(--color-panel);
+}
+
+.basketModalCloseBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.basketModalBody {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-4);
+}
+
+.basketModalBodyInner {
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.basketModalFooter {
+  flex-shrink: 0;
+  background-color: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  padding: 12px var(--space-4) max(12px, env(safe-area-inset-bottom));
+}
+
+.basketModalFooterInner {
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.basketModalFooterCount {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.basketModalSaveBtn {
+  width: 100%;
+}
+
+@media (min-width: 640px) {
+  .basketModalHeader {
+    padding: 16px var(--space-6);
+  }
+
+  .basketModalBody {
+    padding: var(--space-6);
+  }
+
+  .basketModalFooter {
+    padding: 14px var(--space-6);
+  }
+
+  .basketModalFooterInner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .basketModalFooterCount {
+    text-align: left;
+  }
+
+  .basketModalSaveBtn {
+    width: auto;
+    min-width: 180px;
   }
 }

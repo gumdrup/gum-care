@@ -6,7 +6,7 @@ import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
 import styles from "./my-list.module.css";
 
-interface StoreGroup {
+export interface StoreGroup {
   id: string;
   displayName: string;
   area?: string;
@@ -14,6 +14,55 @@ interface StoreGroup {
   distanceKm?: number;
   items: OwnerCatalogueItem[];
   pickedCount: number;
+}
+
+export function groupStoreProducts(
+  storeProducts: OwnerCatalogueItem[],
+  nearbyStores: NearbyPartnerStoreDto[],
+  selectedMap: Record<string, string | null>,
+): StoreGroup[] {
+  if (storeProducts.length === 0) return [];
+
+  const byStore = new Map<string, OwnerCatalogueItem[]>();
+  for (const item of storeProducts) {
+    if (!item.storeId) continue;
+    const list = byStore.get(item.storeId);
+    if (list) {
+      list.push(item);
+    } else {
+      byStore.set(item.storeId, [item]);
+    }
+  }
+
+  const groups: StoreGroup[] = [];
+  const seen = new Set<string>();
+
+  for (const store of nearbyStores) {
+    const items = byStore.get(store.id);
+    if (!items || items.length === 0) continue;
+    seen.add(store.id);
+    groups.push({
+      id: store.id,
+      displayName: store.displayName,
+      area: store.area,
+      city: store.city,
+      distanceKm: store.distanceKm,
+      items,
+      pickedCount: items.filter((item) => item.id in selectedMap).length,
+    });
+  }
+
+  for (const [storeId, items] of byStore.entries()) {
+    if (seen.has(storeId) || items.length === 0) continue;
+    groups.push({
+      id: storeId,
+      displayName: items[0]?.storeName ?? "Partner store",
+      items,
+      pickedCount: items.filter((item) => item.id in selectedMap).length,
+    });
+  }
+
+  return groups;
 }
 
 interface StoreBasketBrowserProps {
@@ -31,6 +80,10 @@ interface StoreBasketBrowserProps {
   onQuantityChange?: (productId: string, nextQuantity: number) => void;
   onLimitError: (message: string) => void;
   emptyState: ReactNode;
+  /** Optional store ID to open immediately when mounted (e.g. from onboarding store list). */
+  initialStoreId?: string | null;
+  /** Offset floating multi-store toast above a sticky modal footer bar. */
+  toastAboveFooter?: boolean;
 }
 
 const TOAST_DURATION_MS = 7000;
@@ -50,8 +103,12 @@ export function StoreBasketBrowser({
   onQuantityChange,
   onLimitError,
   emptyState,
+  initialStoreId = null,
+  toastAboveFooter = false,
 }: StoreBasketBrowserProps) {
-  const [activeStoreId, setActiveStoreId] = useState<string | null>(null);
+  const [activeStoreId, setActiveStoreId] = useState<string | null>(
+    initialStoreId,
+  );
   const [slideDir, setSlideDir] = useState<"forward" | "back" | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,50 +134,10 @@ export function StoreBasketBrowser({
     return map;
   }, [savedStoreByProduct, storeProducts]);
 
-  const storeGroups = useMemo<StoreGroup[]>(() => {
-    if (storeProducts.length === 0) return [];
-
-    const byStore = new Map<string, OwnerCatalogueItem[]>();
-    for (const item of storeProducts) {
-      if (!item.storeId) continue;
-      const list = byStore.get(item.storeId);
-      if (list) {
-        list.push(item);
-      } else {
-        byStore.set(item.storeId, [item]);
-      }
-    }
-
-    const groups: StoreGroup[] = [];
-    const seen = new Set<string>();
-
-    for (const store of nearbyStores) {
-      const items = byStore.get(store.id);
-      if (!items || items.length === 0) continue;
-      seen.add(store.id);
-      groups.push({
-        id: store.id,
-        displayName: store.displayName,
-        area: store.area,
-        city: store.city,
-        distanceKm: store.distanceKm,
-        items,
-        pickedCount: items.filter((item) => item.id in selectedMap).length,
-      });
-    }
-
-    for (const [storeId, items] of byStore.entries()) {
-      if (seen.has(storeId) || items.length === 0) continue;
-      groups.push({
-        id: storeId,
-        displayName: items[0]?.storeName ?? "Partner store",
-        items,
-        pickedCount: items.filter((item) => item.id in selectedMap).length,
-      });
-    }
-
-    return groups;
-  }, [nearbyStores, selectedMap, storeProducts]);
+  const storeGroups = useMemo<StoreGroup[]>(
+    () => groupStoreProducts(storeProducts, nearbyStores, selectedMap),
+    [nearbyStores, selectedMap, storeProducts],
+  );
 
   const activeStore = useMemo(
     () => storeGroups.find((group) => group.id === activeStoreId) ?? null,
@@ -343,7 +360,9 @@ export function StoreBasketBrowser({
 
       {toastMessage && (
         <div
-          className={styles.multiStoreToastWrap}
+          className={`${styles.multiStoreToastWrap} ${
+            toastAboveFooter ? styles.multiStoreToastAboveFooter : ""
+          }`}
           role="status"
           aria-live="polite"
         >

@@ -200,12 +200,21 @@ export function LocationSectionClient({
             Partner stores near{" "}
             {selectedLocation?.area ?? profile.zone ?? "you"}
           </h2>
-          {loadingNearby && (
-            <span className={styles.hint}>Updating stores…</span>
-          )}
         </div>
 
-        {!loadingNearby && nearbyStores.length > 0 ? (
+        {loadingNearby ? (
+          <div
+            className={styles.nearbyLoadingBox}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={styles.nearbySpinner} aria-hidden="true" />
+            <span>
+              Finding partner stores near{" "}
+              {selectedLocation?.area ?? profile.zone ?? "you"}…
+            </span>
+          </div>
+        ) : nearbyStores.length > 0 ? (
           <div className={styles.nearbyList}>
             {nearbyStores.map((store) => (
               <div key={store.id} className={styles.nearbyStoreCard}>
@@ -224,13 +233,11 @@ export function LocationSectionClient({
             ))}
           </div>
         ) : (
-          !loadingNearby && (
-            <p className={styles.hint}>
-              {selectedLocation
-                ? `No active partner stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
-                : "Enter your location above to see partner pharmacies and supermarkets near you."}
-            </p>
-          )
+          <p className={styles.hint}>
+            {selectedLocation
+              ? `No active partner stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
+              : "Enter your location above to see partner pharmacies and supermarkets near you."}
+          </p>
         )}
 
         <RequestStoreBox
