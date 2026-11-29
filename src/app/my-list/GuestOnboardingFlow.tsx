@@ -33,7 +33,7 @@ interface GuestOnboardingFlowProps {
   initialNotice?: string;
 }
 
-type Step = "identity" | "location" | "bucket" | "details" | "signup";
+type Step = "identity" | "location" | "bucket" | "cycle" | "details" | "signup";
 
 export function GuestOnboardingFlow({
   cataloguesByCitySlug,
@@ -73,9 +73,14 @@ export function GuestOnboardingFlow({
     useState<BasketFundingMode>("friends_family");
   const [selfBuyReminderOptedIn, setSelfBuyReminderOptedIn] = useState(false);
 
-  // Step 4: Cycle, private phone & optional delivery note
+  // Step 4: Cycle & restock interval
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
   const [cycleLengthDays, setCycleLengthDays] = useState("28");
+  const [restockIntervalCycles, setRestockIntervalCycles] = useState<1 | 2 | 3>(
+    1,
+  );
+
+  // Step 5: Private phone & optional delivery note
   const [phoneCountry, setPhoneCountry] = useState<CountryCode>(
     DEFAULT_PHONE_COUNTRY,
   );
@@ -83,7 +88,7 @@ export function GuestOnboardingFlow({
   const [landmark, setLandmark] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
 
-  // Step 5: Signup to publish
+  // Step 6: Signup to publish
   const [signupEmail, setSignupEmail] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
@@ -177,6 +182,7 @@ export function GuestOnboardingFlow({
       ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
       lastPeriodStartDate,
       cycleLengthDays: Number(cycleLengthDays),
+      restockIntervalCycles,
       productIds: selectedProductIds,
       wishlistItems: Object.entries(selectedMap).map(([productId, brandId]) => {
         const meta = itemById.get(productId);
@@ -260,6 +266,23 @@ export function GuestOnboardingFlow({
       setErrorMessage("Pick at least one item for your care basket.");
       return;
     }
+    setStep("cycle");
+  }
+
+  function handleCycleNext(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+
+    if (!lastPeriodStartDate) {
+      setErrorMessage("Enter your last period start date.");
+      return;
+    }
+    const len = Number(cycleLengthDays);
+    if (!Number.isInteger(len) || len < 21 || len > 45) {
+      setErrorMessage("Cycle length must be between 21 and 45 days.");
+      return;
+    }
+
     setStep("details");
   }
 
@@ -270,15 +293,6 @@ export function GuestOnboardingFlow({
     if (!selectedLocation) {
       setErrorMessage("Select your location first.");
       setStep("location");
-      return;
-    }
-    if (!lastPeriodStartDate) {
-      setErrorMessage("Enter your last period start date.");
-      return;
-    }
-    const len = Number(cycleLengthDays);
-    if (!Number.isInteger(len) || len < 21 || len > 45) {
-      setErrorMessage("Cycle length must be between 21 and 45 days.");
       return;
     }
     const phoneCheck = parseAndValidatePhone(phone, phoneCountry);
@@ -389,9 +403,11 @@ export function GuestOnboardingFlow({
         ? 2
         : step === "bucket"
           ? 3
-          : step === "details"
+          : step === "cycle"
             ? 4
-            : 5;
+            : step === "details"
+              ? 5
+              : 6;
 
   const stepLabel =
     step === "identity"
@@ -400,21 +416,23 @@ export function GuestOnboardingFlow({
         ? "Step 02 · Your location"
         : step === "bucket"
           ? "Step 03 · Your basket"
-          : step === "details"
-            ? "Step 04 · Private details"
-            : "Step 05 · Publish";
+          : step === "cycle"
+            ? "Step 04 · Your cycle"
+            : step === "details"
+              ? "Step 05 · Private details"
+              : "Step 06 · Publish";
 
   return (
     <div className={styles.stack}>
       <div className={styles.stepProgressWrap}>
         <div className={styles.stepProgressHeader}>
           <span className={styles.microLabel}>{stepLabel}</span>
-          <span className={styles.stepFraction}>{stepIndex} / 5</span>
+          <span className={styles.stepFraction}>{stepIndex} / 6</span>
         </div>
         <div className={styles.stepTrack} aria-hidden="true">
           <div
             className={styles.stepFill}
-            style={{ width: `${(stepIndex / 5) * 100}%` }}
+            style={{ width: `${(stepIndex / 6) * 100}%` }}
           />
         </div>
       </div>
@@ -710,30 +728,15 @@ export function GuestOnboardingFlow({
         </section>
       )}
 
-      {step === "details" && selectedLocation && (
+      {step === "cycle" && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Your private cycle &amp; phone</h2>
+          <h2 className={styles.cardTitle}>Your private cycle</h2>
           <p className={styles.hint}>
-            These stay strictly private. Givers see only your area (
-            {selectedLocation.area}) and gifting deadline — never your street
-            address, phone, or period dates.
+            Private to you. Givers see only your gifting deadline — never your
+            period dates.
           </p>
 
-          <div className={styles.locationSummaryBar}>
-            <span>
-              <strong>Private location:</strong>{" "}
-              {selectedLocation.formattedAddress}
-            </span>
-            <button
-              type="button"
-              className={styles.removeBrandBtn}
-              onClick={() => setStep("location")}
-            >
-              Change
-            </button>
-          </div>
-
-          <form onSubmit={handleDetailsNext} className={styles.form}>
+          <form onSubmit={handleCycleNext} className={styles.form}>
             <div className={styles.grid}>
               <div className={styles.field}>
                 <label htmlFor="guest-period" className={styles.label}>
@@ -766,6 +769,96 @@ export function GuestOnboardingFlow({
               </div>
             </div>
 
+            <div className={styles.field}>
+              <span className={styles.label}>How often do you restock?</span>
+              <div
+                className={styles.fundingGrid}
+                role="radiogroup"
+                aria-label="Restock frequency"
+              >
+                {(
+                  [
+                    {
+                      value: 1,
+                      title: "Every cycle",
+                      desc: "Monthly restock (~1 month).",
+                    },
+                    {
+                      value: 2,
+                      title: "Every 2 cycles",
+                      desc: "Stock up every ~2 months.",
+                    },
+                    {
+                      value: 3,
+                      title: "Every 3 cycles",
+                      desc: "Bulk restock every ~3 months.",
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const active = restockIntervalCycles === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setRestockIntervalCycles(opt.value)}
+                      className={`${styles.fundingOption} ${
+                        active ? styles.fundingOptionSelected : ""
+                      }`}
+                    >
+                      <strong className={styles.fundingTitle}>
+                        {opt.title}
+                      </strong>
+                      <span className={styles.fundingDesc}>{opt.desc}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className={styles.rowActions}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setStep("bucket")}
+              >
+                Back
+              </button>
+              <button type="submit" className={styles.primaryButton}>
+                Continue
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {step === "details" && selectedLocation && (
+        <section className={styles.card}>
+          <h2 className={styles.cardTitle}>
+            Your private phone &amp; delivery note
+          </h2>
+          <p className={styles.hint}>
+            These stay strictly private. Givers see only your area (
+            {selectedLocation.area}) — never your street address or phone
+            number.
+          </p>
+
+          <div className={styles.locationSummaryBar}>
+            <span>
+              <strong>Private location:</strong>{" "}
+              {selectedLocation.formattedAddress}
+            </span>
+            <button
+              type="button"
+              className={styles.removeBrandBtn}
+              onClick={() => setStep("location")}
+            >
+              Change
+            </button>
+          </div>
+
+          <form onSubmit={handleDetailsNext} className={styles.form}>
             <div className={styles.field}>
               <label htmlFor="guest-phone" className={styles.label}>
                 Phone number (private)
@@ -818,7 +911,7 @@ export function GuestOnboardingFlow({
               <button
                 type="button"
                 className={styles.secondaryButton}
-                onClick={() => setStep("bucket")}
+                onClick={() => setStep("cycle")}
               >
                 Back
               </button>
@@ -907,8 +1000,12 @@ export function GuestOnboardingFlow({
                 </button>
                 <button
                   type="submit"
-                  className={styles.secondaryButton}
-                  disabled={busy}
+                  className={
+                    signupEmail.trim().length < 1
+                      ? styles.secondaryButton
+                      : styles.primaryButton
+                  }
+                  disabled={busy || signupEmail.trim().length === 0}
                 >
                   {busy ? "Sending code..." : "Send 6-digit code"}
                 </button>

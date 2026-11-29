@@ -176,6 +176,7 @@ export interface OnboardingDraftPayload {
   location?: RecipientLocationRecord | null;
   lastPeriodStartDate: string;
   cycleLengthDays: number;
+  restockIntervalCycles?: 1 | 2 | 3;
   productIds: string[];
   wishlistItems?: Array<{
     productId: string;
@@ -206,6 +207,7 @@ export async function runCompleteOnboardingAction(
       {
         lastPeriodStartDate: draft.lastPeriodStartDate,
         cycleLengthDays: draft.cycleLengthDays,
+        restockIntervalCycles: draft.restockIntervalCycles,
       },
       deps.profile,
     );
