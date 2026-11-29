@@ -12,6 +12,10 @@ import {
   haversineDistanceKm,
   slugifyLocationCity,
 } from "@/lib/location/places";
+import {
+  deliveryAllowanceTiersSchema,
+  type DeliveryAllowanceTier,
+} from "@/lib/settings/schema";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 
 export class StoreServiceError extends Error {
@@ -48,6 +52,10 @@ export interface PartnerStoreAdminDto {
   bankLast4: string;
   maxProductSlotsOverride: number | null;
   effectiveSlotLimit: number;
+  offersDelivery: boolean;
+  maxDeliveryRadiusKm: number | null;
+  effectiveDeliveryRadiusKm: number;
+  deliveryTiersOverride: DeliveryAllowanceTier[] | null;
   active: boolean;
 }
 
@@ -64,6 +72,8 @@ export interface NearbyPartnerStoreDto {
   lat: number;
   lng: number;
   distanceKm: number;
+  offersDelivery?: boolean;
+  effectiveDeliveryRadiusKm?: number;
 }
 
 export interface GroupedStoreRequestDto {
@@ -145,6 +155,15 @@ export const savePartnerStoreSchema = z.object({
     .max(200, "Slot override cannot exceed 200.")
     .nullable()
     .optional(),
+  offersDelivery: z.boolean().default(true),
+  maxDeliveryRadiusKm: z
+    .number()
+    .finite("Delivery radius must be a number.")
+    .min(1, "Delivery radius must be at least 1 km.")
+    .max(50, "Delivery radius cannot exceed 50 km.")
+    .nullable()
+    .optional(),
+  deliveryTiersOverride: deliveryAllowanceTiersSchema.nullable().optional(),
   active: z.boolean().default(true),
 });
 
@@ -226,8 +245,21 @@ function slugifyStore(name: string, branchName: string): string {
 function serializeStoreAdmin(
   doc: PartnerStoreDocument,
   defaultSlots: number,
+  defaultDeliveryRadiusKm: number,
 ): PartnerStoreAdminDto {
   const [lng, lat] = doc.location.coordinates;
+  const offersDelivery = doc.offersDelivery !== false;
+  const maxDeliveryRadiusKm =
+    typeof doc.maxDeliveryRadiusKm === "number" &&
+    Number.isFinite(doc.maxDeliveryRadiusKm) &&
+    doc.maxDeliveryRadiusKm > 0
+      ? doc.maxDeliveryRadiusKm
+      : null;
+  const deliveryTiersOverride =
+    Array.isArray(doc.deliveryTiersOverride) &&
+    doc.deliveryTiersOverride.length > 0
+      ? doc.deliveryTiersOverride
+      : null;
   return {
     id: doc._id ? doc._id.toHexString() : doc.slug,
     slug: doc.slug,
@@ -250,6 +282,10 @@ function serializeStoreAdmin(
     bankLast4: doc.bankLast4,
     maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
     effectiveSlotLimit: doc.maxProductSlotsOverride ?? defaultSlots,
+    offersDelivery,
+    maxDeliveryRadiusKm,
+    effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
+    deliveryTiersOverride,
     active: doc.active,
   };
 }
@@ -351,7 +387,11 @@ export async function listPartnerStores(
     getSettings(deps.settingsDeps),
   ]);
   return docs.map((doc) =>
-    serializeStoreAdmin(doc, settings.defaultStoreProductSlots),
+    serializeStoreAdmin(
+      doc,
+      settings.defaultStoreProductSlots,
+      settings.storeDiscoveryRadiusKm,
+    ),
   );
 }
 
@@ -418,6 +458,12 @@ export async function savePartnerStore(
       managerEmail: parsed.managerEmail,
       staffEmails,
       maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
+      offersDelivery: parsed.offersDelivery,
+      maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
+      deliveryTiersOverride:
+        parsed.deliveryTiersOverride && parsed.deliveryTiersOverride.length > 0
+          ? parsed.deliveryTiersOverride
+          : null,
       active: parsed.active,
       ...bankPatch,
       updatedAt: now,
@@ -430,7 +476,11 @@ export async function savePartnerStore(
         "Partner store was not found.",
       );
     }
-    return serializeStoreAdmin(updated, settings.defaultStoreProductSlots);
+    return serializeStoreAdmin(
+      updated,
+      settings.defaultStoreProductSlots,
+      settings.storeDiscoveryRadiusKm,
+    );
   }
 
   if (!parsed.bankDetails) {
@@ -461,6 +511,12 @@ export async function savePartnerStore(
     bankName: encrypted.bankName,
     bankLast4: encrypted.last4,
     maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
+    offersDelivery: parsed.offersDelivery,
+    maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
+    deliveryTiersOverride:
+      parsed.deliveryTiersOverride && parsed.deliveryTiersOverride.length > 0
+        ? parsed.deliveryTiersOverride
+        : null,
     active: parsed.active,
     createdAt: now,
     updatedAt: now,
@@ -474,7 +530,11 @@ export async function savePartnerStore(
     );
   }
 
-  return serializeStoreAdmin(created, settings.defaultStoreProductSlots);
+  return serializeStoreAdmin(
+    created,
+    settings.defaultStoreProductSlots,
+    settings.storeDiscoveryRadiusKm,
+  );
 }
 
 export async function togglePartnerStoreActive(
@@ -487,13 +547,17 @@ export async function togglePartnerStoreActive(
   const now = (deps.now ?? (() => new Date()))();
   const updated = await repo.update(id, { active, updatedAt: now });
   return updated
-    ? serializeStoreAdmin(updated, settings.defaultStoreProductSlots)
+    ? serializeStoreAdmin(
+        updated,
+        settings.defaultStoreProductSlots,
+        settings.storeDiscoveryRadiusKm,
+      )
     : null;
 }
 
 /**
  * Finds all active partner stores within the configurable discovery radius
- * (`settings.storeDiscoveryRadiusKm`, default 30 km), sorted closest-first.
+ * (`settings.storeDiscoveryRadiusKm`, default 5 km), sorted closest-first.
  */
 export async function findNearbyPartnerStores(
   params: { lat: number; lng: number; maxKm?: number },
@@ -551,6 +615,12 @@ export async function findNearbyPartnerStores(
         lat: storeLat,
         lng: storeLng,
         distanceKm,
+        offersDelivery: store.offersDelivery !== false,
+        effectiveDeliveryRadiusKm:
+          typeof store.maxDeliveryRadiusKm === "number" &&
+          store.maxDeliveryRadiusKm > 0
+            ? store.maxDeliveryRadiusKm
+            : settings.storeDiscoveryRadiusKm,
       });
     }
   }

@@ -161,6 +161,10 @@ export const SETTING_SCHEMAS = {
     50_000_000,
   ),
   deliveryAllowanceTiers: deliveryAllowanceTiersSchema,
+  riderFareAdjustmentCapKobo: integerKobo(
+    "Rider fare adjustment cap",
+    5_000_000,
+  ),
   defaultStoreProductSlots: z
     .number()
     .int("Default store product slots must be a whole number.")
@@ -246,12 +250,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   personalShopperConciergeMinKobo: 200_000, // ₦2,000 floor
   personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
   deliveryAllowanceTiers: [
-    { maxKm: 8, allowanceKobo: 400_000 }, // ₦4,000
-    { maxKm: 18, allowanceKobo: 550_000 }, // ₦5,500
-    { maxKm: 30, allowanceKobo: 700_000 }, // ₦7,000
+    { maxKm: 3, allowanceKobo: 200_000 }, // ₦2,000
+    { maxKm: 5, allowanceKobo: 300_000 }, // ₦3,000
+    { maxKm: 10, allowanceKobo: 450_000 }, // ₦4,500
   ],
+  riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
   defaultStoreProductSlots: 10,
-  storeDiscoveryRadiusKm: 30,
+  storeDiscoveryRadiusKm: 5,
   giftingCutoffDaysBeforePeriod: 2,
   serviceFeeTiers: {
     firstTierLimitKobo: 500_000, // ₦5,000
@@ -354,7 +359,14 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     label: "Store delivery allowance tiers",
     appliesTo: "Completed Personal Shopper deliveries",
     description:
-      "Distance-tiered flat delivery allowance paid to the partner store based on store-to-customer distance.",
+      "Default road-adjusted (1.35×) rider allowance tiers paid 100% to the partner store unless overridden per store.",
+  },
+  riderFareAdjustmentCapKobo: {
+    key: "riderFareAdjustmentCapKobo",
+    label: "Rider fare adjustment cap",
+    appliesTo: "Store rider fare top-up requests",
+    description:
+      "Maximum receipt-backed top-up Gumdrup can reimburse when a store's actual Bolt/inDrive fare exceeds the delivery allowance (₦0 disables requests).",
   },
   defaultStoreProductSlots: {
     key: "defaultStoreProductSlots",

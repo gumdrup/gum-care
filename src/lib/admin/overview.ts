@@ -6,6 +6,7 @@ import {
   type PackageDocument,
   type PersonalShopperOrderDocument,
 } from "@/lib/db/collections";
+import { getApprovedRiderAdjustmentKobo } from "@/lib/personal-shopper/service";
 
 export interface FinancialLedgerRowDto {
   reference: string;
@@ -114,7 +115,9 @@ export function computeFinancialOverviewSnapshot(input: {
 
     const linkedPs = psOrderByOrderRef.get(order.reference);
     const psStoreCost = linkedPs
-      ? linkedPs.conciergeFeeKobo + linkedPs.deliveryAllowanceKobo
+      ? linkedPs.conciergeFeeKobo +
+        linkedPs.deliveryAllowanceKobo +
+        getApprovedRiderAdjustmentKobo(linkedPs)
       : 0;
 
     const netProfit = paidAmount - productCost - psStoreCost - processorCharge;

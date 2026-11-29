@@ -16,6 +16,7 @@ import {
   claimPersonalShopperOrder,
   listPartnerDeliveriesForStore,
   PersonalShopperError,
+  requestRiderFareAdjustment,
   type PartnerDeliveryOrderDto,
 } from "@/lib/personal-shopper/service";
 import {
@@ -233,5 +234,36 @@ export async function attachPartnerDeliveryRedemptionAction(input: {
     };
   } catch (error) {
     return mapError(error, "Could not attach till verification right now.");
+  }
+}
+
+export async function requestPartnerRiderAdjustmentAction(input: {
+  storeId: string;
+  orderId: string;
+  actualFareKobo: number;
+  receiptPhotoUrl: string;
+  note?: string | null;
+}): Promise<PartnerDeliveryActionResult> {
+  try {
+    const staff = await requirePartnerStoreStaff(input.storeId);
+    await requestRiderFareAdjustment(
+      {
+        orderId: input.orderId,
+        actualFareKobo: input.actualFareKobo,
+        receiptPhotoUrl: input.receiptPhotoUrl,
+        note: input.note ?? undefined,
+      },
+      staff.activeStore.id,
+      staff.actor.email,
+    );
+    const deliveries = await listPartnerDeliveriesForStore(staff.activeStore.id);
+    return {
+      ok: true,
+      deliveries,
+      message:
+        "Rider fare adjustment submitted with receipt — Gumdrup finance will review before payout.",
+    };
+  } catch (error) {
+    return mapError(error, "Could not submit rider fare adjustment right now.");
   }
 }

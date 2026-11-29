@@ -386,6 +386,17 @@ export function CarePassPanel({
           <p className={styles.hint}>
             Available only when all basket items are from one partner store.
           </p>
+        ) : initialPersonalShopper.reason === "store_no_delivery" ? (
+          <p className={styles.hint}>
+            {initialPersonalShopper.storeName ?? "This store"} is walk-in only —
+            redeem in-store with your Care Pass above.
+          </p>
+        ) : initialPersonalShopper.reason === "out_of_delivery_range" ? (
+          <p className={styles.hint}>
+            Your address is outside{" "}
+            {initialPersonalShopper.storeName ?? "this store"}&apos;s delivery
+            radius — redeem in-store with your Care Pass.
+          </p>
         ) : (
           <p className={styles.hint}>
             Add items from a partner store to unlock doorstep delivery.

@@ -80,17 +80,19 @@ Speaker Notes:
 
 ---
 
-## Slide 6 · Bonus Revenue Stream: Personal Shopper & Delivery
+## Slide 6 · Bonus Revenue Stream: Store-Dispatched Delivery
 
-### Earn extra revenue on doorstep orders—with zero fleet overhead
+### Earn extra revenue on doorstep orders — using your own rider, Bolt, or inDrive
 
-When a customer's basket comes from your store, she (or a loved one) can optionally add **Personal Shopper & Delivery**.
+When a customer within your delivery radius (default **5 km**, configurable per store) orders from your branch, she or a loved one can optionally add **Personal Shopper & Delivery**.
 
-**What your store earns on every delivered order:**
+**How dispatch & payouts work:**
 
+- **Your dispatch, your control:** Use your store rider, Bolt, or inDrive — or turn delivery off anytime for walk-in Care Pass only.
 - **100% of the till spend** (verified via her Care Pass 4-digit PIN)
 - **+ 15% Concierge Incentive** (**₦1,500–₦3,750** per order based on basket value, paid to your store for picking & packing)
-- **+ 100% Distance-Tiered Delivery Allowance** (flat rider allowance passed directly to your store based on distance to drop-off)
+- **+ 100% Delivery Allowance** (road-adjusted tiers or your store's own rates — **keep any surplus** if your rider costs less)
+- **Surge protection:** If Bolt/inDrive surges above the allowance, upload the ride receipt screenshot in `/partner` to claim a capped fare top-up added directly to your payout.
 
 **How your team gets notified (3-layer alert system):**
 

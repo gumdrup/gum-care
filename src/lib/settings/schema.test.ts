@@ -86,21 +86,23 @@ describe("settings validation schema", () => {
     expect(DEFAULT_SETTINGS.personalShopperStoreSharePercent).toBe(15);
     expect(DEFAULT_SETTINGS.personalShopperConciergeMinKobo).toBe(200_000);
     expect(DEFAULT_SETTINGS.personalShopperConciergeMaxKobo).toBe(500_000);
+    expect(DEFAULT_SETTINGS.riderFareAdjustmentCapKobo).toBe(200_000);
     expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBe(10);
-    expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBe(30);
+    expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBe(5);
     expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBe(2);
 
     // Sorts delivery allowance tiers ascending by maxKm automatically.
     const sorted = validateSettingValue("deliveryAllowanceTiers", [
-      { maxKm: 30, allowanceKobo: 700_000 },
-      { maxKm: 8, allowanceKobo: 400_000 },
+      { maxKm: 10, allowanceKobo: 450_000 },
+      { maxKm: 3, allowanceKobo: 200_000 },
     ]);
-    expect(sorted.map((t) => t.maxKm)).toEqual([8, 30]);
+    expect(sorted.map((t) => t.maxKm)).toEqual([3, 10]);
 
     // Rejects out-of-range values.
     expect(() => validateSettingValue("serviceFeePercent", -1)).toThrow();
     expect(() => validateSettingValue("serviceFeePercent", 35)).toThrow();
     expect(() => validateSettingValue("storeDiscoveryRadiusKm", 0)).toThrow();
+    expect(() => validateSettingValue("riderFareAdjustmentCapKobo", -1)).toThrow();
     expect(() => validateSettingValue("defaultStoreProductSlots", 0)).toThrow();
     expect(() =>
       validateSettingValue("giftingCutoffDaysBeforePeriod", -1),

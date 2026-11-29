@@ -38,7 +38,7 @@ type Step = "identity" | "location" | "bucket" | "details" | "signup";
 export function GuestOnboardingFlow({
   cataloguesByCitySlug,
   itemsPerListCap,
-  discoveryRadiusKm = 30,
+  discoveryRadiusKm = 5,
   initialNotice,
 }: GuestOnboardingFlowProps) {
   const router = useRouter();

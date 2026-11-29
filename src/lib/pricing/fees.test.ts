@@ -5,6 +5,7 @@ import {
   computeCareCreditServiceFeeKobo,
   computeCheckoutTotals,
   computeDeliveryAllowanceKobo,
+  computeEstimatedRoadDistanceKm,
   computePersonalShopperPricing,
   computeServiceFeeKobo,
 } from "./fees";
@@ -199,14 +200,17 @@ describe("Care Credits pricing engine (Phase 1)", () => {
     expect(combined.totalKobo).toBe(1_000_000 + 50_000 + 2_000_000);
   });
 
-  it("resolves distance-tiered flat store delivery allowances", () => {
+  it("resolves road-adjusted distance-tiered flat store delivery allowances", () => {
     const tiers = DEFAULT_SETTINGS.deliveryAllowanceTiers;
-    expect(computeDeliveryAllowanceKobo(3.5, tiers)).toBe(400_000);
-    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(400_000);
-    expect(computeDeliveryAllowanceKobo(14.2, tiers)).toBe(550_000);
-    expect(computeDeliveryAllowanceKobo(27, tiers)).toBe(700_000);
+    expect(computeEstimatedRoadDistanceKm(2)).toBe(2.7);
+    expect(computeEstimatedRoadDistanceKm(4)).toBe(5.4);
+
+    expect(computeDeliveryAllowanceKobo(2.5, tiers)).toBe(200_000);
+    expect(computeDeliveryAllowanceKobo(3, tiers)).toBe(200_000);
+    expect(computeDeliveryAllowanceKobo(4.5, tiers)).toBe(300_000);
+    expect(computeDeliveryAllowanceKobo(8, tiers)).toBe(450_000);
     // Beyond max tier falls back to highest configured tier.
-    expect(computeDeliveryAllowanceKobo(45, tiers)).toBe(700_000);
+    expect(computeDeliveryAllowanceKobo(15, tiers)).toBe(450_000);
   });
 
   it("computes Option A clamped % concierge with proportional 75/25 store-Gumdrup split + delivery pass-through", () => {

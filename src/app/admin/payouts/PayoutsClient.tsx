@@ -6,12 +6,17 @@ import type {
   StorePayoutBatchDto,
 } from "@/lib/care-pass/payouts";
 import { formatKobo } from "@/lib/money";
-import { markStorePayoutPaidAction } from "./actions";
+import type { AdminPendingRiderAdjustmentDto } from "@/lib/personal-shopper/service";
+import {
+  markStorePayoutPaidAction,
+  reviewRiderAdjustmentAction,
+} from "./actions";
 import styles from "@/app/admin/stores/stores.module.css";
 
 interface PayoutsClientProps {
   initialPendingGroups: AdminPendingStorePayoutGroupDto[];
   initialSettledPayouts: StorePayoutBatchDto[];
+  initialPendingAdjustments?: AdminPendingRiderAdjustmentDto[];
 }
 
 function formatDateTime(iso: string): string {
@@ -31,12 +36,16 @@ type PayoutTab = "pending" | "history";
 export function PayoutsClient({
   initialPendingGroups,
   initialSettledPayouts,
+  initialPendingAdjustments = [],
 }: PayoutsClientProps) {
   const [activeTab, setActiveTab] = useState<PayoutTab>("pending");
   const [pendingGroups, setPendingGroups] =
     useState<AdminPendingStorePayoutGroupDto[]>(initialPendingGroups);
   const [settledPayouts, setSettledPayouts] =
     useState<StorePayoutBatchDto[]>(initialSettledPayouts);
+  const [pendingAdjustments, setPendingAdjustments] = useState<
+    AdminPendingRiderAdjustmentDto[]
+  >(initialPendingAdjustments);
   const [references, setReferences] = useState<Record<string, string>>({});
   const [revealedBanks, setRevealedBanks] = useState<Record<string, boolean>>(
     {},
@@ -82,7 +91,27 @@ export function PayoutsClient({
       }
       setPendingGroups(res.pendingGroups);
       setSettledPayouts(res.settledPayouts);
+      setPendingAdjustments(res.pendingAdjustments);
       setReferences((prev) => ({ ...prev, [storeId]: "" }));
+      setSuccess(res.message);
+    });
+  }
+
+  function handleReviewAdjustment(
+    orderId: string,
+    decision: "approved" | "rejected",
+  ) {
+    setError(null);
+    setSuccess(null);
+    startTransition(async () => {
+      const res = await reviewRiderAdjustmentAction({ orderId, decision });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setPendingGroups(res.pendingGroups);
+      setSettledPayouts(res.settledPayouts);
+      setPendingAdjustments(res.pendingAdjustments);
       setSuccess(res.message);
     });
   }
@@ -161,16 +190,86 @@ export function PayoutsClient({
       </div>
 
       {activeTab === "pending" ? (
-        pendingGroups.length === 0 ? (
-          <section className={styles.card}>
-            <h2 className={styles.cardTitle}>All stores are settled</h2>
-            <p className={styles.subtitle}>
-              Every completed Care Pass redemption and Personal Shopper delivery
-              has been paid out.
-            </p>
-          </section>
-        ) : (
-          <div className={styles.twoCol}>
+        <div className={styles.wrapper}>
+          {pendingAdjustments.length > 0 && (
+            <section className={styles.card}>
+              <div className={styles.cardTop}>
+                <h2 className={styles.cardTitle}>
+                  Pending rider fare adjustments ({pendingAdjustments.length})
+                </h2>
+                <span className={styles.badgeWarn}>Review before payout</span>
+              </div>
+              <div className={styles.form} style={{ gap: "10px" }}>
+                {pendingAdjustments.map((item) => (
+                  <article key={item.orderId} className={styles.requestRow}>
+                    <div className={styles.cardTop}>
+                      <div>
+                        <strong>{item.storeName}</strong> · {item.deliveryArea} (
+                        {item.distanceKm.toFixed(1)} km)
+                        <div className={styles.metaList}>
+                          <span>
+                            Allowance: {formatKobo(item.deliveryAllowanceKobo)}{" "}
+                            · Actual fare:{" "}
+                            {formatKobo(item.adjustment.actualFareKobo)} ·
+                            Requested top-up:{" "}
+                            <strong>
+                              +{formatKobo(item.adjustment.requestedTopUpKobo)}
+                            </strong>
+                          </span>
+                          {item.adjustment.note && (
+                            <span>Note: {item.adjustment.note}</span>
+                          )}
+                          <span>
+                            Submitted by {item.adjustment.requestedByEmail} ·{" "}
+                            <a
+                              href={item.adjustment.receiptPhotoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              View Bolt/inDrive receipt ↗
+                            </a>
+                          </span>
+                        </div>
+                      </div>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.primaryBtn}
+                          disabled={isPending}
+                          onClick={() =>
+                            handleReviewAdjustment(item.orderId, "approved")
+                          }
+                        >
+                          Approve +{formatKobo(item.adjustment.requestedTopUpKobo)}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          disabled={isPending}
+                          onClick={() =>
+                            handleReviewAdjustment(item.orderId, "rejected")
+                          }
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {pendingGroups.length === 0 ? (
+            <section className={styles.card}>
+              <h2 className={styles.cardTitle}>All stores are settled</h2>
+              <p className={styles.subtitle}>
+                Every completed Care Pass redemption and Personal Shopper
+                delivery has been paid out.
+              </p>
+            </section>
+          ) : (
+            <div className={styles.twoCol}>
             {pendingGroups.map((group) => {
               const revealed = Boolean(revealedBanks[group.storeId]);
               const tillSpendKobo =
@@ -279,8 +378,9 @@ export function PayoutsClient({
                 </article>
               );
             })}
-          </div>
-        )
+            </div>
+          )}
+        </div>
       ) : (
         <section className={styles.card}>
           <div className={styles.cardTop}>

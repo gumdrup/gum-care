@@ -9,6 +9,7 @@ import {
   type PersonalShopperOrderDocument,
   type StorePayoutDocument,
 } from "@/lib/db/collections";
+import { getApprovedRiderAdjustmentKobo } from "@/lib/personal-shopper/service";
 import { formatStoreDisplayName } from "@/lib/stores/service";
 import { CarePassError } from "./service";
 
@@ -27,6 +28,7 @@ export interface StoreConciergePayoutItemDto {
   distanceKm: number;
   conciergeFeeKobo: number;
   deliveryAllowanceKobo: number;
+  approvedRiderAdjustmentKobo: number;
   totalKobo: number;
   deliveredAt: string;
   payoutId: string | null;
@@ -213,13 +215,18 @@ function serializeRedemptionItem(
 function serializeDeliveryPayoutItem(
   doc: PersonalShopperOrderDocument,
 ): StoreConciergePayoutItemDto {
+  const approvedRiderAdjustmentKobo = getApprovedRiderAdjustmentKobo(doc);
   return {
     id: doc._id ? doc._id.toHexString() : "",
     deliveryArea: doc.deliveryArea,
     distanceKm: doc.distanceKm,
     conciergeFeeKobo: doc.conciergeFeeKobo,
     deliveryAllowanceKobo: doc.deliveryAllowanceKobo,
-    totalKobo: doc.conciergeFeeKobo + doc.deliveryAllowanceKobo,
+    approvedRiderAdjustmentKobo,
+    totalKobo:
+      doc.conciergeFeeKobo +
+      doc.deliveryAllowanceKobo +
+      approvedRiderAdjustmentKobo,
     deliveredAt: (doc.deliveredAt ?? doc.updatedAt).toISOString(),
     payoutId: doc.payoutId ?? null,
   };
@@ -427,7 +434,11 @@ export async function markStorePayoutPaid(
     d._id!.toHexString(),
   );
   const conciergeAllowanceTotalKobo = unpaidDeliveries.reduce(
-    (sum, d) => sum + d.conciergeFeeKobo + d.deliveryAllowanceKobo,
+    (sum, d) =>
+      sum +
+      d.conciergeFeeKobo +
+      d.deliveryAllowanceKobo +
+      getApprovedRiderAdjustmentKobo(d),
     0,
   );
   const totalAmountKobo =

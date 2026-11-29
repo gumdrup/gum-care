@@ -40,8 +40,25 @@ export function computeCareCreditServiceFeeKobo(
 }
 
 /**
+ * Straight-line (haversine) to road-distance multiplier used to price local
+ * store-dispatched delivery allowances realistically for urban Nigerian roads.
+ */
+export const ROAD_DISTANCE_MULTIPLIER = 1.35;
+
+/**
+ * Converts a straight-line distance (km) into an estimated road distance (km),
+ * rounded to 1 decimal place.
+ */
+export function computeEstimatedRoadDistanceKm(straightLineKm: number): number {
+  if (!Number.isFinite(straightLineKm) || straightLineKm < 0) {
+    throw new RangeError("Distance must be a non-negative finite number of km.");
+  }
+  return Math.round(straightLineKm * ROAD_DISTANCE_MULTIPLIER * 10) / 10;
+}
+
+/**
  * Resolves the flat store delivery allowance for a given store-to-customer
- * distance (km) from distance-tiered settings.
+ * road-adjusted distance (km) from distance-tiered settings.
  */
 export function computeDeliveryAllowanceKobo(
   distanceKm: number,

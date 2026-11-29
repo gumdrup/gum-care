@@ -558,25 +558,39 @@ async function computePersonalShopperSummaryForContext(
     for (const entry of ctx.catalogue.values()) {
       fullBasketTotalKobo += entry.priceKobo;
     }
-    const storeLocation = store.findPartnerStoreLocation
+    const storeInfo = store.findPartnerStoreLocation
       ? await store.findPartnerStoreLocation(analysis.singleStoreId)
       : null;
 
-    const { breakdown } = resolvePersonalShopperPricing({
+    const priced = resolvePersonalShopperPricing({
       settings: ctx.settings,
       basketTotalKobo: fullBasketTotalKobo,
       recipientLocation: ctx.profile.location ?? null,
-      storeLocation,
+      storeLocation: storeInfo,
+      storeDeliveryTiers: storeInfo?.deliveryTiersOverride ?? null,
     });
+
+    const maxDeliveryRadiusKm =
+      storeInfo &&
+      typeof storeInfo.maxDeliveryRadiusKm === "number" &&
+      storeInfo.maxDeliveryRadiusKm > 0
+        ? storeInfo.maxDeliveryRadiusKm
+        : ctx.settings.storeDiscoveryRadiusKm;
 
     const summary = evaluatePersonalShopperEligibility({
       wishlistItems: ctx.wishlistItems,
       personalShopperCoveredByOrderId: null,
-      conciergeFeeKobo: breakdown.conciergeFeeKobo,
-      deliveryFeeKobo: breakdown.deliveryFeeKobo,
-      feeKobo: breakdown.totalFeeKobo,
+      storeOffersDelivery: storeInfo ? storeInfo.offersDelivery !== false : true,
+      distanceKm: ctx.profile.location && storeInfo ? priced.distanceKm : null,
+      maxDeliveryRadiusKm,
+      conciergeFeeKobo: priced.breakdown.conciergeFeeKobo,
+      deliveryFeeKobo: priced.breakdown.deliveryFeeKobo,
+      feeKobo: priced.breakdown.totalFeeKobo,
     });
-    return { summary, breakdown };
+    return {
+      summary,
+      breakdown: summary.eligible ? priced.breakdown : null,
+    };
   }
 
   return {

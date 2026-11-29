@@ -12,6 +12,7 @@ import {
   attachPartnerDeliveryRedemptionAction,
   claimPartnerDeliveryAction,
   refreshPartnerDeliveriesAction,
+  requestPartnerRiderAdjustmentAction,
 } from "./actions";
 import styles from "./partner.module.css";
 
@@ -73,6 +74,16 @@ export function PartnerDeliveriesTab({
   >({});
   const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({});
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+
+  // Per-order rider fare adjustment form state
+  const [adjOpenIds, setAdjOpenIds] = useState<Record<string, boolean>>({});
+  const [adjActualFareNaira, setAdjActualFareNaira] = useState<
+    Record<string, string>
+  >({});
+  const [adjReceiptUrls, setAdjReceiptUrls] = useState<Record<string, string>>(
+    {},
+  );
+  const [adjNotes, setAdjNotes] = useState<Record<string, string>>({});
 
   function handleClaim(orderId: string) {
     setError(null);
@@ -260,6 +271,79 @@ export function PartnerDeliveriesTab({
     }
   }
 
+  async function handleRiderReceiptUpload(
+    orderId: string,
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setBusyOrderId(orderId);
+    try {
+      const signRes = await fetch("/api/partner/deliveries/receipt-upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          storeId,
+          contentType: file.type,
+          sizeBytes: file.size,
+        }),
+      });
+      const signed = await signRes.json();
+      if (!signRes.ok) {
+        setError(signed.error ?? "Could not upload rider receipt screenshot.");
+        return;
+      }
+      const putRes = await fetch(signed.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!putRes.ok) {
+        setError("Rider receipt upload failed. Please try again.");
+        return;
+      }
+      setAdjReceiptUrls((prev) => ({ ...prev, [orderId]: signed.publicUrl }));
+      setSuccess("Rider receipt screenshot uploaded.");
+    } catch {
+      setError("Network error uploading rider receipt screenshot.");
+    } finally {
+      setBusyOrderId(null);
+    }
+  }
+
+  function handleSubmitRiderAdjustment(order: PartnerDeliveryOrderDto) {
+    setError(null);
+    setSuccess(null);
+    const fareNaira = Number(adjActualFareNaira[order.id]);
+    const receiptPhotoUrl = (adjReceiptUrls[order.id] ?? "").trim();
+    if (!Number.isFinite(fareNaira) || fareNaira <= 0) {
+      setError("Enter the actual rider fare paid in Naira.");
+      return;
+    }
+    if (!receiptPhotoUrl) {
+      setError("Upload the Bolt/inDrive or rider receipt screenshot first.");
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await requestPartnerRiderAdjustmentAction({
+        storeId,
+        orderId: order.id,
+        actualFareKobo: Math.round(fareNaira * 100),
+        receiptPhotoUrl,
+        note: adjNotes[order.id]?.trim() || undefined,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      onDeliveriesChange(res.deliveries);
+      setAdjOpenIds((prev) => ({ ...prev, [order.id]: false }));
+      setSuccess(res.message);
+    });
+  }
+
   const openOrders = deliveries.filter((d) => d.status === "open");
   const activeOrders = deliveries.filter(
     (d) =>
@@ -273,7 +357,8 @@ export function PartnerDeliveriesTab({
     <div className={styles.stack}>
       <div className={styles.cardTop}>
         <p className={styles.subtitle}>
-          Shared store delivery queue.
+          Store-dispatched delivery (your rider / Bolt / inDrive). You receive
+          100% of the delivery allowance — keep any surplus.
         </p>
         <button
           type="button"
@@ -698,6 +783,116 @@ export function PartnerDeliveriesTab({
                       </button>
                     )}
                   </div>
+
+                  {/* Optional rider fare adjustment (only when dispatched & unpaid) */}
+                  {order.status === "out_for_delivery" && !order.payoutId && (
+                    <div className={styles.deliverySubBox}>
+                      {order.riderAdjustment?.status === "pending" ? (
+                        <p className={styles.bannerInfo}>
+                          Rider fare top-up ({formatKobo(order.riderAdjustment.requestedTopUpKobo)}) pending Gumdrup review.
+                        </p>
+                      ) : order.riderAdjustment?.status === "approved" ? (
+                        <p className={styles.bannerOk}>
+                          Rider fare top-up approved: +
+                          {formatKobo(order.riderAdjustment.approvedTopUpKobo ?? 0)}
+                        </p>
+                      ) : (
+                        <>
+                          <div className={styles.cardTop}>
+                            <span className={styles.storeMeta}>
+                              Delivery allowance:{" "}
+                              <strong>
+                                {formatKobo(order.deliveryAllowanceKobo)}
+                              </strong>
+                              {order.riderAdjustment?.status === "rejected"
+                                ? ` · Previous request declined`
+                                : ""}
+                            </span>
+                            <button
+                              type="button"
+                              className={styles.linkBtn}
+                              onClick={() =>
+                                setAdjOpenIds((prev) => ({
+                                  ...prev,
+                                  [order.id]: !prev[order.id],
+                                }))
+                              }
+                            >
+                              {adjOpenIds[order.id]
+                                ? "Hide"
+                                : "Actual rider cost was higher?"}
+                            </button>
+                          </div>
+
+                          {adjOpenIds[order.id] && (
+                            <div className={styles.stack} style={{ marginTop: "8px" }}>
+                              <div className={styles.priceEditRow}>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  step="100"
+                                  className={styles.input}
+                                  placeholder="Actual rider fare (₦)"
+                                  value={adjActualFareNaira[order.id] ?? ""}
+                                  onChange={(e) =>
+                                    setAdjActualFareNaira((prev) => ({
+                                      ...prev,
+                                      [order.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                                <input
+                                  id={`rider-receipt-${order.id}`}
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className={styles.srOnlyInput}
+                                  disabled={isBusy}
+                                  onChange={(e) =>
+                                    handleRiderReceiptUpload(order.id, e)
+                                  }
+                                />
+                                <label
+                                  htmlFor={`rider-receipt-${order.id}`}
+                                  className={styles.compactUploadLabel}
+                                >
+                                  {busyOrderId === order.id
+                                    ? "Uploading…"
+                                    : adjReceiptUrls[order.id]
+                                      ? "Receipt attached ✓"
+                                      : "Upload Bolt/inDrive receipt"}
+                                </label>
+                              </div>
+                              <input
+                                type="text"
+                                maxLength={240}
+                                className={styles.input}
+                                placeholder="Short note (optional, e.g. rain surge)"
+                                value={adjNotes[order.id] ?? ""}
+                                onChange={(e) =>
+                                  setAdjNotes((prev) => ({
+                                    ...prev,
+                                    [order.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <div className={styles.actions}>
+                                <button
+                                  type="button"
+                                  className={styles.primaryBtn}
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    handleSubmitRiderAdjustment(order)
+                                  }
+                                >
+                                  Submit rider fare top-up
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
                 </article>
               );
             })}
@@ -719,26 +914,137 @@ export function PartnerDeliveriesTab({
             </p>
           ) : (
             <div className={styles.list}>
-              {completedOrders.map((order) => (
-                <div key={order.id} className={styles.listRow}>
-                  <div>
-                    <strong>{order.recipientName}</strong> ·{" "}
-                    {order.deliveryArea}
-                    <div className={styles.storeMeta}>
-                      Delivered{" "}
-                      {order.deliveredAt
-                        ? formatShortTime(order.deliveredAt)
-                        : ""}
-                      {order.tillAmountKobo
-                        ? ` · Till: ${formatKobo(order.tillAmountKobo)}`
-                        : ""}
+              {completedOrders.map((order) => {
+                const isBusy = busyOrderId === order.id || isPending;
+                const canRequestAdj =
+                  !order.payoutId &&
+                  order.riderAdjustment?.status !== "pending" &&
+                  order.riderAdjustment?.status !== "approved";
+                return (
+                  <div
+                    key={order.id}
+                    className={styles.deliveryCard}
+                    style={{ padding: "14px 16px" }}
+                  >
+                    <div className={styles.cardTop}>
+                      <div>
+                        <strong>{order.recipientName}</strong> ·{" "}
+                        {order.deliveryArea}
+                        <div className={styles.storeMeta}>
+                          Delivered{" "}
+                          {order.deliveredAt
+                            ? formatShortTime(order.deliveredAt)
+                            : ""}
+                          {order.tillAmountKobo
+                            ? ` · Till: ${formatKobo(order.tillAmountKobo)}`
+                            : ""}
+                          {order.approvedRiderAdjustmentKobo > 0
+                            ? ` · Rider adj: +${formatKobo(order.approvedRiderAdjustmentKobo)}`
+                            : ""}
+                        </div>
+                      </div>
+                      <span className={styles.badgeOk}>
+                        +{formatKobo(order.storePayoutTotalKobo)} payout
+                      </span>
                     </div>
+
+                    {order.riderAdjustment?.status === "pending" && (
+                      <p className={styles.bannerInfo}>
+                        Rider top-up (
+                        {formatKobo(order.riderAdjustment.requestedTopUpKobo)})
+                        pending Gumdrup review.
+                      </p>
+                    )}
+
+                    {canRequestAdj && (
+                      <div>
+                        <button
+                          type="button"
+                          className={styles.linkBtn}
+                          onClick={() =>
+                            setAdjOpenIds((prev) => ({
+                              ...prev,
+                              [order.id]: !prev[order.id],
+                            }))
+                          }
+                        >
+                          {adjOpenIds[order.id]
+                            ? "Hide adjustment form"
+                            : order.riderAdjustment?.status === "rejected"
+                              ? "Resubmit rider fare adjustment"
+                              : "Actual rider cost was higher?"}
+                        </button>
+
+                        {adjOpenIds[order.id] && (
+                          <div className={styles.stack} style={{ marginTop: "8px" }}>
+                            <div className={styles.priceEditRow}>
+                              <input
+                                type="number"
+                                min={1}
+                                step="100"
+                                className={styles.input}
+                                placeholder={`Actual fare (> ${formatKobo(order.deliveryAllowanceKobo)})`}
+                                value={adjActualFareNaira[order.id] ?? ""}
+                                onChange={(e) =>
+                                  setAdjActualFareNaira((prev) => ({
+                                    ...prev,
+                                    [order.id]: e.target.value,
+                                  }))
+                                }
+                              />
+                              <input
+                                id={`done-rider-receipt-${order.id}`}
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                className={styles.srOnlyInput}
+                                disabled={isBusy}
+                                onChange={(e) =>
+                                  handleRiderReceiptUpload(order.id, e)
+                                }
+                              />
+                              <label
+                                htmlFor={`done-rider-receipt-${order.id}`}
+                                className={styles.compactUploadLabel}
+                              >
+                                {busyOrderId === order.id
+                                  ? "Uploading…"
+                                  : adjReceiptUrls[order.id]
+                                    ? "Receipt attached ✓"
+                                    : "Upload receipt"}
+                              </label>
+                            </div>
+                            <input
+                              type="text"
+                              maxLength={240}
+                              className={styles.input}
+                              placeholder="Short note (optional)"
+                              value={adjNotes[order.id] ?? ""}
+                              onChange={(e) =>
+                                setAdjNotes((prev) => ({
+                                  ...prev,
+                                  [order.id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <div className={styles.actions}>
+                              <button
+                                type="button"
+                                className={styles.primaryBtn}
+                                disabled={isBusy}
+                                onClick={() =>
+                                  handleSubmitRiderAdjustment(order)
+                                }
+                              >
+                                Submit rider fare top-up
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <span className={styles.badgeOk}>
-                    +{formatKobo(order.storePayoutTotalKobo)} payout
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

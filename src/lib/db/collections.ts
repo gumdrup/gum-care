@@ -286,6 +286,12 @@ export interface PartnerStoreDocument {
   bankLast4: string;
   /** Optional per-store product slot cap override; falls back to settings.defaultStoreProductSlots. */
   maxProductSlotsOverride?: number | null;
+  /** Whether this partner store offers store-dispatched delivery (own rider / Bolt / inDrive). Defaults to true. */
+  offersDelivery?: boolean;
+  /** Optional per-store max delivery radius in km; falls back to settings.storeDiscoveryRadiusKm. */
+  maxDeliveryRadiusKm?: number | null;
+  /** Optional store-specific road-adjusted delivery allowance tiers; falls back to settings.deliveryAllowanceTiers. */
+  deliveryTiersOverride?: Array<{ maxKm: number; allowanceKobo: number }> | null;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -502,6 +508,26 @@ export type PersonalShopperOrderStatus =
   | "out_for_delivery"
   | "delivered";
 
+export type RiderAdjustmentStatus = "pending" | "approved" | "rejected";
+
+export interface RiderFareAdjustmentRecord {
+  /** Actual rider fare paid by the store (integer kobo). */
+  actualFareKobo: number;
+  /** Requested top-up capped by settings.riderFareAdjustmentCapKobo (integer kobo). */
+  requestedTopUpKobo: number;
+  /** Approved top-up added to store payout (integer kobo, null until approved). */
+  approvedTopUpKobo: number | null;
+  /** Uploaded Bolt/inDrive/rider receipt screenshot URL. */
+  receiptPhotoUrl: string;
+  note?: string | null;
+  status: RiderAdjustmentStatus;
+  requestedByEmail: string;
+  requestedAt: Date;
+  reviewedByEmail?: string | null;
+  reviewedAt?: Date | null;
+  rejectionReason?: string | null;
+}
+
 export interface PersonalShopperOrderDocument {
   _id?: ObjectId;
   /** Unique per cycle/package so Personal Shopper can never be booked twice. */
@@ -524,6 +550,8 @@ export interface PersonalShopperOrderDocument {
   conciergeFeeKobo: number;
   /** Snapshot of distance-tiered flat delivery allowance (integer kobo). */
   deliveryAllowanceKobo: number;
+  /** Optional receipt-backed rider fare top-up when actual Bolt/inDrive fare exceeded allowance. */
+  riderAdjustment?: RiderFareAdjustmentRecord | null;
   status: PersonalShopperOrderStatus;
   claimedByEmail: string | null;
   claimedAt: Date | null;

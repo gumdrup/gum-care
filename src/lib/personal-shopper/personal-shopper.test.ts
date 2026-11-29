@@ -48,7 +48,10 @@ import {
   getPartnerDeliveryAlerts,
   getRecipientPersonalShopperSummary,
   listPartnerDeliveriesForStore,
+  listPendingRiderAdjustmentsForAdmin,
   PersonalShopperError,
+  requestRiderFareAdjustment,
+  reviewRiderFareAdjustment,
   type PersonalShopperRepository,
 } from "./service";
 
@@ -94,7 +97,7 @@ function createPhase5Fixture() {
     updatedAt: currentNow,
   };
 
-  // Recipient located ~10.5 km away (Gwarinpa: 9.1092, 7.4042 -> middle tier 8–18 km = ₦5,500)
+  // Recipient located ~2.4 km away (Maitama: 9.0920, 7.4950 -> road ~3.2 km -> 3–5 km tier = ₦3,000)
   const profile: RecipientProfileDocument = {
     userId: "user-zara",
     name: "Zara Bello",
@@ -106,16 +109,16 @@ function createPhase5Fixture() {
     cycleLengthDays: 28,
     city: "Abuja",
     citySlug: "abuja",
-    zone: "Gwarinpa",
-    address: { street: "14 3rd Avenue", area: "Gwarinpa" },
+    zone: "Maitama",
+    address: { street: "14 3rd Avenue", area: "Maitama" },
     location: {
-      formattedAddress: "14 3rd Avenue, Gwarinpa, Abuja",
+      formattedAddress: "14 3rd Avenue, Maitama, Abuja",
       city: "Abuja",
       citySlug: "abuja",
-      area: "Gwarinpa",
+      area: "Maitama",
       countryCode: "NG",
-      lat: 9.1092,
-      lng: 7.4042,
+      lat: 9.092,
+      lng: 7.495,
     },
     waitlistedCity: null,
     headerImage: null,
@@ -334,6 +337,50 @@ function createPhase5Fixture() {
       }
       found.updatedAt = now;
       return found;
+    },
+    async saveRiderAdjustment({ id, storeId: sid, adjustment, now }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          o.storeId === sid &&
+          (o.status === "out_for_delivery" || o.status === "delivered") &&
+          !o.payoutId,
+      );
+      if (!found) return null;
+      found.riderAdjustment = adjustment;
+      found.updatedAt = now;
+      return found;
+    },
+    async reviewRiderAdjustment({
+      id,
+      decision,
+      approvedTopUpKobo,
+      rejectionReason,
+      reviewerEmail,
+      now,
+    }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          !o.payoutId &&
+          o.riderAdjustment?.status === "pending",
+      );
+      if (!found || !found.riderAdjustment) return null;
+      found.riderAdjustment = {
+        ...found.riderAdjustment,
+        status: decision,
+        approvedTopUpKobo: decision === "approved" ? approvedTopUpKobo : null,
+        rejectionReason: decision === "rejected" ? rejectionReason : null,
+        reviewedByEmail: reviewerEmail,
+        reviewedAt: now,
+      };
+      found.updatedAt = now;
+      return found;
+    },
+    async listPendingRiderAdjustments() {
+      return psOrders.filter(
+        (o) => !o.payoutId && o.riderAdjustment?.status === "pending",
+      );
     },
     async findProfileByUserId(uid) {
       return uid === profile.userId ? profile : null;
@@ -575,7 +622,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       { store: f.creditsStore, now: f.now },
     );
 
-    // 0. Recipient summary computes 2-line Option A pricing (₦4,500 basket -> ₦2,000 floor + ₦5,500 delivery = ₦7,500)
+    // 0. Recipient summary computes 2-line Option A pricing (₦4,500 basket -> ₦2,000 floor + ₦3,000 road-adjusted delivery = ₦5,000)
     const summaryBefore = await getRecipientPersonalShopperSummary("user-zara", {
       repo: f.repo,
       settingsDeps: f.settingsDeps,
@@ -584,8 +631,8 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(summaryBefore).toMatchObject({
       eligible: true,
       conciergeFeeKobo: 200_000,
-      deliveryFeeKobo: 550_000,
-      feeKobo: 750_000,
+      deliveryFeeKobo: 300_000,
+      feeKobo: 500_000,
       storeId: f.storeId,
     });
 
@@ -598,7 +645,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
         storeId: f.storeId,
         paidOrderReference: "ord-ps-1",
         payerType: "giver",
-        feePaidKobo: 750_000,
+        feePaidKobo: 500_000,
       },
       {
         repo: f.repo,
@@ -614,9 +661,9 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     );
     expect(created.created).toBe(true);
     expect(created.alertChannels).toEqual(["whatsapp", "email"]);
-    // Wuse II -> Gwarinpa is ~9.0 km -> 8-18 km tier (₦5,500) + 75% store share of ₦2,000 floor (₦1,500) = ₦7,000
+    // Wuse II -> Maitama is ~2.4 km straight (~3.2 km road -> 3–5 km tier ₦3,000) + 75% store share of ₦2,000 floor (₦1,500) = ₦4,500
     expect(created.order?.conciergeFeeKobo).toBe(150_000);
-    expect(created.order?.deliveryAllowanceKobo).toBe(550_000);
+    expect(created.order?.deliveryAllowanceKobo).toBe(300_000);
     expect(f.sentWhatsApps).toHaveLength(1);
     expect(f.sentEmails).toHaveLength(2); // manager + staff
 
@@ -712,7 +759,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(claimed.recipientWhatsappUrl).toContain(
       "https://wa.me/2348098765432?text=",
     );
-    expect(claimed.deliveryAddress).toBe("14 3rd Avenue, Gwarinpa, Abuja");
+    expect(claimed.deliveryAddress).toBe("14 3rd Avenue, Maitama, Abuja");
     expect(claimed.availableCreditsKobo).toBe(450_000);
     expect(claimed.basketItems).toHaveLength(1);
 
@@ -784,7 +831,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     );
     expect(delivered.status).toBe("delivered");
 
-    // 6. Delivered store concierge share (₦1,500) + distance delivery allowance (₦5,500) + 100% till spend (₦4,500) queue in /admin/payouts!
+    // 6. Delivered store concierge share (₦1,500) + distance delivery allowance (₦3,000) + 100% till spend (₦4,500) queue in /admin/payouts!
     f.redemptions.push({
       _id: new ObjectId(),
       ownerUserId: "user-zara",
@@ -819,19 +866,172 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(adminPayouts.pendingGroups).toHaveLength(1);
     expect(adminPayouts.pendingGroups[0]?.pendingDeliveryCount).toBe(1);
     expect(adminPayouts.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
-      700_000,
+      450_000,
     );
-    // ₦4,500 till spend + ₦1,500 store concierge share + ₦5,500 delivery allowance = ₦11,500 (1_150_000 kobo)
-    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(1_150_000);
+    // ₦4,500 till spend + ₦1,500 store concierge share + ₦3,000 delivery allowance = ₦9,000 (900_000 kobo)
+    expect(adminPayouts.pendingGroups[0]?.pendingTotalKobo).toBe(900_000);
 
     const settled = await markStorePayoutPaid(
       { storeId: f.storeId, bankTransferReference: "NIP-20261128-999" },
       "founder@gumdrup.com",
       { repo: f.payoutsRepo, now: f.now },
     );
-    expect(settled.totalAmountKobo).toBe(1_150_000);
+    expect(settled.totalAmountKobo).toBe(900_000);
     expect(settled.redemptionCount).toBe(1);
     expect(settled.deliveryCount).toBe(1);
-    expect(settled.conciergeAllowanceTotalKobo).toBe(700_000);
+    expect(settled.conciergeAllowanceTotalKobo).toBe(450_000);
+  });
+
+  it("enforces store delivery opt-out, 5 km radius cap, custom store tiers, and capped rider fare adjustment payouts", async () => {
+    const f = createPhase5Fixture();
+
+    // 1. Walk-in only store disables Personal Shopper & Delivery
+    f.store.offersDelivery = false;
+    const walkInOnly = await getRecipientPersonalShopperSummary("user-zara", {
+      repo: f.repo,
+      settingsDeps: f.settingsDeps,
+      now: f.now,
+    });
+    expect(walkInOnly).toMatchObject({
+      eligible: false,
+      reason: "store_no_delivery",
+    });
+
+    // 2. Out-of-range recipient (> store maxDeliveryRadiusKm) disables delivery
+    f.store.offersDelivery = true;
+    f.store.maxDeliveryRadiusKm = 2; // Zara is ~2.4 km away
+    const outOfRange = await getRecipientPersonalShopperSummary("user-zara", {
+      repo: f.repo,
+      settingsDeps: f.settingsDeps,
+      now: f.now,
+    });
+    expect(outOfRange).toMatchObject({
+      eligible: false,
+      reason: "out_of_delivery_range",
+    });
+
+    // 3. Store custom delivery tiers override Gumdrup defaults
+    f.store.maxDeliveryRadiusKm = 5;
+    f.store.deliveryTiersOverride = [{ maxKm: 5, allowanceKobo: 250_000 }];
+    const customPriced = await getRecipientPersonalShopperSummary("user-zara", {
+      repo: f.repo,
+      settingsDeps: f.settingsDeps,
+      now: f.now,
+    });
+    expect(customPriced).toMatchObject({
+      eligible: true,
+      conciergeFeeKobo: 200_000,
+      deliveryFeeKobo: 250_000,
+      feeKobo: 450_000,
+    });
+
+    // 4. Create & deliver order, then test receipt-backed rider fare top-up + cap + payout
+    const created = await createPersonalShopperOrderOnSettlement(
+      {
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        ownerUserId: "user-zara",
+        storeId: f.storeId,
+        paidOrderReference: "ord-ps-adj",
+        payerType: "giver",
+        feePaidKobo: 450_000,
+      },
+      { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
+    );
+    const orderId = created.order!._id!.toHexString();
+    await claimPersonalShopperOrder(orderId, f.storeId, "concierge@hmedix.example", {
+      repo: f.repo,
+      creditsDeps: { store: f.creditsStore },
+      carePassDeps: { repo: f.carePassRepo as never },
+      now: f.now,
+    });
+    await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "out_for_delivery" },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "delivered" },
+      f.storeId,
+      {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+
+    // Fare within allowance is rejected
+    await expect(
+      requestRiderFareAdjustment(
+        {
+          orderId,
+          actualFareKobo: 250_000,
+          receiptPhotoUrl: "https://media.gumdrup.com/receipts/bolt1.webp",
+        },
+        f.storeId,
+        "concierge@hmedix.example",
+        { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
+      ),
+    ).rejects.toMatchObject({ code: "FARE_WITHIN_ALLOWANCE" });
+
+    // Actual fare ₦6,000 vs ₦2,500 allowance -> ₦3,500 shortfall, capped at ₦2,000 (200_000 kobo)
+    const requested = await requestRiderFareAdjustment(
+      {
+        orderId,
+        actualFareKobo: 600_000,
+        receiptPhotoUrl: "https://media.gumdrup.com/receipts/bolt2.webp",
+        note: "Heavy rain surge on Bolt",
+      },
+      f.storeId,
+      "concierge@hmedix.example",
+      {
+        repo: f.repo,
+        settingsDeps: f.settingsDeps,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      },
+    );
+    expect(requested.riderAdjustment).toMatchObject({
+      status: "pending",
+      actualFareKobo: 600_000,
+      requestedTopUpKobo: 200_000,
+    });
+    expect(requested.approvedRiderAdjustmentKobo).toBe(0);
+
+    const pendingList = await listPendingRiderAdjustmentsForAdmin({
+      repo: f.repo,
+    });
+    expect(pendingList).toHaveLength(1);
+    expect(pendingList[0]?.adjustment.requestedTopUpKobo).toBe(200_000);
+
+    // Admin approves the capped ₦2,000 adjustment -> added into pending store payout!
+    const reviewed = await reviewRiderFareAdjustment(
+      { orderId, decision: "approved" },
+      "founder@gumdrup.com",
+      { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
+    );
+    expect(reviewed).toMatchObject({
+      status: "approved",
+      approvedTopUpKobo: 200_000,
+    });
+
+    const payoutsAfter = await listAllStorePayoutsForAdmin({
+      repo: f.payoutsRepo,
+      now: f.now,
+    });
+    // Concierge ₦1,500 + Delivery allowance ₦2,500 + Approved rider top-up ₦2,000 = ₦6,000 (600_000 kobo)
+    expect(payoutsAfter.pendingGroups[0]?.pendingConciergeAllowanceKobo).toBe(
+      600_000,
+    );
+    expect(payoutsAfter.pendingGroups[0]?.deliveries[0]?.approvedRiderAdjustmentKobo).toBe(
+      200_000,
+    );
   });
 });

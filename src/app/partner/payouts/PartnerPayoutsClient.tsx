@@ -147,8 +147,11 @@ export function PartnerPayoutsClient({ overview }: PartnerPayoutsClientProps) {
                     {del.distanceKm.toFixed(1)} km
                     <div className={styles.storeMeta}>
                       Concierge {formatKobo(del.conciergeFeeKobo)} + Delivery{" "}
-                      {formatKobo(del.deliveryAllowanceKobo)} ·{" "}
-                      {formatDateTime(del.deliveredAt)}
+                      {formatKobo(del.deliveryAllowanceKobo)}
+                      {del.approvedRiderAdjustmentKobo > 0
+                        ? ` + Rider adj. ${formatKobo(del.approvedRiderAdjustmentKobo)}`
+                        : ""}{" "}
+                      · {formatDateTime(del.deliveredAt)}
                     </div>
                   </div>
                   <strong>{formatKobo(del.totalKobo)}</strong>

@@ -30,6 +30,7 @@ interface FormDraft {
   personalShopperConciergeMinNaira: string;
   personalShopperConciergeMaxNaira: string;
   deliveryAllowanceTiers: DeliveryTierDraft[];
+  riderFareAdjustmentCapNaira: string;
   defaultStoreProductSlots: string;
   storeDiscoveryRadiusKm: string;
   giftingCutoffDaysBeforePeriod: string;
@@ -62,6 +63,9 @@ function toDraft(settings: AppSettings): FormDraft {
       maxKm: String(tier.maxKm),
       allowanceNaira: String(koboToNaira(tier.allowanceKobo)),
     })),
+    riderFareAdjustmentCapNaira: String(
+      koboToNaira(settings.riderFareAdjustmentCapKobo),
+    ),
     defaultStoreProductSlots: String(settings.defaultStoreProductSlots),
     storeDiscoveryRadiusKm: String(settings.storeDiscoveryRadiusKm),
     giftingCutoffDaysBeforePeriod: String(
@@ -88,6 +92,7 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
       key === "storeConciergeFeeKobo" ||
       key === "personalShopperConciergeMinKobo" ||
       key === "personalShopperConciergeMaxKobo" ||
+      key === "riderFareAdjustmentCapKobo" ||
       key === "deliveryFeePerZoneKobo") &&
     typeof value === "number"
   ) {
@@ -176,6 +181,9 @@ export function SettingsEditor({
     const conciergeMaxNaira = parseNumberField(
       draft.personalShopperConciergeMaxNaira,
     );
+    const riderAdjustmentCapNaira = parseNumberField(
+      draft.riderFareAdjustmentCapNaira,
+    );
     const parsedDeliveryTiers = draft.deliveryAllowanceTiers.map((tier) => {
       const allowanceNaira = parseNumberField(tier.allowanceNaira);
       return {
@@ -204,6 +212,9 @@ export function SettingsEditor({
         ? nairaToKobo(conciergeMaxNaira)
         : Number.NaN,
       deliveryAllowanceTiers: parsedDeliveryTiers,
+      riderFareAdjustmentCapKobo: Number.isFinite(riderAdjustmentCapNaira)
+        ? nairaToKobo(riderAdjustmentCapNaira)
+        : Number.NaN,
       defaultStoreProductSlots: parseNumberField(
         draft.defaultStoreProductSlots,
       ),
@@ -525,11 +536,11 @@ export function SettingsEditor({
                 <div className={styles.cardHeader}>
                   <div>
                     <h2 className={styles.cardTitle}>
-                      Distance-tiered store delivery allowances
+                      Default store delivery allowances
                     </h2>
                     <p className={styles.cardDesc}>
-                      Flat rider allowance paid to the partner store based on
-                      straight-line distance to the customer.
+                      Road-adjusted (1.35×) rider allowance paid 100% to stores
+                      unless overridden per store. Stores keep any surplus.
                     </p>
                   </div>
                   <button
@@ -540,7 +551,7 @@ export function SettingsEditor({
                         ...prev,
                         deliveryAllowanceTiers: [
                           ...prev.deliveryAllowanceTiers,
-                          { maxKm: "35", allowanceNaira: "7500" },
+                          { maxKm: "8", allowanceNaira: "4000" },
                         ],
                       }))
                     }
@@ -627,6 +638,38 @@ export function SettingsEditor({
                       )}
                     </div>
                   ))}
+                </div>
+
+                <div
+                  className={styles.fieldGrid}
+                  style={{ marginTop: "14px" }}
+                >
+                  <div className={styles.field}>
+                    <label
+                      htmlFor="rider-adjustment-cap"
+                      className={styles.label}
+                    >
+                      Rider fare adjustment cap (₦)
+                    </label>
+                    <input
+                      id="rider-adjustment-cap"
+                      type="number"
+                      step="100"
+                      min="0"
+                      className={styles.input}
+                      value={draft.riderFareAdjustmentCapNaira}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          riderFareAdjustmentCapNaira: e.target.value,
+                        }))
+                      }
+                    />
+                    <span className={styles.cardDesc}>
+                      Max receipt-backed Bolt/inDrive top-up Gumdrup can approve
+                      per delivery (₦0 disables requests).
+                    </span>
+                  </div>
                 </div>
               </section>
             </div>

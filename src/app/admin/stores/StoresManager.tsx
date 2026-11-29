@@ -57,6 +57,11 @@ export function StoresManager({
   const [accountNumber, setAccountNumber] = useState("");
   const [accountName, setAccountName] = useState("");
   const [slotOverride, setSlotOverride] = useState("");
+  const [offersDelivery, setOffersDelivery] = useState(true);
+  const [deliveryRadiusOverride, setDeliveryRadiusOverride] = useState("");
+  const [customDeliveryTiers, setCustomDeliveryTiers] = useState<
+    Array<{ maxKm: string; allowanceNaira: string }>
+  >([]);
   const [active, setActive] = useState(true);
 
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +101,9 @@ export function StoresManager({
     setAccountNumber("");
     setAccountName("");
     setSlotOverride("");
+    setOffersDelivery(true);
+    setDeliveryRadiusOverride("");
+    setCustomDeliveryTiers([]);
     setActive(true);
     setError(null);
     setSuccess(null);
@@ -116,6 +124,9 @@ export function StoresManager({
     setAccountNumber("");
     setAccountName("");
     setSlotOverride("");
+    setOffersDelivery(true);
+    setDeliveryRadiusOverride("");
+    setCustomDeliveryTiers([]);
     setActive(true);
     setError(null);
     setSuccess(
@@ -169,6 +180,20 @@ export function StoresManager({
         ? String(store.maxProductSlotsOverride)
         : "",
     );
+    setOffersDelivery(store.offersDelivery);
+    setDeliveryRadiusOverride(
+      store.maxDeliveryRadiusKm !== null
+        ? String(store.maxDeliveryRadiusKm)
+        : "",
+    );
+    setCustomDeliveryTiers(
+      store.deliveryTiersOverride
+        ? store.deliveryTiersOverride.map((t) => ({
+            maxKm: String(t.maxKm),
+            allowanceNaira: String(Math.round(t.allowanceKobo / 100)),
+          }))
+        : [],
+    );
     setActive(store.active);
     setError(null);
     setSuccess(null);
@@ -195,6 +220,17 @@ export function StoresManager({
     const maxProductSlotsOverride = trimmedOverride
       ? Number(trimmedOverride)
       : null;
+
+    const trimmedRadius = deliveryRadiusOverride.trim();
+    const maxDeliveryRadiusKm = trimmedRadius ? Number(trimmedRadius) : null;
+
+    const deliveryTiersOverride =
+      offersDelivery && customDeliveryTiers.length > 0
+        ? customDeliveryTiers.map((t) => ({
+            maxKm: Number(t.maxKm),
+            allowanceKobo: Math.round(Number(t.allowanceNaira) * 100),
+          }))
+        : null;
 
     const hasBankUpdate =
       bankName.trim() || accountNumber.trim() || accountName.trim();
@@ -223,6 +259,9 @@ export function StoresManager({
             }
           : undefined,
         maxProductSlotsOverride,
+        offersDelivery,
+        maxDeliveryRadiusKm,
+        deliveryTiersOverride,
         active,
       });
 
@@ -595,6 +634,159 @@ export function StoresManager({
                   onChange={(e) => setAccountName(e.target.value)}
                 />
               </div>
+            </div>
+
+            <div className={styles.formSection}>
+              <h3 className={styles.formSectionTitle}>
+                4. Store-dispatched delivery (own rider / Bolt / inDrive)
+              </h3>
+
+              <label className={styles.toggleRow}>
+                <input
+                  type="checkbox"
+                  className={styles.checkbox}
+                  checked={offersDelivery}
+                  onChange={(e) => setOffersDelivery(e.target.checked)}
+                />
+                <span>
+                  Offers doorstep delivery (uncheck for walk-in Care Pass only)
+                </span>
+              </label>
+
+              {offersDelivery && (
+                <>
+                  <div className={styles.twoCol}>
+                    <div className={styles.field}>
+                      <label htmlFor="store-del-radius" className={styles.label}>
+                        Max delivery radius (km, optional)
+                      </label>
+                      <input
+                        id="store-del-radius"
+                        type="number"
+                        min={1}
+                        max={50}
+                        step="0.5"
+                        className={styles.input}
+                        placeholder={`Default (${discoveryRadiusKm} km)`}
+                        value={deliveryRadiusOverride}
+                        onChange={(e) =>
+                          setDeliveryRadiusOverride(e.target.value)
+                        }
+                      />
+                    </div>
+
+                    <div className={styles.field}>
+                      <span className={styles.label}>
+                        Custom delivery tiers (optional)
+                      </span>
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={styles.secondaryBtn}
+                          onClick={() =>
+                            setCustomDeliveryTiers((prev) => [
+                              ...prev,
+                              {
+                                maxKm: prev.length === 0 ? "3" : "6",
+                                allowanceNaira:
+                                  prev.length === 0 ? "2000" : "3500",
+                              },
+                            ])
+                          }
+                        >
+                          + Add store tier
+                        </button>
+                        {customDeliveryTiers.length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.secondaryBtn}
+                            onClick={() => setCustomDeliveryTiers([])}
+                          >
+                            Use Gumdrup defaults
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {customDeliveryTiers.length > 0 && (
+                    <div className={styles.form} style={{ gap: "10px" }}>
+                      {customDeliveryTiers.map((tier, idx) => (
+                        <div key={idx} className={styles.twoCol}>
+                          <div className={styles.field}>
+                            <label
+                              htmlFor={`store-tier-km-${idx}`}
+                              className={styles.label}
+                            >
+                              Up to road km
+                            </label>
+                            <input
+                              id={`store-tier-km-${idx}`}
+                              type="number"
+                              min={1}
+                              max={200}
+                              required
+                              className={styles.input}
+                              value={tier.maxKm}
+                              onChange={(e) =>
+                                setCustomDeliveryTiers((prev) =>
+                                  prev.map((t, i) =>
+                                    i === idx
+                                      ? { ...t, maxKm: e.target.value }
+                                      : t,
+                                  ),
+                                )
+                              }
+                            />
+                          </div>
+                          <div className={styles.field}>
+                            <label
+                              htmlFor={`store-tier-amt-${idx}`}
+                              className={styles.label}
+                            >
+                              Allowance (₦)
+                            </label>
+                            <div className={styles.actions}>
+                              <input
+                                id={`store-tier-amt-${idx}`}
+                                type="number"
+                                min={0}
+                                step="100"
+                                required
+                                className={styles.input}
+                                value={tier.allowanceNaira}
+                                onChange={(e) =>
+                                  setCustomDeliveryTiers((prev) =>
+                                    prev.map((t, i) =>
+                                      i === idx
+                                        ? {
+                                            ...t,
+                                            allowanceNaira: e.target.value,
+                                          }
+                                        : t,
+                                    ),
+                                  )
+                                }
+                              />
+                              <button
+                                type="button"
+                                className={styles.secondaryBtn}
+                                onClick={() =>
+                                  setCustomDeliveryTiers((prev) =>
+                                    prev.filter((_, i) => i !== idx),
+                                  )
+                                }
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             <label className={styles.toggleRow}>
@@ -1035,7 +1227,10 @@ export function StoresManager({
                       </span>
                       <span>
                         Payout: {store.bankName} ••••{store.bankLast4} · Slots:{" "}
-                        {store.effectiveSlotLimit}
+                        {store.effectiveSlotLimit} ·{" "}
+                        {store.offersDelivery
+                          ? `Delivery ≤${store.effectiveDeliveryRadiusKm} km${store.deliveryTiersOverride ? " (custom tiers)" : ""}`
+                          : "Walk-in only"}
                       </span>
                       <span>
                         Staff: {store.staffEmails.length} ({store.managerEmail})
@@ -1081,7 +1276,10 @@ export function StoresManager({
                         <td>
                           <strong>{store.displayName}</strong>
                           <span className={styles.subText}>
-                            {store.area}, {store.city}
+                            {store.area}, {store.city} ·{" "}
+                            {store.offersDelivery
+                              ? `Delivery ≤${store.effectiveDeliveryRadiusKm} km`
+                              : "Walk-in only"}
                           </span>
                         </td>
                         <td>

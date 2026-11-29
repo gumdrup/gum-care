@@ -54,8 +54,14 @@ export interface GiftStore {
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   findRedirect(oldUsernameNormalized: string): Promise<string | null>;
   findWishlist(userId: string): Promise<WishlistDocument | null>;
-  /** Optional lookup for a partner store's private coordinates to compute distance-tiered delivery fees. */
-  findPartnerStoreLocation?(storeId: string): Promise<{ lat: number; lng: number } | null>;
+  /** Optional lookup for a partner store's private coordinates & delivery config. */
+  findPartnerStoreLocation?(storeId: string): Promise<{
+    lat: number;
+    lng: number;
+    offersDelivery?: boolean;
+    maxDeliveryRadiusKm?: number | null;
+    deliveryTiersOverride?: Array<{ maxKm: number; allowanceKobo: number }> | null;
+  } | null>;
 
   upsertPackage(input: UpsertPackageInput): Promise<PackageDocument>;
   findPackageById(id: string): Promise<PackageDocument | null>;
@@ -182,12 +188,22 @@ export function createMongoGiftStore(): GiftStore {
       const { partnerStores } = getCollections(db);
       const doc = await partnerStores.findOne(
         { _id: new ObjectId(storeId) },
-        { projection: { location: 1 } },
+        {
+          projection: {
+            location: 1,
+            offersDelivery: 1,
+            maxDeliveryRadiusKm: 1,
+            deliveryTiersOverride: 1,
+          },
+        },
       );
       if (!doc?.location?.coordinates) return null;
       return {
         lat: doc.location.coordinates[1],
         lng: doc.location.coordinates[0],
+        offersDelivery: doc.offersDelivery !== false,
+        maxDeliveryRadiusKm: doc.maxDeliveryRadiusKm ?? null,
+        deliveryTiersOverride: doc.deliveryTiersOverride ?? null,
       };
     },
 
