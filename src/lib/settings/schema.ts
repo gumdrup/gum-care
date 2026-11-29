@@ -241,21 +241,21 @@ export type AppSettings = {
 export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  serviceFeePercent: 5,
-  serviceFeeMinKobo: 25_000, // ₦250
+  serviceFeePercent: 8.5,
+  serviceFeeMinKobo: 10_000, // ₦250
   personalShopperFeeKobo: 2_000_000, // ₦20,000 (legacy fallback)
   storeConciergeFeeKobo: 500_000, // ₦5,000 (legacy fallback)
   personalShopperConciergePercent: 20, // 20% of full basket value
   personalShopperStoreSharePercent: 15, // Store gets 15/20 (75%); Gumdrup keeps 5/20 (25%)
-  personalShopperConciergeMinKobo: 200_000, // ₦2,000 floor
+  personalShopperConciergeMinKobo: 100_000, // ₦2,000 floor
   personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
   deliveryAllowanceTiers: [
-    { maxKm: 3, allowanceKobo: 200_000 }, // ₦2,000
-    { maxKm: 5, allowanceKobo: 300_000 }, // ₦3,000
-    { maxKm: 10, allowanceKobo: 450_000 }, // ₦4,500
+    { maxKm: 3, allowanceKobo: 250_000 }, // ₦2,000
+    { maxKm: 5, allowanceKobo: 350_000 }, // ₦3,000
+    { maxKm: 10, allowanceKobo: 500_000 }, // ₦4,500
   ],
   riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
-  defaultStoreProductSlots: 10,
+  defaultStoreProductSlots: 30,
   storeDiscoveryRadiusKm: 5,
   giftingCutoffDaysBeforePeriod: 2,
   serviceFeeTiers: {
@@ -265,16 +265,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
     roundingStepKobo: 5_000, // ₦50
   },
   deliveryFeePerZoneKobo: 250_000, // ₦2,500
-  itemsPerBasket: 6,
+  itemsPerBasket: 20,
   basketsPerCycle: 1,
-  itemsPerList: 8,
+  itemsPerList: 50,
   holdDurations: {
     initialMinutes: 10,
     paymentExtensionMinutes: 15,
   },
-  giftingCutoffDaysBeforeShip: 5,
-  shipDateDaysBeforePeriod: 3,
-  reminderLeadTimeDays: 10,
+  giftingCutoffDaysBeforeShip: 1,
+  shipDateDaysBeforePeriod: 1,
+  reminderLeadTimeDays: 5,
   defaultAdminCommission: {
     mode: "flat",
     flatAmountKobo: 80_000, // ₦800
