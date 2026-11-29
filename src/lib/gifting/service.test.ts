@@ -380,6 +380,8 @@ function makeFixture(overrides: {
     userId: "user-ada",
     name: "Adaeze",
     phone: "+2348031234567",
+    whatsappPhone: "+2348031234567",
+    whatsappVerified: true,
     username: "adaeze",
     usernameNormalized: "adaeze",
     usernameChangedAt: null,

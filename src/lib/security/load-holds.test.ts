@@ -45,6 +45,8 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
       userId: "user-load",
       name: "Zara",
       phone: "+2348031234567",
+      whatsappPhone: "+2348031234567",
+      whatsappVerified: true,
       username: "zara.load",
       usernameNormalized: "zara.load",
       usernameChangedAt: null,

@@ -84,9 +84,13 @@ export function createMongoDeliveryAlertsRepo(): DeliveryAlertsRepo {
         .find({
           status: "open",
           escalatedAt: null,
-          createdAt: { $lte: cutoffDate },
+          $or: [
+            { dispatchedAt: { $lte: cutoffDate } },
+            { dispatchedAt: null, createdAt: { $lte: cutoffDate } },
+            { dispatchedAt: { $exists: false }, createdAt: { $lte: cutoffDate } },
+          ],
         })
-        .sort({ createdAt: 1 })
+        .sort({ dispatchedAt: 1, createdAt: 1 })
         .limit(100)
         .toArray();
     },
@@ -239,9 +243,10 @@ export async function escalateUnclaimedDeliveries(
     const storeDisplay = store
       ? formatStoreDisplayName(store.name, store.branchName)
       : order.storeName;
+    const startedAt = order.dispatchedAt ?? order.createdAt;
     const waitingMins = Math.max(
       ESCALATION_THRESHOLD_MINUTES,
-      Math.round((now.getTime() - order.createdAt.getTime()) / 60_000),
+      Math.round((now.getTime() - startedAt.getTime()) / 60_000),
     );
 
     if (store?.whatsappPhone?.trim()) {

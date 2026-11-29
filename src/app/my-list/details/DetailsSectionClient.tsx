@@ -16,6 +16,7 @@ import {
 } from "@/lib/phone/validate";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
 import { saveAccountAction } from "../actions";
+import { WhatsAppVerifyCard } from "../WhatsAppVerifyCard";
 import styles from "../my-list.module.css";
 
 interface DetailsSectionClientProps {
@@ -205,6 +206,11 @@ export function DetailsSectionClient({
           </button>
         </form>
       </section>
+
+      <WhatsAppVerifyCard
+        profile={profile}
+        onProfileUpdated={(next) => setProfile(next)}
+      />
 
       <section className={styles.card} aria-labelledby="header-image-step">
         <h2 id="header-image-step" className={styles.cardTitle}>

@@ -147,6 +147,21 @@ export async function openPackageAndNotify(
     return { opened: false, sentCount: 0 };
   }
 
+  // Notify the recipient (Email + verified WhatsApp) that her cycle is ready to redeem or initiate delivery.
+  if (!deps.store) {
+    try {
+      const { notifyRecipientCycleReady } = await import(
+        "@/lib/personal-shopper/recipient-ready"
+      );
+      await notifyRecipientCycleReady(packageId, {
+        appOrigin: deps.appOrigin,
+        now: deps.now,
+      });
+    } catch {
+      // Never block package transition on recipient notification errors.
+    }
+  }
+
   const [settings, activeAdmins] = await Promise.all([
     getSettings(deps.settingsDeps),
     store.listActiveLocationAdmins(),

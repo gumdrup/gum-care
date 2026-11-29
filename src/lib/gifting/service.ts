@@ -47,8 +47,11 @@ import {
   type StoreProductDto,
 } from "@/lib/stores/products";
 import {
+  completeDeliveryTopUpAndDispatch,
+  createMongoPersonalShopperRepository,
   createPersonalShopperOrderOnSettlement,
   evaluatePersonalShopperEligibility,
+  quotePersonalShopperDropoff,
   resolvePersonalShopperPricing,
   type PersonalShopperDeps,
   type PersonalShopperSummaryDto,
@@ -145,6 +148,7 @@ export function resolveTargetSchedule(params: {
     const schedule = calculateCycleSchedule({
       lastPeriodStartDate: last,
       cycleLengthDays: params.profile.cycleLengthDays,
+      restockIntervalCycles: params.profile.restockIntervalCycles ?? 1,
       giftingCutoffDaysBeforePeriod:
         params.settings.giftingCutoffDaysBeforePeriod,
       shipDateDaysBeforePeriod: params.settings.shipDateDaysBeforePeriod,
@@ -1173,6 +1177,155 @@ export async function createCheckout(
   );
 }
 
+/**
+ * Starts a Bachs payment checkout for the delivery delta when a recipient
+ * selects a pricier one-off drop-off address (e.g. work) before dispatching
+ * her Personal Shopper order.
+ */
+export async function createDeliveryAddressTopUpCheckout(
+  params: {
+    ownerUserId: string;
+    ownerEmail: string;
+    orderId: string;
+    customLocation: {
+      formattedAddress: string;
+      area: string;
+      city: string;
+      lat: number;
+      lng: number;
+    };
+    returnOrigin: string;
+  },
+  deps: GiftingDeps = {},
+): Promise<{ reference: string; checkoutUrl: string; deltaKobo: number }> {
+  const store = storeOf(deps);
+  const provider = deps.provider ?? getPaymentProvider();
+  const now = clock(deps);
+  const psRepo =
+    deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository();
+
+  const [settings, psOrder, quote] = await Promise.all([
+    getSettings(deps.settingsDeps),
+    psRepo.findById(params.orderId),
+    quotePersonalShopperDropoff(
+      params.ownerUserId,
+      { orderId: params.orderId, location: params.customLocation },
+      deps.personalShopperDeps,
+    ),
+  ]);
+
+  if (!psOrder || psOrder.ownerUserId !== params.ownerUserId) {
+    throw new GiftingError(404, "ORDER_NOT_FOUND", "Delivery order not found.");
+  }
+  if (!quote.inRange) {
+    throw new GiftingError(
+      400,
+      "OUT_OF_RANGE",
+      `That address is outside this store's ${quote.maxDeliveryRadiusKm} km delivery radius.`,
+    );
+  }
+  if (quote.deltaKobo <= 0) {
+    throw new GiftingError(
+      400,
+      "NO_TOPUP_NEEDED",
+      "No extra payment is needed for this drop-off address.",
+    );
+  }
+
+  const reference = `gd_topup_${crypto.randomBytes(8).toString("hex")}`;
+  const order: OrderDocument = {
+    reference,
+    packageId: psOrder.packageId,
+    ownerUserId: params.ownerUserId,
+    payerType: "owner",
+    status: "pending",
+    holdToken: `topup:${reference}`,
+    giver: {
+      displayName: psOrder.recipientName,
+      anonymous: false,
+      note: null,
+      email: params.ownerEmail.trim().toLowerCase(),
+    },
+    lines: [],
+    itemsSubtotalKobo: 0,
+    serviceFeeKobo: 0,
+    deliveryFeeKobo: quote.deltaKobo,
+    deliveryIncluded: true,
+    personalShopperIncluded: false,
+    personalShopperStoreId: psOrder.storeId,
+    personalShopperStoreName: psOrder.storeName,
+    personalShopperTopUpOrderId: params.orderId,
+    personalShopperTopUpDeltaKobo: quote.deltaKobo,
+    totalKobo: quote.deltaKobo,
+    actualProductCostKobo: 0,
+    snapshot: {
+      serviceFeePercent: settings.serviceFeePercent,
+      serviceFeeMinKobo: settings.serviceFeeMinKobo,
+      serviceFeeTiers: { ...settings.serviceFeeTiers },
+      deliveryFeeKobo: quote.deltaKobo,
+      itemsPerBasket: settings.itemsPerBasket,
+      holdMinutes: settings.holdDurations.initialMinutes,
+      paymentHoldMinutes: settings.holdDurations.paymentExtensionMinutes,
+    },
+    provider: provider.name,
+    providerSessionId: null,
+    reminderConsent: null,
+    createdAt: now,
+    paidAt: null,
+  };
+
+  await store.insertOrder(order);
+  if (psRepo.savePendingTopUp) {
+    await psRepo.savePendingTopUp({
+      id: params.orderId,
+      ownerUserId: params.ownerUserId,
+      pendingTopUp: {
+        reference,
+        deltaKobo: quote.deltaKobo,
+        deliveryAddress: params.customLocation.formattedAddress,
+        deliveryArea: params.customLocation.area,
+        deliveryCity: params.customLocation.city,
+        distanceKm: quote.distanceKm,
+        newDeliveryAllowanceKobo: quote.newAllowanceKobo,
+        createdAt: now,
+      },
+      now,
+    });
+  }
+
+  try {
+    const session = await provider.createCheckout({
+      reference,
+      amountKobo: quote.deltaKobo,
+      currency: "NGN",
+      email: params.ownerEmail.trim().toLowerCase(),
+      description: `Gumdrup delivery address top-up (${params.customLocation.area})`,
+      returnUrl: `${params.returnOrigin.replace(/\/+$/, "")}/my-list/actions?topup=paid`,
+      metadata: {
+        reference,
+        packageId: psOrder.packageId,
+        payerType: "owner",
+        topUpOrderId: params.orderId,
+      },
+    });
+    await store.setOrderSession(reference, session.providerSessionId);
+    return {
+      reference,
+      checkoutUrl: session.checkoutUrl,
+      deltaKobo: quote.deltaKobo,
+    };
+  } catch (error) {
+    await store.markOrderFailed(reference);
+    throw new GiftingError(
+      502,
+      "PAYMENT_UNAVAILABLE",
+      error instanceof Error && error.name === "ProviderNotConfirmedError"
+        ? "Payments are not switched on yet. Please try again soon."
+        : "Could not start the delivery top-up payment. Please try again.",
+    );
+  }
+}
+
 async function recordRefundDue(
   deps: GiftingDeps,
   order: OrderDocument,
@@ -1205,6 +1358,19 @@ function orderIdOf(order: OrderDocument): string {
 async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise<OrderDocument> {
   const store = storeOf(deps);
   const now = clock(deps);
+
+  // One-off delivery address delta top-up settlement
+  if (order.personalShopperTopUpOrderId && (order.personalShopperTopUpDeltaKobo ?? 0) > 0) {
+    if (!deps.store || deps.personalShopperDeps) {
+      await completeDeliveryTopUpAndDispatch(
+        order.personalShopperTopUpOrderId,
+        order.reference,
+        deps.personalShopperDeps,
+      );
+    }
+    return order;
+  }
+
   const pending = order.lines.filter((l) => l.status === "pending");
   const hasPersonalShopper = Boolean(order.personalShopperIncluded);
   if (pending.length === 0 && !hasPersonalShopper) return order;
@@ -1398,11 +1564,20 @@ async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise
     );
   }
 
-  // When the basket reaches its cap, transition the package to Open and notify city admins.
+  // When the basket is full (all selected items gifted, or global cap reached),
+  // transition the package to Open and notify the recipient & admins.
   if (giftedCount > 0) {
-    const pkgItems = await store.listItems(targetPackageId);
+    const [pkgItems, wishlist] = await Promise.all([
+      store.listItems(targetPackageId),
+      store.findWishlist(order.ownerUserId),
+    ]);
     const totalGifted = pkgItems.filter((item) => item.status === "gifted").length;
-    if (totalGifted >= order.snapshot.itemsPerBasket) {
+    const listedCount = wishlist?.items.length ?? 0;
+    const targetFullCount =
+      listedCount > 0
+        ? Math.min(order.snapshot.itemsPerBasket, listedCount)
+        : order.snapshot.itemsPerBasket;
+    if (totalGifted >= targetFullCount) {
       if (deps.onPackageFull) {
         await deps.onPackageFull(targetPackageId);
       } else if (!deps.store) {

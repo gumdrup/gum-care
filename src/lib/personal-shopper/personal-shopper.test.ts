@@ -43,17 +43,22 @@ import {
   advancePersonalShopperOrderStatus,
   attachTillRedemptionToDelivery,
   claimPersonalShopperOrder,
+  completeDeliveryTopUpAndDispatch,
   createPersonalShopperOrderOnSettlement,
   evaluatePersonalShopperEligibility,
   getPartnerDeliveryAlerts,
+  getRecipientActionsOverview,
   getRecipientPersonalShopperSummary,
+  initiatePersonalShopperDispatch,
   listPartnerDeliveriesForStore,
   listPendingRiderAdjustmentsForAdmin,
   PersonalShopperError,
+  quotePersonalShopperDropoff,
   requestRiderFareAdjustment,
   reviewRiderFareAdjustment,
   type PersonalShopperRepository,
 } from "./service";
+import { notifyRecipientCycleReady } from "./recipient-ready";
 
 beforeAll(() => {
   if (!process.env.FIELD_ENCRYPTION_KEY) {
@@ -102,6 +107,8 @@ function createPhase5Fixture() {
     userId: "user-zara",
     name: "Zara Bello",
     phone: "+2348098765432",
+    whatsappPhone: "+2348098765432",
+    whatsappVerified: true,
     username: "zara",
     usernameNormalized: "zara",
     usernameChangedAt: null,
@@ -281,7 +288,9 @@ function createPhase5Fixture() {
       return { inserted, duplicate: false };
     },
     async listByStoreId(sid) {
-      return psOrders.filter((o) => o.storeId === sid);
+      return psOrders.filter(
+        (o) => o.storeId === sid && o.status !== "awaiting_recipient",
+      );
     },
     async listUnclaimedByStoreId(sid) {
       return psOrders.filter((o) => o.storeId === sid && o.status === "open");
@@ -381,6 +390,63 @@ function createPhase5Fixture() {
       return psOrders.filter(
         (o) => !o.payoutId && o.riderAdjustment?.status === "pending",
       );
+    },
+    async dispatchToStoreAtomically({ id, ownerUserId, patch, now }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          o.ownerUserId === ownerUserId &&
+          o.status === "awaiting_recipient",
+      );
+      if (!found) return null;
+      Object.assign(found, patch, {
+        status: "open",
+        dispatchedAt: now,
+        pendingTopUp: null,
+        updatedAt: now,
+      });
+      return found;
+    },
+    async savePendingTopUp({ id, ownerUserId, pendingTopUp, now }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          o.ownerUserId === ownerUserId &&
+          o.status === "awaiting_recipient",
+      );
+      if (!found) return null;
+      found.pendingTopUp = pendingTopUp;
+      found.updatedAt = now;
+      return found;
+    },
+    async completeTopUpAndDispatch({ id, reference, now }) {
+      const found = psOrders.find(
+        (o) =>
+          o._id?.toHexString() === id &&
+          o.status === "awaiting_recipient" &&
+          o.pendingTopUp?.reference === reference,
+      );
+      if (!found?.pendingTopUp) return null;
+      const topUp = found.pendingTopUp;
+      found.status = "open";
+      found.deliveryAddress = topUp.deliveryAddress;
+      found.deliveryArea = topUp.deliveryArea;
+      found.deliveryCity = topUp.deliveryCity;
+      found.distanceKm = topUp.distanceKm;
+      found.deliveryAllowanceKobo = topUp.newDeliveryAllowanceKobo;
+      found.feePaidKobo += topUp.deltaKobo;
+      found.customLocationUsed = true;
+      found.dispatchedAt = now;
+      found.pendingTopUp = null;
+      found.updatedAt = now;
+      return found;
+    },
+    async markPackageClosedIfCollecting(packageId, now) {
+      if (pkg._id?.toHexString() === packageId) {
+        pkg.fulfilmentStatus = "open";
+        pkg.status = "locked";
+        pkg.openedAt = now;
+      }
     },
     async findProfileByUserId(uid) {
       return uid === profile.userId ? profile : null;
@@ -636,7 +702,7 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       storeId: f.storeId,
     });
 
-    // 1. Settlement creates Personal Shopper order + fires Layer 1 Meta WhatsApp & Email
+    // 1. Settlement creates Personal Shopper order in `awaiting_recipient` (does NOT alert store yet)
     const created = await createPersonalShopperOrderOnSettlement(
       {
         packageId: f.pkgId,
@@ -660,10 +726,44 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       },
     );
     expect(created.created).toBe(true);
-    expect(created.alertChannels).toEqual(["whatsapp", "email"]);
+    expect(created.order?.status).toBe("awaiting_recipient");
+    expect(created.alertChannels).toEqual([]);
     // Wuse II -> Maitama is ~2.4 km straight (~3.6 km road -> 3–5 km tier ₦3,500) + 75% store share of ₦1,000 floor (₦750) = ₦4,250
     expect(created.order?.conciergeFeeKobo).toBe(75_000);
     expect(created.order?.deliveryAllowanceKobo).toBe(350_000);
+    expect(f.sentWhatsApps).toHaveLength(0);
+    expect(f.sentEmails).toHaveLength(0);
+    // Partner store queue stays empty until recipient initiates delivery
+    expect(
+      await listPartnerDeliveriesForStore(f.storeId, {
+        repo: f.repo,
+        creditsDeps: { store: f.creditsStore },
+        carePassDeps: { repo: f.carePassRepo as never },
+        now: f.now,
+      }),
+    ).toHaveLength(0);
+
+    // 1b. Recipient initiates delivery from /my-list/actions -> moves to `open` & fires Layer 1 store alerts!
+    const orderId = created.order!._id!.toHexString();
+    const dispatched = await initiatePersonalShopperDispatch(
+      "user-zara",
+      { orderId },
+      {
+        repo: f.repo,
+        settingsDeps: f.settingsDeps,
+        creditsDeps: { store: f.creditsStore },
+        alertDeps: {
+          repo: f.alertsRepo,
+          whatsapp: f.whatsapp,
+          emailSender: f.emailSender,
+          appOrigin: "https://gumdrup.com",
+        },
+        now: f.now,
+      },
+    );
+    expect(dispatched.dispatched).toBe(true);
+    expect(dispatched.order.status).toBe("open");
+    expect(dispatched.alertChannels).toEqual(["whatsapp", "email"]);
     expect(f.sentWhatsApps).toHaveLength(1);
     expect(f.sentEmails).toHaveLength(2); // manager + staff
 
@@ -741,7 +841,6 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(escAgain).toEqual({ checkedCount: 0, escalatedCount: 0 });
 
     // 4. Atomic Claim unlocks phone, WhatsApp chat link, delivery address, basket & Care Credits limit
-    const orderId = created.order!._id!.toHexString();
     const claimed = await claimPersonalShopperOrder(
       orderId,
       f.storeId,
@@ -939,6 +1038,27 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
       { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
     );
     const orderId = created.order!._id!.toHexString();
+    await recordContributionCredit(
+      {
+        ownerUserId: "user-zara",
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        amountKobo: 450_000,
+        orderReference: "ord-gift-adj",
+        payerType: "giver",
+      },
+      { store: f.creditsStore, now: f.now },
+    );
+    await initiatePersonalShopperDispatch(
+      "user-zara",
+      { orderId },
+      {
+        repo: f.repo,
+        settingsDeps: f.settingsDeps,
+        creditsDeps: { store: f.creditsStore },
+        now: f.now,
+      },
+    );
     await claimPersonalShopperOrder(orderId, f.storeId, "concierge@hmedix.example", {
       repo: f.repo,
       creditsDeps: { store: f.creditsStore },
@@ -1033,5 +1153,166 @@ describe("Phase 5: Personal Shopper, Store Concierge Queue, Distance Payouts & M
     expect(payoutsAfter.pendingGroups[0]?.deliveries[0]?.approvedRiderAdjustmentKobo).toBe(
       200_000,
     );
+  });
+
+  it("quotes one-off drop-off locations, handles delta top-up settlement, and notifies recipient when cycle is ready", async () => {
+    const f = createPhase5Fixture();
+    f.store.maxDeliveryRadiusKm = 10;
+    await recordContributionCredit(
+      {
+        ownerUserId: "user-zara",
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        amountKobo: 450_000,
+        orderReference: "ord-gift-topup",
+        payerType: "giver",
+      },
+      { store: f.creditsStore, now: f.now },
+    );
+
+    // Create Personal Shopper order with pre-paid ₦2,500 allowance (<=3 km tier)
+    const created = await createPersonalShopperOrderOnSettlement(
+      {
+        packageId: f.pkgId,
+        cycleStartDate: "2026-11-29",
+        ownerUserId: "user-zara",
+        storeId: f.storeId,
+        paidOrderReference: "ord-ps-topup",
+        payerType: "giver",
+        feePaidKobo: 350_000,
+        deliveryAllowanceKobo: 250_000,
+      },
+      { repo: f.repo, settingsDeps: f.settingsDeps, now: f.now },
+    );
+    const orderId = created.order!._id!.toHexString();
+
+    // Actions overview shows 1 pending action (initiate delivery) since basket is full (1/1)
+    const overview = await getRecipientActionsOverview("user-zara", {
+      repo: f.repo,
+      creditsDeps: { store: f.creditsStore },
+    });
+    expect(overview.canInitiateDelivery).toBe(true);
+    expect(overview.pendingActionCount).toBe(1);
+
+    // Notify recipient cycle ready -> sends both email & verified WhatsApp mentioning delivery
+    let readyClaimed = false;
+    const readyRes = await notifyRecipientCycleReady(f.pkgId, {
+      repo: {
+        async claimReadyNotification() {
+          if (readyClaimed) return null;
+          readyClaimed = true;
+          return {
+            _id: new ObjectId(f.pkgId),
+            userId: "user-zara",
+            cycleStartDate: "2026-11-29",
+            shipDate: "2026-11-27",
+            giftingCutoffDate: "2026-11-27",
+            city: "Abuja",
+            citySlug: "abuja",
+            zone: "Maitama",
+            status: "locked",
+            totalValueKobo: 450_000,
+            createdAt: f.now(),
+            updatedAt: f.now(),
+          };
+        },
+        async findProfileByUserId() {
+          return f.repo.findProfileByUserId("user-zara");
+        },
+        async findUserEmailById() {
+          return "zara@example.com";
+        },
+        async findPersonalShopperByPackageId(pid) {
+          return f.repo.findByPackageId(pid);
+        },
+      },
+      emailSender: f.emailSender,
+      whatsapp: f.whatsapp,
+      creditsDeps: { store: f.creditsStore },
+      appOrigin: "https://gumdrup.com",
+      now: f.now,
+    });
+    expect(readyRes).toEqual({
+      notified: true,
+      channels: ["email", "whatsapp"],
+      hasShopper: true,
+    });
+
+    // Quote a further one-off work address (~5 km straight -> 7.5 km road -> ₦4,500 tier, +₦2,000 delta)
+    const quote = await quotePersonalShopperDropoff(
+      "user-zara",
+      {
+        orderId,
+        location: {
+          formattedAddress: "Plot 22 Central Business District, Abuja",
+          area: "Central Area",
+          city: "Abuja",
+          lat: 9.0578,
+          lng: 7.4951,
+        },
+      },
+      { repo: f.repo, settingsDeps: f.settingsDeps },
+    );
+    expect(quote.inRange).toBe(true);
+    expect(quote.deltaKobo).toBeGreaterThan(0);
+
+    // Direct dispatch without paying delta is rejected with TOPUP_REQUIRED (402)
+    await expect(
+      initiatePersonalShopperDispatch(
+        "user-zara",
+        {
+          orderId,
+          customLocation: {
+            formattedAddress: "Plot 22 Central Business District, Abuja",
+            area: "Central Area",
+            city: "Abuja",
+            lat: 9.0578,
+            lng: 7.4951,
+          },
+        },
+        {
+          repo: f.repo,
+          settingsDeps: f.settingsDeps,
+          creditsDeps: { store: f.creditsStore },
+          now: f.now,
+        },
+      ),
+    ).rejects.toMatchObject({ status: 402, code: "TOPUP_REQUIRED" });
+
+    // Save pending top-up and complete on webhook settlement -> updates one-off address & dispatches!
+    await f.repo.savePendingTopUp!({
+      id: orderId,
+      ownerUserId: "user-zara",
+      pendingTopUp: {
+        reference: "gd_topup_test1",
+        deltaKobo: quote.deltaKobo,
+        deliveryAddress: "Plot 22 Central Business District, Abuja",
+        deliveryArea: "Central Area",
+        deliveryCity: "Abuja",
+        distanceKm: quote.distanceKm,
+        newDeliveryAllowanceKobo: quote.newAllowanceKobo,
+        createdAt: f.now(),
+      },
+      now: f.now(),
+    });
+    const completed = await completeDeliveryTopUpAndDispatch(
+      orderId,
+      "gd_topup_test1",
+      {
+        repo: f.repo,
+        alertDeps: {
+          repo: f.alertsRepo,
+          whatsapp: f.whatsapp,
+          emailSender: f.emailSender,
+          appOrigin: "https://gumdrup.com",
+        },
+        now: f.now,
+      },
+    );
+    expect(completed.dispatched).toBe(true);
+    expect(completed.order?.status).toBe("open");
+    expect(completed.order?.customLocationUsed).toBe(true);
+    expect(completed.order?.deliveryArea).toBe("Central Area");
+    expect(completed.order?.deliveryAllowanceKobo).toBe(quote.newAllowanceKobo);
   });
 });

@@ -84,7 +84,11 @@ export async function runClaimUsernameAction(
 }
 
 export async function runSaveCycleAction(
-  input: { lastPeriodStartDate: string; cycleLengthDays: number },
+  input: {
+    lastPeriodStartDate: string;
+    cycleLengthDays: number;
+    restockIntervalCycles?: 1 | 2 | 3;
+  },
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult> {
   try {

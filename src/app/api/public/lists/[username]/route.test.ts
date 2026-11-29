@@ -17,6 +17,8 @@ function createPublicFixture(moderationStatus: "approved" | "pending" | "rejecte
     userId: "u-ada",
     name: "Ada",
     phone: secretPhone,
+    whatsappPhone: secretPhone,
+    whatsappVerified: true,
     username: "ada.care",
     usernameNormalized: "ada.care",
     usernameChangedAt: new Date("2026-11-01T00:00:00Z"),

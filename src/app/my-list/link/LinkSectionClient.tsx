@@ -65,6 +65,7 @@ export function LinkSectionClient({
 
   const missingName = !profile.name?.trim() || profile.name.trim().length < 2;
   const missingPhone = !profile.phone?.trim();
+  const missingWhatsApp = !profile.whatsappConfirmed;
   const missingCycle = !profile.schedule;
   const missingDelivery =
     !profile.city ||
@@ -72,6 +73,9 @@ export function LinkSectionClient({
     !profile.address?.area?.trim();
 
   const missingItems: Array<{ label: string; href: string }> = [];
+  if (missingWhatsApp) {
+    missingItems.push({ label: "WhatsApp verification", href: "/my-list/actions" });
+  }
   if (missingName) {
     missingItems.push({ label: "Name", href: "/my-list/details" });
   }

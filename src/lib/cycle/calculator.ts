@@ -10,6 +10,12 @@ export const isoDateSchema = z
     message: "Enter a valid calendar date.",
   });
 
+export const restockIntervalSchema = z
+  .number({ invalid_type_error: "Restock interval must be a number." })
+  .int("Restock interval must be 1, 2, or 3 cycles.")
+  .min(1, "Restock interval must be at least 1 cycle.")
+  .max(3, "Restock interval cannot exceed 3 cycles.");
+
 export const cycleInputSchema = z.object({
   lastPeriodStartDate: isoDateSchema,
   cycleLengthDays: z
@@ -17,11 +23,14 @@ export const cycleInputSchema = z.object({
     .int("Cycle length must be a whole number of days.")
     .min(21, "Cycle length must be at least 21 days.")
     .max(45, "Cycle length cannot exceed 45 days."),
+  restockIntervalCycles: restockIntervalSchema.optional().default(1),
 });
 
 export interface CycleScheduleInput {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
+  /** Number of cycles per restock window (1 = monthly, 2 = bi-monthly, 3 = quarterly). */
+  restockIntervalCycles?: number;
   /**
    * Care Credits model: days before predicted period start when gifting closes
    * (default 2 days). When provided, giftingCutoffDate and ready/shipDate are
@@ -41,6 +50,7 @@ export interface CycleScheduleInput {
 export interface CareCycleWindowInput {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
+  restockIntervalCycles?: number;
   giftingCutoffDaysBeforePeriod: number;
   referenceDate?: string;
 }
@@ -130,6 +140,7 @@ export function calculateCareCycleWindow(
   const validated = cycleInputSchema.parse({
     lastPeriodStartDate: input.lastPeriodStartDate,
     cycleLengthDays: input.cycleLengthDays,
+    restockIntervalCycles: input.restockIntervalCycles ?? 1,
   });
 
   if (
@@ -141,15 +152,17 @@ export function calculateCareCycleWindow(
     );
   }
 
+  const cadenceDays =
+    validated.cycleLengthDays * validated.restockIntervalCycles;
   let predictedStart = addUtcDays(
     parseIsoDateUtc(validated.lastPeriodStartDate),
-    validated.cycleLengthDays,
+    cadenceDays,
   );
 
   if (input.referenceDate) {
     const ref = parseIsoDateUtc(input.referenceDate);
     while (predictedStart.getTime() <= ref.getTime()) {
-      predictedStart = addUtcDays(predictedStart, validated.cycleLengthDays);
+      predictedStart = addUtcDays(predictedStart, cadenceDays);
     }
   }
 
@@ -178,6 +191,7 @@ export function calculateCycleSchedule(
     return calculateCareCycleWindow({
       lastPeriodStartDate: input.lastPeriodStartDate,
       cycleLengthDays: input.cycleLengthDays,
+      restockIntervalCycles: input.restockIntervalCycles,
       giftingCutoffDaysBeforePeriod: input.giftingCutoffDaysBeforePeriod,
       referenceDate: input.referenceDate,
     });
@@ -186,6 +200,7 @@ export function calculateCycleSchedule(
   const validated = cycleInputSchema.parse({
     lastPeriodStartDate: input.lastPeriodStartDate,
     cycleLengthDays: input.cycleLengthDays,
+    restockIntervalCycles: input.restockIntervalCycles ?? 1,
   });
 
   if (
@@ -205,15 +220,17 @@ export function calculateCycleSchedule(
   }
 
   const deliveryDays = input.deliveryDaysOfWeek ?? DEFAULT_DELIVERY_DAYS_OF_WEEK;
+  const cadenceDays =
+    validated.cycleLengthDays * validated.restockIntervalCycles;
   let predictedStart = addUtcDays(
     parseIsoDateUtc(validated.lastPeriodStartDate),
-    validated.cycleLengthDays,
+    cadenceDays,
   );
 
   if (input.referenceDate) {
     const ref = parseIsoDateUtc(input.referenceDate);
     while (predictedStart.getTime() <= ref.getTime()) {
-      predictedStart = addUtcDays(predictedStart, validated.cycleLengthDays);
+      predictedStart = addUtcDays(predictedStart, cadenceDays);
     }
   }
 

@@ -511,8 +511,14 @@ export async function processDueReminders(
         }
 
         const ownerWhatsappAllowed =
+          !profile.noWhatsappConfirmed &&
           profile.selfBuyReminderConsent?.whatsappOptedIn !== false;
-        const ownerPhone = profile.phone?.trim();
+        const ownerPhone =
+          profile.whatsappVerified && profile.whatsappPhone?.trim()
+            ? profile.whatsappPhone.trim()
+            : !profile.noWhatsappConfirmed && profile.whatsappPhone === undefined
+              ? profile.phone?.trim()
+              : "";
         if (whatsappActive && whatsappChannel && ownerWhatsappAllowed && ownerPhone) {
           const firstWhatsapp = await store.recordDeliveryOnce({
             packageId,

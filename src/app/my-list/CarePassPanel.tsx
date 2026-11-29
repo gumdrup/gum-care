@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { QrCodeSvg } from "@/components/QrCodeSvg";
 import type {
   CarePassSummaryDto,
@@ -22,6 +23,7 @@ const PERSONAL_SHOPPER_STATUS_LABELS: Record<
   NonNullable<PersonalShopperSummaryDto["orderStatus"]>,
   string
 > = {
+  awaiting_recipient: "Ready to initiate in Actions",
   open: "Waiting for store concierge",
   claimed: "Claimed by store concierge",
   shopping: "Shopping in store",
@@ -336,13 +338,35 @@ export function CarePassPanel({
         </div>
 
         {initialPersonalShopper.alreadyCovered ? (
-          <p className={styles.hint}>
-            Booked for this cycle
-            {initialPersonalShopper.storeName
-              ? ` with ${initialPersonalShopper.storeName}`
-              : ""}
-            . A store concierge will reach out to confirm delivery.
-          </p>
+          initialPersonalShopper.orderStatus === "awaiting_recipient" ? (
+            <>
+              <p className={styles.hint}>
+                Booked for this cycle
+                {initialPersonalShopper.storeName
+                  ? ` with ${initialPersonalShopper.storeName}`
+                  : ""}
+                . Open Actions when you&apos;re available to confirm your
+                drop-off location and notify the store.
+              </p>
+              <div>
+                <Link
+                  href="/my-list/actions"
+                  className={styles.shopperBtn}
+                  style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}
+                >
+                  Go to Actions to initiate delivery
+                </Link>
+              </div>
+            </>
+          ) : (
+            <p className={styles.hint}>
+              Booked for this cycle
+              {initialPersonalShopper.storeName
+                ? ` with ${initialPersonalShopper.storeName}`
+                : ""}
+              . A store concierge will reach out to confirm delivery.
+            </p>
+          )
         ) : initialPersonalShopper.eligible ? (
           <>
             <p className={styles.hint}>

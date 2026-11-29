@@ -19,6 +19,7 @@ import styles from "./my-list.module.css";
 
 export type ListSectionKey =
   | "basket"
+  | "actions"
   | "pass"
   | "details"
   | "link"
@@ -44,6 +45,14 @@ const ALL_SECTIONS: SectionMeta[] = [
     mobilePill: "My Basket",
     title: "My Basket",
     subtitle: "Pick items for your monthly care basket.",
+  },
+  {
+    key: "actions",
+    href: "/my-list/actions",
+    label: "Actions",
+    mobilePill: "Actions",
+    title: "Actions",
+    subtitle: "Verify WhatsApp, initiate delivery, or redeem ready credits.",
   },
   {
     key: "pass",
@@ -103,7 +112,7 @@ const ALL_SECTIONS: SectionMeta[] = [
   },
 ];
 
-const PRIMARY_SECTIONS = ALL_SECTIONS.slice(0, 6);
+const PRIMARY_SECTIONS = ALL_SECTIONS.slice(0, 7);
 
 function resolveSectionFromPathname(pathname: string): SectionMeta {
   const clean = pathname.replace(/\/+$/, "") || "/my-list";
@@ -119,6 +128,7 @@ interface OwnerWorkspaceShellProps {
   isAdmin: boolean;
   readyForSelfBuy?: boolean;
   basketCountLabel?: string;
+  pendingActionsCount?: number;
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }
@@ -129,6 +139,7 @@ export function OwnerWorkspaceShell({
   isAdmin,
   readyForSelfBuy = true,
   basketCountLabel,
+  pendingActionsCount = 0,
   signOutAction,
   children,
 }: OwnerWorkspaceShellProps) {
@@ -315,6 +326,11 @@ export function OwnerWorkspaceShell({
                     {section.key === "basket" && basketCountLabel && (
                       <span className={styles.sidebarCount}>
                         {basketCountLabel}
+                      </span>
+                    )}
+                    {section.key === "actions" && pendingActionsCount > 0 && (
+                      <span className={styles.badgeWarning}>
+                        {pendingActionsCount}
                       </span>
                     )}
                   </Link>

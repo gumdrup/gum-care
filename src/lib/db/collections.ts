@@ -126,6 +126,15 @@ export interface RecipientLocationRecord {
 export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 
 export type BasketFundingMode = "me" | "friends_family" | "both";
+export type RestockIntervalCycles = 1 | 2 | 3;
+
+export interface WhatsAppVerificationChallenge {
+  pendingPhone: string;
+  codeHash: string;
+  salt: string;
+  expiresAt: Date;
+  attempts: number;
+}
 
 export interface HeaderImageRecord {
   key: string;
@@ -142,11 +151,21 @@ export interface RecipientProfileDocument {
   userId: string;
   name: string;
   phone: string;
+  /** Optional WhatsApp number (may differ from phone). Verified via 6-digit code. */
+  whatsappPhone?: string | null;
+  whatsappVerified?: boolean;
+  whatsappVerifiedAt?: Date | null;
+  /** Explicitly confirmed "I don't have WhatsApp" so email-only notifications are used. */
+  noWhatsappConfirmed?: boolean;
+  /** Active single-use WhatsApp OTP verification challenge (cleared once verified). */
+  whatsappVerification?: WhatsAppVerificationChallenge | null;
   username: string | null;
   usernameNormalized: string | null;
   usernameChangedAt: Date | null;
   lastPeriodStartDate: string | null;
   cycleLengthDays: number | null;
+  /** Restock interval: every 1 (default), 2, or 3 menstrual cycles. */
+  restockIntervalCycles?: RestockIntervalCycles;
   city: string | null;
   citySlug: string | null;
   zone: string | null;
@@ -403,6 +422,8 @@ export interface PackageDocument {
   packagingCoveredByOrderId?: string | null;
   /** Order whose payment claimed the optional Personal Shopper & Delivery upgrade (once per cycle). */
   personalShopperCoveredByOrderId?: string | null;
+  /** Timestamp when recipient was emailed/WhatsApp'd that this cycle's basket is ready (idempotent). */
+  recipientReadyNotifiedAt?: Date | null;
   /** Locked packaging selection once the first contributor's payment settles. */
   packagingOptionId?: string | null;
   packagingOptionName?: string | null;
@@ -502,11 +523,23 @@ export interface CarePassRedemptionDocument {
 }
 
 export type PersonalShopperOrderStatus =
+  | "awaiting_recipient"
   | "open"
   | "claimed"
   | "shopping"
   | "out_for_delivery"
   | "delivered";
+
+export interface PersonalShopperPendingTopUp {
+  reference: string;
+  deltaKobo: number;
+  deliveryAddress: string;
+  deliveryArea: string;
+  deliveryCity: string;
+  distanceKm: number;
+  newDeliveryAllowanceKobo: number;
+  createdAt: Date;
+}
 
 export type RiderAdjustmentStatus = "pending" | "approved" | "rejected";
 
@@ -536,6 +569,8 @@ export interface PersonalShopperOrderDocument {
   ownerUserId: string;
   recipientName: string;
   recipientPhone: string;
+  /** Verified WhatsApp phone (null when opted out; undefined on legacy orders). */
+  recipientWhatsappPhone?: string | null;
   deliveryAddress: string;
   deliveryArea: string;
   deliveryCity: string;
@@ -552,6 +587,12 @@ export interface PersonalShopperOrderDocument {
   deliveryAllowanceKobo: number;
   /** Optional receipt-backed rider fare top-up when actual Bolt/inDrive fare exceeded allowance. */
   riderAdjustment?: RiderFareAdjustmentRecord | null;
+  /** Pending one-off address top-up awaiting Bachs payment confirmation before dispatch. */
+  pendingTopUp?: PersonalShopperPendingTopUp | null;
+  /** True when recipient chose a one-off drop-off address different from her saved home address. */
+  customLocationUsed?: boolean;
+  /** Timestamp when recipient initiated dispatch to the partner store (starts 20-min timer). */
+  dispatchedAt?: Date | null;
   status: PersonalShopperOrderStatus;
   claimedByEmail: string | null;
   claimedAt: Date | null;
@@ -666,6 +707,9 @@ export interface OrderDocument {
   personalShopperDeliveryFeeKobo?: number;
   personalShopperStoreId?: string | null;
   personalShopperStoreName?: string | null;
+  /** Set on one-off delivery-address top-up orders linked to an existing PersonalShopperOrder. */
+  personalShopperTopUpOrderId?: string | null;
+  personalShopperTopUpDeltaKobo?: number;
   totalKobo: number;
   /** Immutable actual product cost / Care Credits liability at checkout time (integer kobo). */
   actualProductCostKobo?: number;

@@ -73,6 +73,9 @@ function createTestDeps() {
         userId,
         name: existing?.name ?? "",
         phone: existing?.phone ?? "",
+        whatsappPhone: existing?.whatsappPhone ?? null,
+        whatsappVerified: existing?.whatsappVerified ?? false,
+        noWhatsappConfirmed: existing?.noWhatsappConfirmed ?? false,
         username: existing?.username ?? null,
         usernameNormalized: existing?.usernameNormalized ?? null,
         usernameChangedAt: existing?.usernameChangedAt ?? null,
@@ -263,14 +266,20 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     const saved = await saveWishlistSelection("u1", ["dark-chocolate"], deps);
     expect(saved.items).toHaveLength(1);
 
+    // Public link stays inactive until WhatsApp is verified or opted out
+    const beforeWa = await getOwnerProfileSummary("u1", deps);
+    expect(beforeWa.sharePath).toBeNull();
+
+    // Confirming WhatsApp (or no-WhatsApp) enables public sharing
+    await deps.store!.upsertProfile("u1", { whatsappVerified: true, whatsappPhone: "+2348031234567" }, new Date());
     const summary = await getOwnerProfileSummary("u1", deps);
     expect(summary.sharePath).toBe("/ada.abuja");
   });
 
-  it("keeps link private until name, phone, address, cycle, and delivery are all filled, and hides public link in 'me' mode", async () => {
+  it("keeps link private until name, phone, WhatsApp confirmation, address, cycle, and delivery are all filled, and hides public link in 'me' mode", async () => {
     const { deps } = createTestDeps();
 
-    // Claim username, cycle, and delivery WITHOUT name or phone
+    // Claim username, cycle, and delivery WITHOUT name, phone, or WhatsApp
     await claimOrChangeUsername("u2", "zara.abuja", deps);
     await saveCycleDetails(
       "u2",
@@ -293,12 +302,18 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
       kind: "not_found",
     });
 
-    // Adding name & phone unlocks public sharing (default fundingMode: friends_family)
+    // Adding name & phone unlocks self-buy, but link still waits for WhatsApp confirmation
     await saveAccountDetails(
       "u2",
       { name: "Zara", phone: "+2348090001111" },
       deps,
     );
+    const beforeWaConfirm = await getOwnerProfileSummary("u2", deps);
+    expect(beforeWaConfirm.sharePath).toBeNull();
+    expect(beforeWaConfirm.readyForSelfBuy).toBe(true);
+
+    // Confirming "no WhatsApp" unlocks public sharing (default fundingMode: friends_family)
+    await deps.store!.upsertProfile("u2", { noWhatsappConfirmed: true }, new Date());
     const completeSummary = await getOwnerProfileSummary("u2", deps);
     expect(completeSummary.sharePath).toBe("/zara.abuja");
     expect(completeSummary.readyForSelfBuy).toBe(true);

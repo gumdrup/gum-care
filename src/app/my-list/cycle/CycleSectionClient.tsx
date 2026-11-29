@@ -22,6 +22,9 @@ export function CycleSectionClient({
   const [cycleLengthDays, setCycleLengthDays] = useState(
     String(initialProfile.cycleLengthDays ?? 28),
   );
+  const [restockIntervalCycles, setRestockIntervalCycles] = useState<1 | 2 | 3>(
+    initialProfile.restockIntervalCycles ?? 1,
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -34,6 +37,7 @@ export function CycleSectionClient({
       const res = await saveCycleAction({
         lastPeriodStartDate,
         cycleLengthDays: Number(cycleLengthDays),
+        restockIntervalCycles,
       });
       if (!res.ok) {
         setErrorMessage(res.error);
@@ -98,6 +102,52 @@ export function CycleSectionClient({
               value={cycleLengthDays}
               onChange={(e) => setCycleLengthDays(e.target.value)}
             />
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label}>How often do you restock?</span>
+            <div
+              className={styles.fundingGrid}
+              role="radiogroup"
+              aria-label="Restock frequency"
+            >
+              {(
+                [
+                  {
+                    value: 1,
+                    title: "Every cycle",
+                    desc: "Monthly restock (~1 month).",
+                  },
+                  {
+                    value: 2,
+                    title: "Every 2 cycles",
+                    desc: "Stock up every ~2 months.",
+                  },
+                  {
+                    value: 3,
+                    title: "Every 3 cycles",
+                    desc: "Bulk restock every ~3 months.",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = restockIntervalCycles === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setRestockIntervalCycles(opt.value)}
+                    className={`${styles.fundingOption} ${
+                      active ? styles.fundingOptionSelected : ""
+                    }`}
+                  >
+                    <strong className={styles.fundingTitle}>{opt.title}</strong>
+                    <span className={styles.fundingDesc}>{opt.desc}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {profile.schedule && (

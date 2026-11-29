@@ -23,6 +23,7 @@ interface PartnerDeliveriesTabProps {
 }
 
 const STATUS_LABELS: Record<PartnerDeliveryOrderDto["status"], string> = {
+  awaiting_recipient: "Awaiting customer",
   open: "Unclaimed",
   claimed: "Claimed",
   shopping: "Shopping",

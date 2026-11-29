@@ -8,6 +8,7 @@ import {
   type PrivateAddress,
   type RecipientLocationRecord,
   type RecipientProfileDocument,
+  type RestockIntervalCycles,
   type WishlistDocument,
 } from "@/lib/db/collections";
 import {
@@ -166,6 +167,37 @@ export function isProfileReadyForDelivery(
   );
 }
 
+export function normalizeRestockInterval(raw?: number | null): RestockIntervalCycles {
+  if (raw === 2 || raw === 3) return raw;
+  return 1;
+}
+
+export function isWhatsAppConfirmed(
+  profile: Pick<
+    RecipientProfileDocument,
+    "whatsappVerified" | "noWhatsappConfirmed"
+  >,
+): boolean {
+  return Boolean(profile.whatsappVerified || profile.noWhatsappConfirmed);
+}
+
+/**
+ * Returns the recipient's verified WhatsApp phone number if available and not
+ * opted out, or null when she confirmed she does not have WhatsApp / has not verified.
+ */
+export function resolveRecipientWhatsAppPhone(
+  profile: Pick<
+    RecipientProfileDocument,
+    "phone" | "whatsappPhone" | "whatsappVerified" | "noWhatsappConfirmed"
+  >,
+): string | null {
+  if (profile.noWhatsappConfirmed) return null;
+  if (profile.whatsappVerified && profile.whatsappPhone?.trim()) {
+    return profile.whatsappPhone.trim();
+  }
+  return null;
+}
+
 export function isProfileReadyForPublicSharing(
   profile: Pick<
     RecipientProfileDocument,
@@ -180,11 +212,14 @@ export function isProfileReadyForPublicSharing(
     | "lastPeriodStartDate"
     | "cycleLengthDays"
     | "basketFundingMode"
+    | "whatsappVerified"
+    | "noWhatsappConfirmed"
   >,
 ): boolean {
   return (
     Boolean(profile.username?.trim()) &&
     effectiveBasketFundingMode(profile) !== "me" &&
+    isWhatsAppConfirmed(profile) &&
     isProfileReadyForDelivery(profile)
   );
 }
@@ -216,10 +251,15 @@ export type WishlistSelectionInput = string | {
 export interface ProfileSummaryForOwner {
   name: string;
   phone: string;
+  whatsappPhone: string | null;
+  whatsappVerified: boolean;
+  noWhatsappConfirmed: boolean;
+  whatsappConfirmed: boolean;
   username: string | null;
   usernameChangedAt: string | null;
   lastPeriodStartDate: string | null;
   cycleLengthDays: number | null;
+  restockIntervalCycles: RestockIntervalCycles;
   schedule: CycleSchedule | null;
   city: string | null;
   citySlug: string | null;
@@ -556,6 +596,9 @@ async function syncPackageRecordIfReady(
   const schedule = calculateCycleSchedule({
     lastPeriodStartDate: profile.lastPeriodStartDate,
     cycleLengthDays: profile.cycleLengthDays,
+    restockIntervalCycles: normalizeRestockInterval(
+      profile.restockIntervalCycles,
+    ),
     giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
     shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
     giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
@@ -639,10 +682,15 @@ export async function getOwnerProfileSummary(
     return {
       name: "",
       phone: "",
+      whatsappPhone: null,
+      whatsappVerified: false,
+      noWhatsappConfirmed: false,
+      whatsappConfirmed: false,
       username: null,
       usernameChangedAt: null,
       lastPeriodStartDate: null,
       cycleLengthDays: null,
+      restockIntervalCycles: 1,
       schedule: null,
       city: null,
       citySlug: null,
@@ -663,11 +711,15 @@ export async function getOwnerProfileSummary(
     };
   }
 
+  const restockIntervalCycles = normalizeRestockInterval(
+    profile.restockIntervalCycles,
+  );
   const schedule =
     profile.lastPeriodStartDate && profile.cycleLengthDays
       ? calculateCycleSchedule({
           lastPeriodStartDate: profile.lastPeriodStartDate,
           cycleLengthDays: profile.cycleLengthDays,
+          restockIntervalCycles,
           giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
           shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
           giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
@@ -748,12 +800,17 @@ export async function getOwnerProfileSummary(
   return {
     name: profile.name,
     phone: profile.phone,
+    whatsappPhone: profile.whatsappPhone ?? null,
+    whatsappVerified: Boolean(profile.whatsappVerified),
+    noWhatsappConfirmed: Boolean(profile.noWhatsappConfirmed),
+    whatsappConfirmed: isWhatsAppConfirmed(profile),
     username: profile.username,
     usernameChangedAt: profile.usernameChangedAt
       ? profile.usernameChangedAt.toISOString()
       : null,
     lastPeriodStartDate: profile.lastPeriodStartDate,
     cycleLengthDays: profile.cycleLengthDays,
+    restockIntervalCycles,
     schedule,
     city: profile.city,
     citySlug: profile.citySlug,
@@ -941,6 +998,9 @@ export async function saveCycleDetails(
       {
         lastPeriodStartDate: parsed.lastPeriodStartDate,
         cycleLengthDays: parsed.cycleLengthDays,
+        restockIntervalCycles: normalizeRestockInterval(
+          parsed.restockIntervalCycles,
+        ),
       },
       now,
     ),

@@ -13,6 +13,8 @@ export const WHATSAPP_TEMPLATES = {
   newDelivery: "gumdrup_new_delivery",
   ownerCycleReminder: "gumdrup_owner_cycle_reminder",
   giverCycleReminder: "gumdrup_giver_cycle_reminder",
+  whatsappVerifyCode: "gumdrup_whatsapp_verify",
+  basketReady: "gumdrup_basket_ready",
 } as const;
 
 export type WhatsAppTemplateName =
