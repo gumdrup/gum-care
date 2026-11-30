@@ -9,6 +9,7 @@ import {
   isExistingAccountOrAdmin,
   ONBOARDING_COOKIE_NAME,
 } from "@/lib/auth/signup-gate";
+import { originPolicyFromEnv, safeCallbackUrl } from "@/lib/security/origins";
 import type { AppAuthProvider } from "@/types/next-auth";
 
 async function upsertUserRecord(params: {
@@ -97,6 +98,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // Allow returning to the store and control apps (*.gumdrup.com) after sign-in.
+    redirect({ url, baseUrl }) {
+      if (url.startsWith(`${baseUrl}/`) || url === baseUrl) return url;
+      const target = safeCallbackUrl(url, originPolicyFromEnv(), "");
+      if (!target) return baseUrl;
+      return target.startsWith("/") ? `${baseUrl}${target}` : target;
+    },
+
     async signIn({ account, profile, user }) {
       if (account?.provider === "google") {
         const emailVerified = Boolean(

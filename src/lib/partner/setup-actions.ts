@@ -1,0 +1,104 @@
+import { z } from "zod";
+import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collections";
+import { getPaymentProvider, type BankOption } from "@/lib/payments";
+import {
+  completeStoreSetup,
+  previewBankAccount,
+  requestBankChange,
+  updateStoreAddress,
+} from "@/lib/stores/service";
+
+/**
+ * A store manager's setup, bank and address actions as one JSON command, for the
+ * store app's POST /api/partner/setup. Replaces src/app/partner/setup/actions.ts.
+ * Each payload is validated by the store service, so it passes through as-is.
+ */
+export const setupActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("preview_bank"), bank: z.unknown() }),
+  z.object({ action: z.literal("complete_setup"), setup: z.unknown() }),
+  z.object({ action: z.literal("request_bank_change"), bank: z.unknown() }),
+  z.object({ action: z.literal("update_address"), address: z.unknown() }),
+]);
+
+export type SetupAction = z.infer<typeof setupActionSchema>;
+
+export interface SetupView {
+  storeId: string;
+  storeName: string;
+  status: PartnerStoreStatus;
+  banks: BankOption[];
+  current: {
+    formattedAddress: string;
+    placeId: string | null;
+    area: string;
+    city: string;
+    lat: number | null;
+    lng: number | null;
+    phone: string;
+    whatsappPhone: string;
+    bankName: string;
+    bankLast4: string;
+    resolvedAccountName: string | null;
+  };
+  pendingBankChange: { bankName: string; bankLast4: string } | null;
+}
+
+export async function buildSetupView(store: PartnerStoreDocument): Promise<SetupView> {
+  // Without the bank list the form still renders; the store just can't pick a bank yet.
+  const banks = await getPaymentProvider()
+    .listBanks()
+    .catch(() => [] as BankOption[]);
+  const coords = store.location?.coordinates ?? null;
+  return {
+    storeId: store._id!.toHexString(),
+    storeName: store.name,
+    status: store.status,
+    banks,
+    current: {
+      formattedAddress: store.formattedAddress,
+      placeId: store.placeId ?? null,
+      area: store.area,
+      city: store.city,
+      lat: coords ? coords[1] : null,
+      lng: coords ? coords[0] : null,
+      phone: store.phone,
+      whatsappPhone: store.whatsappPhone,
+      bankName: store.bankName,
+      bankLast4: store.bankLast4,
+      resolvedAccountName: store.resolvedAccountName ?? null,
+    },
+    pendingBankChange: store.pendingBankChange
+      ? { bankName: store.pendingBankChange.bankName, bankLast4: store.pendingBankChange.bankLast4 }
+      : null,
+  };
+}
+
+export type SetupActionResult =
+  | { action: "preview_bank"; accountName: string }
+  | { action: Exclude<SetupAction["action"], "preview_bank">; message: string };
+
+/** Runs one action on `storeId` (setup access already checked). */
+export async function runSetupAction(
+  rawInput: unknown,
+  storeId: string,
+  actor: { email: string; isRoot: boolean },
+): Promise<SetupActionResult> {
+  const input = setupActionSchema.parse(rawInput);
+  switch (input.action) {
+    case "preview_bank":
+      return { action: input.action, accountName: (await previewBankAccount(input.bank)).accountName };
+    case "complete_setup":
+      await completeStoreSetup(storeId, input.setup, actor.email);
+      return { action: input.action, message: "Thanks. Gumdrup will review and activate your store shortly." };
+    case "request_bank_change":
+      await requestBankChange(storeId, input.bank, actor.email);
+      return {
+        action: input.action,
+        message:
+          "Bank change sent for approval. You keep being paid into your current account until Gumdrup approves it.",
+      };
+    case "update_address":
+      await updateStoreAddress(storeId, input.address, { email: actor.email, asRoot: actor.isRoot });
+      return { action: input.action, message: "Address updated." };
+  }
+}

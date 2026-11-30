@@ -103,8 +103,13 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
         return;
       }
 
-      router.push(callbackUrl);
-      router.refresh();
+      if (callbackUrl.startsWith("/")) {
+        router.push(callbackUrl);
+        router.refresh();
+      } else {
+        // Back to the store or control app on its own subdomain.
+        window.location.assign(callbackUrl);
+      }
     } catch {
       setErrorMessage(
         "Could not verify your code right now. Please try again.",

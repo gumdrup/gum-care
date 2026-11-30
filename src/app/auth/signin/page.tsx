@@ -3,17 +3,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import { originPolicyFromEnv, safeCallbackUrl } from "@/lib/security/origins";
 import { SignInForm } from "./SignInForm";
 import styles from "./signin.module.css";
 
 export const dynamic = "force-dynamic";
 
+/** Same-site paths, or absolute URLs on the store/control apps (*.gumdrup.com). */
 function sanitizeCallbackUrl(raw: string | string[] | undefined): string {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  if (!value || !value.startsWith("/") || value.startsWith("//")) {
-    return "/";
-  }
-  return value;
+  return safeCallbackUrl(value, originPolicyFromEnv());
 }
 
 export default async function SignInPage({
