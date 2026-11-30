@@ -804,7 +804,7 @@ export function GiftPageClient({
 
                       <div className={styles.totalRow}>
                         <dt className={styles.feeLabel}>
-                          <span className={styles.feeItems}>Service fee</span>
+                          <span className={styles.feeItems}>Service fee (VAT incl.)</span>
                           <button
                             type="button"
                             className={styles.whyButton}
@@ -824,7 +824,7 @@ export function GiftPageClient({
                           The full basket total goes straight to{" "}
                           {data.store?.name ?? "her store"} as her credit there.
                           This small fee covers payment processing and running
-                          Gumdrup.
+                          Gumdrup, and includes VAT.
                         </div>
                       )}
                     </>
@@ -851,7 +851,7 @@ export function GiftPageClient({
 
                   {cartCount === 0 && wantsPersonalShopper && displayServiceFeeKobo > 0 && (
                     <div className={styles.totalRow}>
-                      <dt className={styles.feeItems}>Service fee</dt>
+                      <dt className={styles.feeItems}>Service fee (VAT incl.)</dt>
                       <dd className={styles.feeItems}>{formatKobo(displayServiceFeeKobo)}</dd>
                     </div>
                   )}

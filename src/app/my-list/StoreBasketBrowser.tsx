@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { analyzeBasketStores } from "@/lib/stores/basket";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
+import { BasketSplitNotice } from "./BasketSplitNotice";
 import styles from "./my-list.module.css";
 
 export interface StoreGroup {
@@ -84,6 +85,11 @@ interface StoreBasketBrowserProps {
   initialStoreId?: string | null;
   /** Offset floating multi-store toast above a sticky modal footer bar. */
   toastAboveFooter?: boolean;
+  /**
+   * Onboarding only: picks may span stores, and each store becomes its own basket,
+   * up to this many. Omit where the browser shows a single basket's store.
+   */
+  maxStores?: number;
 }
 
 const TOAST_DURATION_MS = 7000;
@@ -105,6 +111,7 @@ export function StoreBasketBrowser({
   emptyState,
   initialStoreId = null,
   toastAboveFooter = false,
+  maxStores,
 }: StoreBasketBrowserProps) {
   const [activeStoreId, setActiveStoreId] = useState<string | null>(
     initialStoreId,
@@ -137,6 +144,11 @@ export function StoreBasketBrowser({
   const storeGroups = useMemo<StoreGroup[]>(
     () => groupStoreProducts(storeProducts, nearbyStores, selectedMap),
     [nearbyStores, selectedMap, storeProducts],
+  );
+
+  const storeNameById = useMemo(
+    () => new Map(storeGroups.map((group) => [group.id, group.displayName])),
+    [storeGroups],
   );
 
   const activeStore = useMemo(
@@ -182,16 +194,25 @@ export function StoreBasketBrowser({
       })),
     );
 
-    if (
-      nextStores.storeIds.length >= 2 &&
-      nextStores.storeIds.length > prevStores.storeIds.length
-    ) {
-      const countWord =
-        nextStores.storeIds.length === 2
-          ? "two"
-          : String(nextStores.storeIds.length);
+    const addedStoreId = nextStores.storeIds.find(
+      (id) => !prevStores.storeIds.includes(id),
+    );
+
+    if (addedStoreId && nextStores.storeIds.length >= 2) {
+      // Each store is its own basket; refuse a store past the basket limit.
+      if (maxStores !== undefined && nextStores.storeIds.length > maxStores) {
+        onLimitError(
+          `You can have up to ${maxStores} baskets, one per store. Remove the items from another store to pick from this one.`,
+        );
+        return;
+      }
+      const storeName =
+        storeNameById.get(addedStoreId) ?? "this store";
+      const ordinal = ["", "first", "second", "third", "fourth", "fifth"][
+        nextStores.storeIds.length
+      ];
       showToast(
-        `You have picked from ${countWord} different stores. Your list uses one store, so only items from the store with the most picks will be kept.`,
+        `This starts your ${ordinal ?? `${nextStores.storeIds.length}th`} basket, at ${storeName}. Each store gets its own basket, and each can have Personal Shopper delivery.`,
       );
     } else if (nextStores.storeIds.length <= 1 && toastMessage) {
       dismissToast();
@@ -234,15 +255,16 @@ export function StoreBasketBrowser({
   return (
     <div className={styles.storeBrowserWrap}>
       {basketStoreAnalysis.isMultiStore && (
-        <div role="status" className={styles.multiStoreNotice}>
-          <strong>
-            {basketStoreAnalysis.storeIds.length} partner stores selected
-          </strong>
-          <span>
-            Delivery &amp; concierge is disabled — you&apos;ll redeem in-store
-            at each store.
-          </span>
-        </div>
+        <BasketSplitNotice
+          items={Object.keys(selectedMap).map((productId) => {
+            const storeId = itemStoreById.get(productId) ?? null;
+            return {
+              storeId,
+              storeName: storeId ? storeNameById.get(storeId) : null,
+            };
+          })}
+          maxBaskets={maxStores ?? basketStoreAnalysis.storeIds.length}
+        />
       )}
 
       <div className={styles.storeBrowserViewport}>
@@ -309,8 +331,9 @@ export function StoreBasketBrowser({
             }`}
           >
             <p className={styles.storeDirectoryHint}>
-              Choose a store to browse its items. Pick from one store to keep
-              delivery &amp; concierge available.
+              {maxStores !== undefined
+                ? `Choose a store to browse its items. Each store you pick from becomes its own basket (up to ${maxStores}).`
+                : "Choose a store to browse its items."}
             </p>
             <div className={styles.storeDirectoryGrid}>
               {storeGroups.map((store) => {

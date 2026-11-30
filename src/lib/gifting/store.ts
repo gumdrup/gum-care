@@ -33,6 +33,8 @@ function isDuplicateKeyError(error: unknown): boolean {
 export interface OrderSettlementFinancials {
   paidAmountKobo: number;
   processorChargeKobo: number;
+  /** Input VAT inside `processorChargeKobo`. */
+  providerVatKobo?: number;
   providerReference: string | null;
 }
 
@@ -424,6 +426,7 @@ export function createMongoGiftStore(): GiftStore {
               ? {
                   paidAmountKobo: settlement.paidAmountKobo,
                   processorChargeKobo: settlement.processorChargeKobo,
+                  providerVatKobo: settlement.providerVatKobo ?? 0,
                   providerReference: settlement.providerReference,
                 }
               : {}),

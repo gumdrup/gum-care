@@ -81,7 +81,7 @@ export function FakeCheckoutClient({ order }: FakeCheckoutClientProps) {
               </div>
             )}
             <div className={styles.totalRow}>
-              <dt>Service charge</dt>
+              <dt>Service fee (VAT incl.)</dt>
               <dd>{formatKobo(order.serviceFeeKobo)}</dd>
             </div>
             <div className={styles.totalRow}>

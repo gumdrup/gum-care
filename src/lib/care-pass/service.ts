@@ -742,6 +742,96 @@ export async function cancelRedemptionByRecipient(
   return repo.cancelByOwner(redemptionId, ownerUserId, now);
 }
 
+/**
+ * Records a Personal Shopper till spend she approved in the app as a completed
+ * redemption, and debits her goods credit at the store. Same ledger entry and
+ * store history as a till PIN; the approval replaces the PIN.
+ * Idempotent per `idempotencyKey` (a replay debits nothing).
+ */
+export async function recordApprovedDeliverySpend(
+  params: {
+    idempotencyKey: string;
+    ownerUserId: string;
+    storeId: string;
+    storeName: string;
+    packageId: string;
+    cycleStartDate: string;
+    amountKobo: number;
+    submittedByEmail: string;
+  },
+  deps: CarePassDeps = {},
+): Promise<{ redemptionId: string; receiptCode: string }> {
+  const repo = deps.repo ?? createMongoCarePassRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const profile = await repo.findProfileByUserId(params.ownerUserId);
+  const available = await getBalanceKobo(
+    { recipientId: params.ownerUserId, storeId: params.storeId, kind: "goods" },
+    deps.creditsDeps,
+  );
+  if (available < params.amountKobo) {
+    throw new CarePassError(
+      409,
+      "INSUFFICIENT_CREDITS",
+      "Your credit at this store is lower than this receipt now. Tell us something's wrong so the store can resubmit.",
+    );
+  }
+  const receiptCode = generateReceiptCode();
+  const doc = await repo.insertRedemption({
+    ownerUserId: params.ownerUserId,
+    recipientFirstName: extractFirstName(profile?.name),
+    packageId: params.packageId,
+    cycleStartDate: params.cycleStartDate,
+    storeId: params.storeId,
+    storeName: params.storeName,
+    cashierEmail: params.submittedByEmail.trim().toLowerCase(),
+    tillAmountKobo: params.amountKobo,
+    requestedAmountKobo: params.amountKobo,
+    counterShortfallKobo: 0,
+    availableAtRequestKobo: available,
+    covered: true,
+    crossStoreNotice: false,
+    pinHash: null,
+    pinSalt: null,
+    pinCode: null,
+    attempts: 0,
+    maxAttempts: 0,
+    status: "completed",
+    receiptCode,
+    expiresAt: now,
+    completedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const redemptionId = doc._id ? doc._id.toHexString() : "";
+  try {
+    await recordDebit(
+      {
+        idempotencyKey: params.idempotencyKey,
+        recipientId: params.ownerUserId,
+        storeId: params.storeId,
+        cycleId: params.packageId,
+        kind: "goods",
+        amountKobo: params.amountKobo,
+        redemptionId,
+        note: `Personal Shopper delivery approved in app at ${params.storeName} (${receiptCode})`,
+      },
+      deps.creditsDeps,
+    );
+  } catch (error) {
+    // Keep the store's history honest: no debit, no completed redemption.
+    if (redemptionId) await repo.markExpired(redemptionId, now);
+    if (error instanceof InsufficientCreditError) {
+      throw new CarePassError(
+        409,
+        "INSUFFICIENT_CREDITS",
+        "Your credit at this store is lower than this receipt now. Tell us something's wrong so the store can resubmit.",
+      );
+    }
+    throw error;
+  }
+  return { redemptionId, receiptCode };
+}
+
 export const verifyPinSchema = z.object({
   redemptionId: z.string().trim().min(1, "Redemption ID is required."),
   storeId: z.string().trim().min(1, "Store ID is required."),

@@ -679,6 +679,30 @@ export interface RiderFareAdjustmentRecord {
   rejectionReason?: string | null;
 }
 
+/**
+ * What the store spent from her goods credit for a Personal Shopper delivery,
+ * backed by a till receipt photo. She approves it in the app (no live PIN);
+ * approving debits her credit at the store, exactly like a till redemption.
+ */
+export type TillSpendStatus = "pending" | "approved" | "declined";
+
+export interface TillSpendRecord {
+  amountKobo: number;
+  receiptPhotoUrl: string;
+  status: TillSpendStatus;
+  submittedByEmail: string;
+  submittedAt: Date;
+  /** Channels her approval request went out on ("whatsapp", "email"). */
+  notifiedChannels: string[];
+  decidedAt: Date | null;
+  declineReason: string | null;
+  /** Care Pass redemption written when she approves. */
+  redemptionId: string | null;
+  receiptCode: string | null;
+  /** Set when still pending 48h after delivery and handed to Gumdrup support. */
+  escalatedAt: Date | null;
+}
+
 export interface PersonalShopperOrderDocument {
   _id?: ObjectId;
   /** Unique per (package, basket): one Personal Shopper booking per basket per cycle. */
@@ -726,6 +750,8 @@ export interface PersonalShopperOrderDocument {
   redemptionId: string | null;
   tillAmountKobo: number | null;
   tillReceiptPhotoUrl: string | null;
+  /** Receipt-backed till spend she approves in the app (replaces the live PIN for deliveries). */
+  tillSpend?: TillSpendRecord | null;
   outForDeliveryAt: Date | null;
   deliveredAt: Date | null;
   alertSentAt: Date | null;
@@ -761,7 +787,10 @@ export interface OrderLineBreakdown {
   conciergeFeeKobo: number;
   conciergeStoreShareKobo: number;
   deliveryCostKobo: number;
+  /** VAT-inclusive: Gumdrup's fee lines plus `vatKobo`. */
   serviceChargeKobo: number;
+  /** Output VAT Gumdrup charged (on its service fee + concierge cut). Absent on orders before VAT. */
+  vatKobo?: number;
   totalKobo: number;
   storeShareKobo: number;
   gumdrupShareKobo: number;
@@ -794,6 +823,8 @@ export interface OrderFeeSnapshot {
   stampDutyKobo: number;
   stampDutyThresholdKobo: number;
   feeSafetyMarginKobo: number;
+  /** VAT rate charged (absent on orders before VAT). */
+  vatPercent?: number;
   itemsPerBasket: number;
   holdMinutes: number;
   paymentHoldMinutes: number;
@@ -836,6 +867,12 @@ export interface OrderDocument {
   personalShopperOrderId?: string | null;
   /** Provider fees + stamp duty estimated by the split safety check at checkout (integer kobo). */
   estimatedProviderFeesKobo: number;
+  /** Output VAT Gumdrup charged on this order (owed to FIRS, not revenue). */
+  vatKobo?: number;
+  /** Input VAT inside the estimated provider fee (estimate × VAT / (100 + VAT)). */
+  estimatedProviderVatKobo?: number;
+  /** Input VAT inside the processor charge the provider reported at payment. */
+  providerVatKobo?: number | null;
   /** Gumdrup's revenue from this order (service charge + its concierge share), recorded on settlement. */
   gumdrupRevenueKobo: number | null;
   /** Exact gross amount confirmed paid by the payment provider (integer kobo). */

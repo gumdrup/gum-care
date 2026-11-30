@@ -32,6 +32,7 @@ import {
   resolveRecipientWhatsAppPhone,
 } from "@/lib/profile/service";
 import { buildWhatsAppChatLink } from "@/lib/notifications/whatsapp";
+import { serializeTillSpend, type TillSpendDto } from "./till-spend";
 import {
   computeConciergeFee,
   computeDeliveryCostKobo,
@@ -202,6 +203,8 @@ export interface PartnerDeliveryOrderDto {
   redemptionId: string | null;
   tillAmountKobo: number | null;
   tillReceiptPhotoUrl: string | null;
+  /** Receipt-backed till spend awaiting / given her approval in the app. */
+  tillSpend: TillSpendDto | null;
 }
 
 export interface PartnerAlertPollDto {
@@ -871,6 +874,7 @@ async function hydratePartnerDeliveryOrder(
     redemptionId: doc.redemptionId,
     tillAmountKobo: doc.tillAmountKobo,
     tillReceiptPhotoUrl: doc.tillReceiptPhotoUrl,
+    tillSpend: serializeTillSpend(doc.tillSpend),
   };
 }
 
@@ -936,6 +940,23 @@ export async function advancePersonalShopperOrderStatus(
   const parsed = advanceStatusSchema.parse(rawInput);
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
+
+  // Rule: a delivery needs its till spend submitted (pending her approval, or approved)
+  // before it can be marked delivered. Orders verified with the older till PIN count too.
+  if (parsed.nextStatus === "delivered") {
+    const current = await repo.findById(parsed.orderId);
+    const spend = current?.tillSpend;
+    const hasSpend = Boolean(current?.redemptionId) || (spend != null && spend.status !== "declined");
+    if (current && current.storeId === storeId && !hasSpend) {
+      throw new PersonalShopperError(
+        409,
+        "TILL_SPEND_REQUIRED",
+        spend?.status === "declined"
+          ? "She declined the till spend. Check the receipt and submit it again before marking delivered."
+          : "Submit the till total and receipt photo before marking this delivered.",
+      );
+    }
+  }
 
   let expectedStatuses: PersonalShopperOrderStatus[];
   const patch: Partial<PersonalShopperOrderDocument> = {};
@@ -1232,6 +1253,8 @@ export interface RecipientActionsOrderDto {
   } | null;
   /** Approved rider top-up she still owes (0 when none or already paid). */
   riderTopUpDueKobo: number;
+  /** The store's till spend for this delivery, for her to approve. */
+  tillSpend: TillSpendDto | null;
 }
 
 export interface RecipientActionsOverviewDto {
@@ -1333,6 +1356,7 @@ export async function getRecipientActionsOverview(
             }
           : null,
         riderTopUpDueKobo: rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0,
+        tillSpend: serializeTillSpend(psOrder.tillSpend),
       };
     });
 
@@ -1346,6 +1370,7 @@ export async function getRecipientActionsOverview(
   if (canInitiateDelivery) pendingActionCount += awaiting.length;
   else if (cycleReady && availableCreditsKobo > 0 && orderDtos.length === 0) pendingActionCount += 1;
   pendingActionCount += orderDtos.filter((o) => o.riderTopUpDueKobo > 0).length;
+  pendingActionCount += orderDtos.filter((o) => o.tillSpend?.status === "pending").length;
 
   return {
     whatsappConfirmed,

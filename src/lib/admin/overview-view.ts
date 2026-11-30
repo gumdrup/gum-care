@@ -40,6 +40,10 @@ export interface AdminOverviewView {
     avgNetRevenuePerBasketKobo: number;
     serviceChargeKobo: number;
     conciergeRevenueKobo: number;
+    /** Output VAT collected (owed to FIRS). */
+    vatCollectedKobo: number;
+    /** Input VAT inside Flutterwave's fees. */
+    providerVatKobo: number;
   } | null;
   /** Root only: stores by credit still owed, highest first (top 6), and how many stores in total. */
   creditByStore: {
@@ -123,6 +127,8 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
           avgNetRevenuePerBasketKobo: overview.avgNetRevenuePerBasketKobo,
           serviceChargeKobo: overview.serviceChargeKobo,
           conciergeRevenueKobo: overview.conciergeRevenueKobo,
+          vatCollectedKobo: overview.vatCollectedKobo,
+          providerVatKobo: overview.providerVatKobo,
         }
       : null,
     creditByStore: isRoot

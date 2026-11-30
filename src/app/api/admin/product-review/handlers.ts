@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
-import { isAuthorizationError, requireActor, toAuthErrorResponse, type AuthGuardDeps } from "@/lib/auth/guard";
-import { listActiveCareCategories, type CareCategoryDto } from "@/lib/stores/categories";
+import {
+  isAuthorizationError,
+  requireActor,
+  toAuthErrorResponse,
+  type AuthGuardDeps,
+} from "@/lib/auth/guard";
+import {
+  listActiveCareCategories,
+  type CareCategoryDto,
+} from "@/lib/stores/categories";
 import {
   listStoreProductsForReview,
   reviewStoreProduct,
@@ -44,7 +52,11 @@ async function loadProductReviewView(): Promise<ProductReviewView> {
   ]);
   return {
     products,
-    stores: stores.map((s) => ({ id: s.id, displayName: s.displayName, city: s.city })),
+    stores: stores.map((s) => ({
+      id: s.id,
+      displayName: s.displayName,
+      city: s.city,
+    })),
     categories,
   };
 }
@@ -54,20 +66,36 @@ const noStore = { "Cache-Control": "no-store" };
 function errorResponse(error: unknown, fallback: string): NextResponse {
   if (isAuthorizationError(error)) return toAuthErrorResponse(error);
   if (error instanceof StoreServiceError) {
-    return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    return NextResponse.json(
+      { error: error.message, code: error.code },
+      { status: error.status },
+    );
   }
   if (error instanceof ZodError) {
-    return NextResponse.json({ error: error.issues[0]?.message ?? "Check product details." }, { status: 400 });
+    return NextResponse.json(
+      { error: error.issues[0]?.message ?? "Check product details." },
+      { status: 400 },
+    );
   }
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-export async function handleGetProductReview(deps: ProductReviewHandlerDeps = {}): Promise<NextResponse> {
+export async function handleGetProductReview(
+  deps: ProductReviewHandlerDeps = {},
+): Promise<NextResponse> {
   try {
-    await requireActor({ allowedRoles: ["root", "location_admin"] }, deps.guard);
-    return NextResponse.json(await (deps.load ?? loadProductReviewView)(), { headers: noStore });
+    await requireActor(
+      { allowedRoles: ["root", "location_admin"] },
+      deps.guard,
+    );
+    return NextResponse.json(await (deps.load ?? loadProductReviewView)(), {
+      headers: noStore,
+    });
   } catch (error) {
-    return errorResponse(error, "Could not load products for review right now.");
+    return errorResponse(
+      error,
+      "Could not load products for review right now.",
+    );
   }
 }
 
@@ -76,8 +104,13 @@ export async function handlePostProductReview(
   deps: ProductReviewHandlerDeps = {},
 ): Promise<NextResponse> {
   try {
-    const actor = await requireActor({ allowedRoles: ["root", "location_admin"] }, deps.guard);
-    const input = productReviewActionSchema.parse(await request.json().catch(() => null));
+    const actor = await requireActor(
+      { allowedRoles: ["root", "location_admin"] },
+      deps.guard,
+    );
+    const input = productReviewActionSchema.parse(
+      await request.json().catch(() => null),
+    );
     let message: string;
     if (input.action === "review") {
       await reviewStoreProduct({
@@ -86,16 +119,27 @@ export async function handlePostProductReview(
         rejectionReason: input.rejectionReason,
       });
       message =
-        input.decision === "approved" ? "Product approved and live for women near that store." : "Product rejected.";
+        input.decision === "approved"
+          ? "Product approved and live for women around that store."
+          : "Product rejected.";
     } else {
       if (actor.role !== "root") {
-        return NextResponse.json({ error: "Only Root admins can add products for a store." }, { status: 403 });
+        return NextResponse.json(
+          { error: "Only Root admins can add products for a store." },
+          { status: 403 },
+        );
       }
       await submitStoreProduct(input.product, { autoApprove: true });
       message = "Product added and approved.";
     }
-    return NextResponse.json({ message, ...(await (deps.load ?? loadProductReviewView)()) }, { headers: noStore });
+    return NextResponse.json(
+      { message, ...(await (deps.load ?? loadProductReviewView)()) },
+      { headers: noStore },
+    );
   } catch (error) {
-    return errorResponse(error, "Could not update the product review right now.");
+    return errorResponse(
+      error,
+      "Could not update the product review right now.",
+    );
   }
 }

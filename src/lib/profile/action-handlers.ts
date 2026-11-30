@@ -1,5 +1,6 @@
 import { createBasket, setBasketStore, type BasketDeps } from "@/lib/lists/baskets";
 import { getSettings } from "@/lib/settings/service";
+import { splitSelectionIntoBaskets } from "@/lib/stores/basket";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
@@ -238,18 +239,10 @@ export async function runCompleteOnboardingAction(
         : draft.productIds;
     if (cityResult.status === "open" && initialSelections.length > 0) {
       // One basket per store she picked from, busiest store first, up to the basket limit.
-      const byStore = new Map<string, { storeName: string; items: NonNullable<OnboardingDraftPayload["wishlistItems"]> }>();
-      for (const item of draft.wishlistItems ?? []) {
-        if (!item.storeId) continue;
-        const group = byStore.get(item.storeId) ?? { storeName: item.storeName ?? "My basket", items: [] };
-        group.items.push(item);
-        byStore.set(item.storeId, group);
-      }
+      // Same split the onboarding screen previewed (splitSelectionIntoBaskets).
       const settings = await getSettings(deps.profile?.settingsDeps);
-      const groups = Array.from(byStore.entries())
-        .sort((a, b) => b[1].items.length - a[1].items.length)
-        .slice(0, settings.maxBasketsPerCycle);
-      for (const [storeId, group] of groups) {
+      const { baskets: groups } = splitSelectionIntoBaskets(draft.wishlistItems ?? [], settings.maxBasketsPerCycle);
+      for (const { storeId, ...group } of groups) {
         const basket = await createBasket(actor.userId, { name: group.storeName.slice(0, 40) }, deps.baskets);
         const basketId = basket._id!.toHexString();
         await setBasketStore(actor.userId, { basketId, storeId, confirmDropUnstocked: true }, deps.baskets);

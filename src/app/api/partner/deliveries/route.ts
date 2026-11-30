@@ -4,12 +4,13 @@ import { isAuthorizationError, toAuthErrorResponse } from "@/lib/auth/guard";
 import { requirePartnerStoreStaff } from "@/lib/partner/auth";
 import { runDeliveryAction } from "@/lib/partner/delivery-actions";
 import { listPartnerDeliveriesForStore, PersonalShopperError } from "@/lib/personal-shopper/service";
+import { TillSpendError } from "@/lib/personal-shopper/till-spend";
 
 const noStore = { "Cache-Control": "no-store" };
 
 function errorResponse(error: unknown, fallback: string): NextResponse {
   if (isAuthorizationError(error)) return toAuthErrorResponse(error);
-  if (error instanceof PersonalShopperError) {
+  if (error instanceof PersonalShopperError || error instanceof TillSpendError) {
     return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
   }
   if (error instanceof ZodError) {

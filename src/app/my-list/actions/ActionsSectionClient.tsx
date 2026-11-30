@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
@@ -12,12 +12,15 @@ import type {
 } from "@/lib/personal-shopper/service";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
 import { WhatsAppVerifyCard } from "../WhatsAppVerifyCard";
+import { TillSpendApproval } from "./TillSpendApproval";
 import styles from "../my-list.module.css";
 
 interface ActionsSectionClientProps {
   initialProfile: ProfileSummaryForOwner;
   initialOverview: RecipientActionsOverviewDto;
   topUpPaidNotice?: boolean;
+  /** From her WhatsApp / email link (?order=): scroll to that delivery. */
+  focusOrderId?: string | null;
 }
 
 const DELIVERY_STATUS_LABELS: Record<
@@ -36,6 +39,7 @@ export function ActionsSectionClient({
   initialProfile,
   initialOverview,
   topUpPaidNotice = false,
+  focusOrderId = null,
 }: ActionsSectionClientProps) {
   const [profile, setProfile] = useState(initialProfile);
   const [overview, setOverview] = useState(initialOverview);
@@ -46,6 +50,13 @@ export function ActionsSectionClient({
       ? "Payment received. Your delivery is being sent to the store."
       : null,
   );
+
+  useEffect(() => {
+    if (!focusOrderId) return;
+    document
+      .getElementById(`delivery-${focusOrderId}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [focusOrderId]);
 
   return (
     <div className={styles.stack}>
@@ -290,7 +301,11 @@ function DeliveryOrderCard({
   const customOutOfRange = Boolean(useDifferentLocation && quote && !quote.inRange);
 
   return (
-        <section className={styles.card} aria-labelledby={`actions-delivery-${psOrder.id}`}>
+        <section
+          id={`delivery-${psOrder.id}`}
+          className={styles.card}
+          aria-labelledby={`actions-delivery-${psOrder.id}`}
+        >
           <div className={styles.listHeader}>
             <div>
               <h2 id={`actions-delivery-${psOrder.id}`} className={styles.cardTitle}>
@@ -481,6 +496,15 @@ function DeliveryOrderCard({
             </div>
           ) : (
             <div className={styles.form}>
+              {psOrder.tillSpend && (
+                <TillSpendApproval
+                  orderId={psOrder.id}
+                  storeName={psOrder.storeName}
+                  spend={psOrder.tillSpend}
+                  setError={setError}
+                  setSuccess={setSuccess}
+                />
+              )}
               <div className={styles.locationSummaryBar}>
                 <span>
                   <strong>Drop-off:</strong>{" "}
@@ -509,9 +533,6 @@ function DeliveryOrderCard({
                     Pay {formatKobo(psOrder.riderTopUpDueKobo)}
                   </button>
                 )}
-                <Link href="/my-list/care-pass" className={styles.secondaryButton}>
-                  Open Care Pass (for till PIN)
-                </Link>
               </div>
             </div>
           )}

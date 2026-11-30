@@ -5,6 +5,7 @@ import {
   claimPersonalShopperOrder,
   requestRiderFareAdjustment,
 } from "@/lib/personal-shopper/service";
+import { submitTillSpend } from "@/lib/personal-shopper/till-spend";
 
 /**
  * Store staff's Personal Shopper delivery actions as one JSON command, for the
@@ -27,6 +28,13 @@ export const deliveryActionSchema = z.discriminatedUnion("action", [
     redemptionId: z.string(),
     tillAmountKobo: z.number(),
     tillReceiptPhotoUrl: z.string().nullable().optional(),
+  }),
+  // Till total + receipt photo for her to approve in the app (replaces the live PIN).
+  z.object({
+    action: z.literal("submit_till_spend"),
+    orderId,
+    amountKobo: z.number(),
+    receiptPhotoUrl: z.string(),
   }),
   z.object({
     action: z.literal("rider_adjustment"),
@@ -77,6 +85,15 @@ export async function runDeliveryAction(
         storeId,
       );
       return "Till spend verified and linked to this delivery.";
+    case "submit_till_spend": {
+      const spend = await submitTillSpend(
+        { orderId: input.orderId, amountKobo: input.amountKobo, receiptPhotoUrl: input.receiptPhotoUrl },
+        storeId,
+        staffEmail,
+      );
+      const via = spend.notifiedChannels.length > 0 ? ` by ${spend.notifiedChannels.join(" and ")}` : " in the app";
+      return `Sent to her for approval${via}. You can carry on with the delivery meanwhile.`;
+    }
     case "rider_adjustment":
       await requestRiderFareAdjustment(
         {

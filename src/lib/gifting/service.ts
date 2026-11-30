@@ -22,7 +22,7 @@ import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
 import { checkSplitPayment, estimateProviderFeesKobo, isSplitConfirmed } from "@/lib/payments/split-guard";
 import type { RootAlertSender } from "@/lib/notifications/root-alerts";
 import { formatKobo } from "@/lib/money";
-import { computePaymentBreakdown, serviceRuleFromSettings } from "@/lib/pricing/fees";
+import { computePaymentBreakdown, serviceRuleFromSettings, vatInsideKobo } from "@/lib/pricing/fees";
 import {
   buildPersonalShopperSummary,
   completeDeliveryShortfallAndDispatch,
@@ -806,6 +806,7 @@ function feeSnapshot(settings: AppSettings): OrderFeeSnapshot {
     stampDutyKobo: settings.stampDutyKobo,
     stampDutyThresholdKobo: settings.stampDutyThresholdKobo,
     feeSafetyMarginKobo: settings.feeSafetyMarginKobo,
+    vatPercent: settings.vatPercent,
     itemsPerBasket: settings.itemsPerBasket,
     holdMinutes: settings.holdDurations.initialMinutes,
     paymentHoldMinutes: settings.holdDurations.paymentExtensionMinutes,
@@ -914,6 +915,12 @@ function buildOrder(params: {
     deliveryIncluded: params.breakdown.conciergeFeeKobo + params.breakdown.deliveryCostKobo > 0,
     lineBreakdown: params.breakdown,
     estimatedProviderFeesKobo: estimateProviderFeesKobo(params.breakdown.totalKobo, params.ctx.settings),
+    vatKobo: params.breakdown.vatKobo ?? 0,
+    estimatedProviderVatKobo: vatInsideKobo(
+      estimateProviderFeesKobo(params.breakdown.totalKobo, params.ctx.settings),
+      params.ctx.settings.vatPercent,
+    ),
+    providerVatKobo: null,
     splitSnapshot: {
       subaccountCode: params.store.subaccountCode,
       storeShareKobo: params.breakdown.storeShareKobo,
@@ -1439,7 +1446,11 @@ async function settleDeliveryOnlyOrder(order: OrderDocument, deps: GiftingDeps):
 async function settlePaidOrder(order: OrderDocument, deps: GiftingDeps): Promise<void> {
   if (order.kind === "gift") await settleGiftOrder(order, deps);
   else await settleDeliveryOnlyOrder(order, deps);
-  await storeOf(deps).setOrderRevenue(order.reference, order.lineBreakdown.gumdrupShareKobo);
+  // Revenue excludes the VAT Gumdrup collected: that is owed to FIRS.
+  await storeOf(deps).setOrderRevenue(
+    order.reference,
+    order.lineBreakdown.gumdrupShareKobo - (order.lineBreakdown.vatKobo ?? 0),
+  );
 }
 
 export interface WebhookOutcome {
@@ -1514,6 +1525,8 @@ export async function handlePaymentWebhook(
     (await store.markOrderPaid(order.reference, now, {
       paidAmountKobo: event.amountKobo,
       processorChargeKobo: event.processorChargeKobo ?? 0,
+      // Flutterwave's reported fee includes its 7.5% VAT; record that VAT (input VAT).
+      providerVatKobo: vatInsideKobo(event.processorChargeKobo ?? 0, order.snapshot.vatPercent ?? 0),
       providerReference: event.providerPaymentId,
     })) ?? order;
   if (paid.status !== "paid") return { status: 200, body: { ok: true, ignored: `order_${paid.status}` } };

@@ -217,6 +217,7 @@ export function createMemoryGiftStore(seed: Partial<MemoryGiftDb> = {}): { store
           ? {
               paidAmountKobo: settlement.paidAmountKobo,
               processorChargeKobo: settlement.processorChargeKobo,
+              providerVatKobo: settlement.providerVatKobo ?? 0,
               providerReference: settlement.providerReference,
             }
           : {}),

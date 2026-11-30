@@ -180,7 +180,7 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
 
   async function pay(
     reference: string,
-    opts: { amountKobo?: number; eventId?: string; split?: PaymentSplitResult } = {},
+    opts: { amountKobo?: number; eventId?: string; split?: PaymentSplitResult; processorChargeKobo?: number } = {},
   ) {
     const order = db.orders.find((o) => o.reference === reference)!;
     const signed = signFakeEvent(
@@ -190,6 +190,7 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
         reference,
         amountKobo: opts.amountKobo ?? order.totalKobo,
         providerPaymentId: `flw_${reference}`,
+        ...(opts.processorChargeKobo !== undefined ? { processorChargeKobo: opts.processorChargeKobo } : {}),
         split: opts.split ?? {
           status: "applied",
           subaccountCode: order.splitSnapshot.subaccountCode,
@@ -254,11 +255,13 @@ describe("store-bound gift checkout", () => {
     expect(f.provider.payments).toHaveLength(1);
     const sent = f.provider.payments[0]!;
     expect(sent.split).toEqual({ subaccountCode: "RS_HMEDIX", storeShareKobo: 1_200_000 });
-    expect(sent.amountKobo).toBe(1_200_000 + 102_000); // 8.5% of ₦12,000 = ₦1,020
+    // 8.5% of ₦12,000 = ₦1,020, + 7.5% VAT on it (₦76.50): one VAT-inclusive fee.
+    expect(sent.amountKobo).toBe(1_200_000 + 102_000 + 7_650);
 
     const order = f.db.orders.find((o) => o.reference === reference)!;
     expect(order.itemSubtotalKobo).toBe(1_200_000);
-    expect(order.serviceChargeKobo).toBe(102_000);
+    expect(order.serviceChargeKobo).toBe(102_000 + 7_650);
+    expect(order.vatKobo).toBe(7_650);
     expect(order.storeShareKobo).toBe(1_200_000);
     expect(order.splitSnapshot).toEqual({ subaccountCode: "RS_HMEDIX", storeShareKobo: 1_200_000, feeBearer: "gumdrup" });
     expect(order.totalKobo - order.storeShareKobo).toBe(order.serviceChargeKobo);
@@ -268,6 +271,18 @@ describe("store-bound gift checkout", () => {
     const paid = f.db.orders.find((o) => o.reference === reference)!;
     expect(paid.gumdrupRevenueKobo).toBe(102_000);
     expect(paid.providerReference).toBe(`flw_${reference}`);
+  });
+
+  it("records the VAT inside the provider's fee at payment, and keeps VAT out of revenue", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId]);
+    // Flutterwave reports its fee with VAT included: ₦262.50 = ₦244.19 fee + ₦18.31 VAT.
+    await f.pay(reference, { processorChargeKobo: 26_250 });
+    const paid = f.db.orders.find((o) => o.reference === reference)!;
+    expect(paid.processorChargeKobo).toBe(26_250);
+    expect(paid.providerVatKobo).toBe(Math.round((26_250 * 7.5) / 107.5));
+    expect(paid.vatKobo).toBe(7_650);
+    expect(paid.gumdrupRevenueKobo).toBe(paid.lineBreakdown.gumdrupShareKobo - 7_650);
   });
 
   it("recomputes totals from the store's current prices, ignoring anything the client could send", async () => {
@@ -481,8 +496,10 @@ describe("split payment safety guard in checkout and webhook", () => {
     const { reference } = await f.giftItems([f.padsId]);
     const order = f.db.orders.find((o) => o.reference === reference)!;
     expect(order.snapshot.providerFeePercent).toBe(1.5);
-    // 1.5% of ₦13,020 = ₦195.30 (rounded up) + ₦50 stamp duty above ₦10,000.
-    expect(order.estimatedProviderFeesKobo).toBe(19_530 + 5_000);
+    // 1.5% of ₦13,096.50 = ₦196.45 (rounded up) + ₦50 stamp duty above ₦10,000.
+    expect(order.estimatedProviderFeesKobo).toBe(19_645 + 5_000);
+    // VAT inside that fee estimate: 7.5 / 107.5 of it.
+    expect(order.estimatedProviderVatKobo).toBe(Math.round((24_645 * 7.5) / 107.5));
   });
 });
 
@@ -503,12 +520,14 @@ describe("delivery in the same checkout", () => {
       conciergeFeeKobo: 200_000,
       conciergeStoreShareKobo: 150_000,
       deliveryCostKobo: 300_000,
-      // 8.5% of ₦12,000 + ₦2,000 + ₦3,000 = ₦1,445
-      serviceChargeKobo: 144_500,
+      // 8.5% of goods ₦12,000 = ₦1,020, plus 2% of concierge + delivery ₦5,000 = ₦100,
+      // plus 7.5% VAT on ₦1,020 + ₦100 + ₦500 concierge cut = ₦121.50.
+      serviceChargeKobo: 124_150,
+      vatKobo: 12_150,
     });
     expect(order.storeShareKobo).toBe(1_200_000 + 150_000 + 300_000);
     expect(f.provider.payments[0]!.split.storeShareKobo).toBe(order.storeShareKobo);
-    expect(f.provider.payments[0]!.amountKobo).toBe(1_200_000 + 200_000 + 300_000 + 144_500);
+    expect(f.provider.payments[0]!.amountKobo).toBe(1_200_000 + 200_000 + 300_000 + 124_150);
   });
 
   it("the success webhook writes one goods entry and one delivery entry", async () => {

@@ -45,6 +45,10 @@
   --color-warning-text: #8a5a00;
   --color-warning-bg: #fbeccb;
 
+  /* Scrollbar (slim, on-brand): dusty pink thumb, brand pink on hover */
+  --color-scrollbar-thumb: #e4b2c1;
+  --color-scrollbar-thumb-hover: #ff77b3;
+
   /* Radii (crisp editorial corners across cards, inputs, buttons, and tabs) */
   --radius-sm: 4px;
   --radius-md: 4px;
@@ -92,6 +96,9 @@
   --color-success-bg: #1e3328;
   --color-warning-text: #f6d88c;
   --color-warning-bg: #3a2c12;
+
+  --color-scrollbar-thumb: #5c3448;
+  --color-scrollbar-thumb-hover: #ff77b3;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -120,5 +127,8 @@
     --color-success-bg: #1e3328;
     --color-warning-text: #f6d88c;
     --color-warning-bg: #3a2c12;
+
+    --color-scrollbar-thumb: #5c3448;
+    --color-scrollbar-thumb-hover: #ff77b3;
   }
 }

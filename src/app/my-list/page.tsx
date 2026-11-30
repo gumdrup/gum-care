@@ -152,6 +152,7 @@ export default async function MyListPage({
               openCities={serializedOpenCities}
               cataloguesByCitySlug={cataloguesByCitySlug}
               itemsPerListCap={settings.itemsPerList}
+              maxBasketsPerCycle={settings.maxBasketsPerCycle}
               discoveryRadiusKm={settings.storeDiscoveryRadiusKm}
               initialNotice={
                 reason === "create-list-first"

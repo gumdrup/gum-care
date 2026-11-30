@@ -224,7 +224,7 @@ export function BasketItemGrid({
           return (
             <div
               key={item.id}
-              className={`${styles.productCard} ${styles.productCardStatic} ${isSelected ? styles.productCardSelected : ""}`}
+              className={`${styles.productCard} ${styles.productCardStatic} ${styles.productCardTappable} ${isSelected ? styles.productCardSelected : ""}`}
             >
               <button
                 type="button"

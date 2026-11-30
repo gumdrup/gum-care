@@ -3,10 +3,11 @@ import {
   escalateUnclaimedDeliveries,
   type DeliveryAlertDeps,
 } from "@/lib/personal-shopper/alerts";
+import { escalateStaleTillSpends, type TillSpendDeps } from "@/lib/personal-shopper/till-spend";
 
 export async function handleEscalateDeliveriesCron(
   request: Request,
-  options: { cronSecret?: string; deps?: DeliveryAlertDeps } = {},
+  options: { cronSecret?: string; deps?: DeliveryAlertDeps; tillSpendDeps?: TillSpendDeps } = {},
 ): Promise<NextResponse> {
   const secret = (options.cronSecret ?? process.env.CRON_SECRET)?.trim();
   const authHeader = request.headers.get("authorization")?.trim() ?? "";
@@ -23,5 +24,7 @@ export async function handleEscalateDeliveriesCron(
   }
 
   const summary = await escalateUnclaimedDeliveries(options.deps);
-  return NextResponse.json({ ok: true, ...summary }, { status: 200 });
+  // Same job: till spends still unapproved 48h after delivery go to Gumdrup.
+  const tillSpends = await escalateStaleTillSpends(options.tillSpendDeps).catch(() => ({ escalated: 0 }));
+  return NextResponse.json({ ok: true, ...summary, tillSpendsEscalated: tillSpends.escalated }, { status: 200 });
 }

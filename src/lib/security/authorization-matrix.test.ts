@@ -219,7 +219,7 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
         (
           await handleGetReconciliation({
             guard: guardForRole(role),
-            load: async () => ({ stores: [], pendingAdjustments: [] }),
+            load: async () => ({ stores: [], pendingAdjustments: [], tillSpendIssues: [] }),
           })
         ).status,
       expected: {

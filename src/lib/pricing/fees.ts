@@ -1,5 +1,6 @@
 import type { AppSettings } from "@/lib/settings/schema";
 import type { OrderLineBreakdown } from "@/lib/db/collections";
+import { estimateProviderFeesKobo, feeRuleFromSettings, type FeeEstimateRule } from "@/lib/payments/split-guard";
 
 /**
  * Every amount a giver pays is computed here, on the server, from settings and the
@@ -8,6 +9,12 @@ import type { OrderLineBreakdown } from "@/lib/db/collections";
  * Money flow for one payment (one flat split to one store subaccount):
  * - store share   = goods + 75% of concierge fee + 100% of delivery cost
  * - Gumdrup share = service charge + 25% of concierge fee
+ *
+ * Service charge = goods charge (serviceFeePercent, with its minimum)
+ *                + concierge/delivery charge (a small %, no minimum, raised only as far as
+ *                  needed for Gumdrup's share to cover the processor fee + safety margin)
+ *                + VAT on Gumdrup's fee lines and its concierge cut (shown as one
+ *                  "Service fee (VAT incl.)" line; VAT is owed to FIRS, not revenue).
  */
 
 function assertNonNegativeKobo(value: number, label: string): void {
@@ -28,13 +35,29 @@ function percentOfKobo(kobo: number, percent: number): number {
 }
 
 export interface ServiceChargeRule {
+  /** Goods only, with the minimum below. */
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
+  /** Concierge fee + delivery cost, no minimum. Omitted = 0. */
+  deliveryServiceFeePercent?: number;
+  /**
+   * When set, the concierge/delivery charge rises just enough for Gumdrup's share to
+   * cover the estimated processor fee + margin (e.g. rider top-ups, which carry no
+   * concierge cut). Omitted on display-only goods calculations.
+   */
+  coverProviderFees?: FeeEstimateRule;
+  /** VAT added on Gumdrup's fee lines and its concierge cut. Omitted = 0. */
+  vatPercent?: number;
+}
+
+/** The VAT part of a VAT-inclusive amount, e.g. the VAT inside a provider fee. */
+export function vatInsideKobo(inclusiveKobo: number, vatPercent: number): number {
+  if (inclusiveKobo <= 0 || vatPercent <= 0) return 0;
+  return Math.round((inclusiveKobo * vatPercent) / (100 + vatPercent));
 }
 
 /**
- * Service charge on one chargeable base (goods, plus concierge and delivery when included):
- * `max(round(base × percent), floor)`, and 0 when the base is 0.
+ * Goods service charge: `max(round(base × percent), floor)`, and 0 when the base is 0.
  */
 export function computeServiceChargeKobo(baseKobo: number, rule: ServiceChargeRule): number {
   assertNonNegativeKobo(baseKobo, "Service charge base");
@@ -140,7 +163,7 @@ export interface DeliveryLines {
 /**
  * The full line breakdown for one payment. The provider only ever receives
  * `totalKobo` and `storeShareKobo`; the rest is snapshotted on the order.
- * The service charge applies to goods plus both delivery lines, as one line.
+ * The service charge is one line: the goods charge plus the small concierge/delivery charge.
  */
 export function computePaymentBreakdown(params: {
   goodsKobo: number;
@@ -159,12 +182,34 @@ export function computePaymentBreakdown(params: {
     throw new RangeError("Concierge store share cannot exceed the concierge fee.");
   }
 
-  const serviceChargeKobo = computeServiceChargeKobo(
-    goodsKobo + conciergeFeeKobo + deliveryCostKobo,
-    params.rule,
-  );
+  const goodsServiceKobo = computeServiceChargeKobo(goodsKobo, params.rule);
+  const deliveryBaseKobo = conciergeFeeKobo + deliveryCostKobo;
   const storeShareKobo = goodsKobo + conciergeStoreShareKobo + deliveryCostKobo;
-  const totalKobo = goodsKobo + conciergeFeeKobo + deliveryCostKobo + serviceChargeKobo;
+  let deliveryServiceKobo =
+    deliveryBaseKobo > 0 ? percentOfKobo(deliveryBaseKobo, params.rule.deliveryServiceFeePercent ?? 0) : 0;
+
+  const vatPercent = params.rule.vatPercent ?? 0;
+  const gumdrupConciergeCutKobo = conciergeFeeKobo - conciergeStoreShareKobo;
+  const vatOn = () => percentOfKobo(goodsServiceKobo + deliveryServiceKobo + gumdrupConciergeCutKobo, vatPercent);
+
+  const fees = params.rule.coverProviderFees;
+  if (fees && deliveryBaseKobo > 0) {
+    // Raise only as far as needed: Gumdrup's share, excluding the VAT it owes, must
+    // cover the estimated processor fee + margin. A few passes settle it (the fee grows
+    // slightly with the total it is charged on, and VAT with the charge).
+    for (let pass = 0; pass < 8; pass += 1) {
+      const vat = vatOn();
+      const total = goodsKobo + deliveryBaseKobo + goodsServiceKobo + deliveryServiceKobo + vat;
+      const required = estimateProviderFeesKobo(total, fees) + fees.feeSafetyMarginKobo;
+      const shortfall = required - (total - storeShareKobo - vat);
+      if (shortfall <= 0) break;
+      deliveryServiceKobo += shortfall;
+    }
+  }
+
+  const vatKobo = vatOn();
+  const serviceChargeKobo = goodsServiceKobo + deliveryServiceKobo + vatKobo;
+  const totalKobo = goodsKobo + deliveryBaseKobo + serviceChargeKobo;
 
   return {
     goodsKobo,
@@ -172,6 +217,7 @@ export function computePaymentBreakdown(params: {
     conciergeStoreShareKobo,
     deliveryCostKobo,
     serviceChargeKobo,
+    vatKobo,
     totalKobo,
     storeShareKobo,
     gumdrupShareKobo: totalKobo - storeShareKobo,
@@ -182,5 +228,8 @@ export function serviceRuleFromSettings(settings: AppSettings): ServiceChargeRul
   return {
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    deliveryServiceFeePercent: settings.personalShopperServiceFeePercent,
+    coverProviderFees: feeRuleFromSettings(settings),
+    vatPercent: settings.vatPercent,
   };
 }

@@ -307,11 +307,12 @@ describe("Phase 5 history, self-buy view, auth isolation, and deletion", () => {
     // prod1 was already gifted by Tunde, so ONLY prod2 appears in her self-buy checkout.
     expect(view?.unpaidItems.map((i) => i.productId)).toEqual([prod2Id]);
     expect(view?.unpaidItems[0]?.priceKobo).toBe(650_000);
-    // ₦6,500 of goods + 5% (₦325) service charge (fixture settings), no delivery.
+    // ₦6,500 of goods + 5% (₦325) service charge (fixture settings) + 7.5% VAT on it
+    // (₦24.38), no delivery.
     expect(view?.deliveryCovered).toBe(true);
     expect(view?.defaultTotals.deliveryIncluded).toBe(false);
     expect(view?.defaultTotals.deliveryFeeKobo).toBe(0);
-    expect(view?.defaultTotals.totalKobo).toBe(650_000 + 32_500);
+    expect(view?.defaultTotals.totalKobo).toBe(650_000 + 32_500 + 2_438);
   });
 
   it("blocks unauthenticated callers on history/deletion APIs and deletes all personal data while preserving accounting orders", async () => {

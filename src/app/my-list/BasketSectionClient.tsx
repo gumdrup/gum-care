@@ -6,9 +6,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import { formatKobo } from "@/lib/money";
-import type { OwnerBasketSummary, ProfileSummaryForOwner } from "@/lib/profile/service";
+import type {
+  OwnerBasketSummary,
+  ProfileSummaryForOwner,
+} from "@/lib/profile/service";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
-import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
+import type { OwnerCatalogueItem } from "./BasketItemGrid";
+import { SelectedItemsList } from "./SelectedItemsList";
 import { StoreBasketBrowser } from "./StoreBasketBrowser";
 import {
   createBasketAction,
@@ -34,7 +38,10 @@ interface BasketSectionClientProps {
 
 type Selection = Record<string, string | null>;
 
-function selectionFor(profile: ProfileSummaryForOwner, basketId: string): { map: Selection; qty: Record<string, number> } {
+function selectionFor(
+  profile: ProfileSummaryForOwner,
+  basketId: string,
+): { map: Selection; qty: Record<string, number> } {
   const map: Selection = {};
   const qty: Record<string, number> = {};
   for (const entry of profile.selectedItems ?? []) {
@@ -54,7 +61,8 @@ export function BasketSectionClient({
   maxBaskets,
 }: BasketSectionClientProps) {
   const router = useRouter();
-  const [profile, setProfile] = useState<ProfileSummaryForOwner>(initialProfile);
+  const [profile, setProfile] =
+    useState<ProfileSummaryForOwner>(initialProfile);
   const [isPending, startTransition] = useTransition();
   const saveSeqRef = useRef(0);
 
@@ -63,14 +71,25 @@ export function BasketSectionClient({
 
   const [newBasketName, setNewBasketName] = useState("");
   const [storeDrafts, setStoreDrafts] = useState<Record<string, string>>({});
-  const [pendingDrop, setPendingDrop] = useState<{ basketId: string; storeId: string; storeName: string; droppedNames: string[] } | null>(null);
-  const [editing, setEditing] = useState<{ basketId: string; name: string; slug: string } | null>(null);
+  const [pendingDrop, setPendingDrop] = useState<{
+    basketId: string;
+    storeId: string;
+    storeName: string;
+    droppedNames: string[];
+  } | null>(null);
+  const [editing, setEditing] = useState<{
+    basketId: string;
+    name: string;
+    slug: string;
+  } | null>(null);
 
   // Add-items modal for one basket at a time (edits a draft until "Save basket").
   const [activeBasketId, setActiveBasketId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [draftSelectedMap, setDraftSelectedMap] = useState<Selection>({});
-  const [draftQuantityMap, setDraftQuantityMap] = useState<Record<string, number>>({});
+  const [draftQuantityMap, setDraftQuantityMap] = useState<
+    Record<string, number>
+  >({});
   const [modalError, setModalError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,7 +109,10 @@ export function BasketSectionClient({
     };
   }, [addModalOpen, isPending]);
 
-  const baskets = useMemo(() => [...profile.baskets].sort((a, b) => a.priority - b.priority), [profile.baskets]);
+  const baskets = useMemo(
+    () => [...profile.baskets].sort((a, b) => a.priority - b.priority),
+    [profile.baskets],
+  );
   const openBasketCount = baskets.filter((b) => b.status !== "closed").length;
   const activeBasket = baskets.find((b) => b.id === activeBasketId) ?? null;
   const draftSelectedIds = Object.keys(draftSelectedMap);
@@ -103,16 +125,25 @@ export function BasketSectionClient({
   }, [initialExtraSelectedProducts, initialStoreProducts]);
 
   const activeStoreProducts = useMemo(
-    () => initialStoreProducts.filter((p) => activeBasket && p.storeId === activeBasket.storeId),
+    () =>
+      initialStoreProducts.filter(
+        (p) => activeBasket && p.storeId === activeBasket.storeId,
+      ),
     [initialStoreProducts, activeBasket],
   );
   const activeStores = useMemo(
-    () => initialNearbyStores.filter((st) => activeBasket && st.id === activeBasket.storeId),
+    () =>
+      initialNearbyStores.filter(
+        (st) => activeBasket && st.id === activeBasket.storeId,
+      ),
     [initialNearbyStores, activeBasket],
   );
 
   function run<T>(
-    task: () => Promise<{ ok: true; value: T; profile: ProfileSummaryForOwner } | { ok: false; error: string }>,
+    task: () => Promise<
+      | { ok: true; value: T; profile: ProfileSummaryForOwner }
+      | { ok: false; error: string }
+    >,
     onOk: (value: T) => string | null,
   ) {
     setErrorMessage(null);
@@ -132,18 +163,35 @@ export function BasketSectionClient({
   function addBasket() {
     const name = newBasketName.trim();
     if (!name) return;
-    run(() => createBasketAction({ name }), () => {
-      setNewBasketName("");
-      return `Added "${name}". Now pick its store.`;
-    });
+    run(
+      () => createBasketAction({ name }),
+      () => {
+        setNewBasketName("");
+        return `Added "${name}". Now pick its store.`;
+      },
+    );
   }
 
-  function chooseStore(basket: OwnerBasketSummary, storeId: string, confirmDropUnstocked = false) {
+  function chooseStore(
+    basket: OwnerBasketSummary,
+    storeId: string,
+    confirmDropUnstocked = false,
+  ) {
     run(
-      () => setBasketStoreAction({ basketId: basket.id, storeId, confirmDropUnstocked }),
+      () =>
+        setBasketStoreAction({
+          basketId: basket.id,
+          storeId,
+          confirmDropUnstocked,
+        }),
       (result) => {
         if (result.status === "confirm_drop") {
-          setPendingDrop({ basketId: basket.id, storeId, storeName: result.storeName, droppedNames: result.droppedNames });
+          setPendingDrop({
+            basketId: basket.id,
+            storeId,
+            storeName: result.storeName,
+            droppedNames: result.droppedNames,
+          });
           return null;
         }
         setPendingDrop(null);
@@ -171,7 +219,12 @@ export function BasketSectionClient({
     );
   }
 
-  function persistItems(basketId: string, map: Selection, qty: Record<string, number>, message: string) {
+  function persistItems(
+    basketId: string,
+    map: Selection,
+    qty: Record<string, number>,
+    message: string,
+  ) {
     const seq = ++saveSeqRef.current;
     const selections = Object.entries(map).map(([productId, brandId]) => ({
       basketId,
@@ -214,7 +267,12 @@ export function BasketSectionClient({
   function handleSaveFromModal() {
     if (!activeBasket) return;
     setModalError(null);
-    persistItems(activeBasket.id, draftSelectedMap, draftQuantityMap, `Saved ${activeBasket.name}.`);
+    persistItems(
+      activeBasket.id,
+      draftSelectedMap,
+      draftQuantityMap,
+      `Saved ${activeBasket.name}.`,
+    );
   }
 
   function handleFundingChange(
@@ -253,7 +311,9 @@ export function BasketSectionClient({
     });
   }
 
-  const usedStoreIds = new Set(baskets.map((b) => b.storeId).filter(Boolean) as string[]);
+  const usedStoreIds = new Set(
+    baskets.map((b) => b.storeId).filter(Boolean) as string[],
+  );
 
   return (
     <div className={styles.stack}>
@@ -268,10 +328,7 @@ export function BasketSectionClient({
         </div>
       )}
 
-      <section
-        className={styles.card}
-        aria-labelledby="basket-funding-heading"
-      >
+      <section className={styles.card} aria-labelledby="basket-funding-heading">
         <h2 id="basket-funding-heading" className={styles.cardTitle}>
           Who pays for your basket?
         </h2>
@@ -356,10 +413,16 @@ export function BasketSectionClient({
           <div className={styles.creditsMetrics}>
             {profile.storeCredits.map((credit) => (
               <div key={credit.storeId}>
-                <span className={styles.metaLabel}>Credit at {credit.storeName}</span>
-                <strong className={styles.creditsAmount}>{formatKobo(credit.goodsKobo)}</strong>
+                <span className={styles.metaLabel}>
+                  Credit at {credit.storeName}
+                </span>
+                <strong className={styles.creditsAmount}>
+                  {formatKobo(credit.goodsKobo)}
+                </strong>
                 {credit.deliveryKobo > 0 && (
-                  <span className={styles.metaLabel}>+ {formatKobo(credit.deliveryKobo)} for delivery</span>
+                  <span className={styles.metaLabel}>
+                    + {formatKobo(credit.deliveryKobo)} for delivery
+                  </span>
                 )}
               </div>
             ))}
@@ -400,7 +463,7 @@ export function BasketSectionClient({
           <h2 className={styles.cardTitle}>Pick your delivery city first</h2>
           <p className={styles.hint}>
             Choose your location in Location &amp; Stores so we can show the
-            care items available near you.
+            care items available around you.
           </p>
           <Link href="/my-list/location" className={styles.primaryButton}>
             Set delivery location
@@ -415,9 +478,10 @@ export function BasketSectionClient({
                   Your baskets ({openBasketCount} / {maxBaskets})
                 </h2>
                 <p className={styles.hint}>
-                  Make a basket for each kind of care (for example Period care, Skincare,
-                  Hair), each from one store. Friends gift one basket at a time, and the
-                  money goes straight to that basket&apos;s store.
+                  Make a basket for each kind of care (for example Period care,
+                  Skincare, Hair), each from one store. Friends gift one basket
+                  at a time, and the money goes straight to that basket&apos;s
+                  store.
                 </p>
               </div>
             </div>
@@ -441,7 +505,9 @@ export function BasketSectionClient({
                 </button>
               </div>
             ) : (
-              <p className={styles.hint}>You have the maximum of {maxBaskets} baskets.</p>
+              <p className={styles.hint}>
+                You have the maximum of {maxBaskets} baskets.
+              </p>
             )}
           </section>
 
@@ -450,11 +516,17 @@ export function BasketSectionClient({
               .map((id) => itemsById.get(id))
               .filter((item): item is OwnerCatalogueItem => Boolean(item));
             const { map, qty } = selectionFor(profile, basket.id);
-            const storeChoices = initialNearbyStores.filter((st) => st.id === basket.storeId || !usedStoreIds.has(st.id));
+            const storeChoices = initialNearbyStores.filter(
+              (st) => st.id === basket.storeId || !usedStoreIds.has(st.id),
+            );
             const isEditing = editing?.basketId === basket.id;
             const closed = basket.status === "closed";
             return (
-              <section key={basket.id} className={styles.card} aria-label={basket.name}>
+              <section
+                key={basket.id}
+                className={styles.card}
+                aria-label={basket.name}
+              >
                 <div className={styles.listHeader}>
                   <div>
                     <h2 className={styles.cardTitle}>
@@ -463,7 +535,9 @@ export function BasketSectionClient({
                     </h2>
                     <p className={styles.hint}>
                       {basket.storeName ?? "No store yet"}
-                      {profile.username ? ` · gumdrup.com/${profile.username}/${basket.slug}` : ""}
+                      {profile.username
+                        ? ` · gumdrup.com/${profile.username}/${basket.slug}`
+                        : ""}
                       {basket.storeLocked ? " · store locked this cycle" : ""}
                     </p>
                   </div>
@@ -473,7 +547,16 @@ export function BasketSectionClient({
                       className={styles.secondaryButton}
                       aria-label={`Move ${basket.name} up`}
                       disabled={isPending || index === 0}
-                      onClick={() => run(() => moveBasketAction({ basketId: basket.id, direction: "up" }), () => null)}
+                      onClick={() =>
+                        run(
+                          () =>
+                            moveBasketAction({
+                              basketId: basket.id,
+                              direction: "up",
+                            }),
+                          () => null,
+                        )
+                      }
                     >
                       ↑
                     </button>
@@ -482,7 +565,16 @@ export function BasketSectionClient({
                       className={styles.secondaryButton}
                       aria-label={`Move ${basket.name} down`}
                       disabled={isPending || index === baskets.length - 1}
-                      onClick={() => run(() => moveBasketAction({ basketId: basket.id, direction: "down" }), () => null)}
+                      onClick={() =>
+                        run(
+                          () =>
+                            moveBasketAction({
+                              basketId: basket.id,
+                              direction: "down",
+                            }),
+                          () => null,
+                        )
+                      }
                     >
                       ↓
                     </button>
@@ -496,23 +588,39 @@ export function BasketSectionClient({
                       aria-label="Basket name"
                       maxLength={40}
                       value={editing.name}
-                      onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                      onChange={(e) =>
+                        setEditing({ ...editing, name: e.target.value })
+                      }
                     />
                     <input
                       className={styles.input}
                       aria-label="Basket link"
                       disabled={basket.slugLocked}
                       value={editing.slug}
-                      onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
+                      onChange={(e) =>
+                        setEditing({ ...editing, slug: e.target.value })
+                      }
                     />
                     {basket.slugLocked && (
-                      <p className={styles.hint}>The link is fixed now that someone has gifted to this basket.</p>
+                      <p className={styles.hint}>
+                        The link is fixed now that someone has gifted to this
+                        basket.
+                      </p>
                     )}
                     <div className={styles.rowActions}>
-                      <button type="button" className={styles.primaryButton} disabled={isPending} onClick={saveEdit}>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={isPending}
+                        onClick={saveEdit}
+                      >
                         Save
                       </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => setEditing(null)}>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => setEditing(null)}
+                      >
                         Cancel
                       </button>
                     </div>
@@ -526,7 +634,12 @@ export function BasketSectionClient({
                       aria-label={`Store for ${basket.name}`}
                       value={storeDrafts[basket.id] ?? basket.storeId ?? ""}
                       disabled={isPending || basket.storeLocked}
-                      onChange={(e) => setStoreDrafts((prev) => ({ ...prev, [basket.id]: e.target.value }))}
+                      onChange={(e) =>
+                        setStoreDrafts((prev) => ({
+                          ...prev,
+                          [basket.id]: e.target.value,
+                        }))
+                      }
                     >
                       <option value="">Choose a store</option>
                       {storeChoices.map((st) => (
@@ -544,7 +657,9 @@ export function BasketSectionClient({
                         !storeDrafts[basket.id] ||
                         storeDrafts[basket.id] === basket.storeId
                       }
-                      onClick={() => chooseStore(basket, storeDrafts[basket.id]!)}
+                      onClick={() =>
+                        chooseStore(basket, storeDrafts[basket.id]!)
+                      }
                     >
                       {basket.storeId ? "Change store" : "Use this store"}
                     </button>
@@ -554,7 +669,8 @@ export function BasketSectionClient({
                 {pendingDrop?.basketId === basket.id && (
                   <div role="alert" className={styles.bannerWarning}>
                     <p>
-                      {pendingDrop.storeName} does not stock: {pendingDrop.droppedNames.join(", ")}. These will be
+                      {pendingDrop.storeName} does not stock:{" "}
+                      {pendingDrop.droppedNames.join(", ")}. These will be
                       removed from {basket.name}.
                     </p>
                     <div className={styles.rowActions}>
@@ -562,11 +678,17 @@ export function BasketSectionClient({
                         type="button"
                         className={styles.primaryButton}
                         disabled={isPending}
-                        onClick={() => chooseStore(basket, pendingDrop.storeId, true)}
+                        onClick={() =>
+                          chooseStore(basket, pendingDrop.storeId, true)
+                        }
                       >
                         Switch and remove them
                       </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => setPendingDrop(null)}>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => setPendingDrop(null)}
+                      >
                         Keep current store
                       </button>
                     </div>
@@ -574,27 +696,38 @@ export function BasketSectionClient({
                 )}
 
                 {items.length > 0 ? (
-                  <BasketItemGrid
+                  <SelectedItemsList
                     items={items}
-                    cityName={profile.city ?? ""}
                     selectedMap={map}
                     quantityMap={qty}
-                    lockedPaidIds={profile.lockedPaidProductIds}
-                    maxItems={itemsPerListCap}
-                    hideStorePill
-                    onChange={(nextMap) => {
-                      const nextQty: Record<string, number> = {};
-                      for (const id of Object.keys(nextMap)) nextQty[id] = qty[id] ?? 1;
-                      persistItems(basket.id, nextMap, nextQty, `Updated ${basket.name}.`);
+                    lockedIds={profile.lockedPaidProductIds}
+                    readOnly={closed}
+                    onRemove={(productId) => {
+                      const nextMap = { ...map };
+                      const nextQty = { ...qty };
+                      delete nextMap[productId];
+                      delete nextQty[productId];
+                      persistItems(
+                        basket.id,
+                        nextMap,
+                        nextQty,
+                        `Updated ${basket.name}.`,
+                      );
                     }}
                     onQuantityChange={(productId, nextQtyVal) =>
-                      persistItems(basket.id, map, { ...qty, [productId]: nextQtyVal }, `Updated ${basket.name}.`)
+                      persistItems(
+                        basket.id,
+                        map,
+                        { ...qty, [productId]: nextQtyVal },
+                        `Updated ${basket.name}.`,
+                      )
                     }
-                    onLimitError={(msg) => setErrorMessage(msg)}
                   />
                 ) : (
                   <p className={styles.hint}>
-                    {basket.storeId ? `No items yet. Add some from ${basket.storeName}.` : "Pick a store, then add items from it."}
+                    {basket.storeId
+                      ? `No items yet. Add some from ${basket.storeName}.`
+                      : "Pick a store, then add items from it."}
                   </p>
                 )}
 
@@ -612,7 +745,13 @@ export function BasketSectionClient({
                   <button
                     type="button"
                     className={styles.secondaryButton}
-                    onClick={() => setEditing({ basketId: basket.id, name: basket.name, slug: basket.slug })}
+                    onClick={() =>
+                      setEditing({
+                        basketId: basket.id,
+                        name: basket.name,
+                        slug: basket.slug,
+                      })
+                    }
                   >
                     Rename
                   </button>
@@ -622,7 +761,13 @@ export function BasketSectionClient({
                       className={styles.secondaryButton}
                       disabled={isPending}
                       onClick={() =>
-                        run(() => setBasketClosedAction(basket.id, !closed), () => (closed ? `Reopened ${basket.name}.` : `Closed ${basket.name}.`))
+                        run(
+                          () => setBasketClosedAction(basket.id, !closed),
+                          () =>
+                            closed
+                              ? `Reopened ${basket.name}.`
+                              : `Closed ${basket.name}.`,
+                        )
                       }
                     >
                       {closed ? "Reopen" : "Close basket"}
@@ -632,7 +777,12 @@ export function BasketSectionClient({
                       type="button"
                       className={styles.secondaryButton}
                       disabled={isPending}
-                      onClick={() => run(() => deleteBasketAction(basket.id), () => `Deleted ${basket.name}.`)}
+                      onClick={() =>
+                        run(
+                          () => deleteBasketAction(basket.id),
+                          () => `Deleted ${basket.name}.`,
+                        )
+                      }
                     >
                       Delete
                     </button>
@@ -664,7 +814,8 @@ export function BasketSectionClient({
                     Add items
                   </h2>
                   <span className={styles.basketModalMeta}>
-                    {activeBasket?.name ?? "Basket"} · {draftSelectedIds.length} / {itemsPerListCap} selected
+                    {activeBasket?.name ?? "Basket"} · {draftSelectedIds.length}{" "}
+                    / {itemsPerListCap} selected
                     {` · ${activeBasket?.storeName ?? profile.city}`}
                   </span>
                 </div>
@@ -740,7 +891,8 @@ export function BasketSectionClient({
               <div className={styles.basketModalFooterInner}>
                 <span className={styles.basketModalFooterCount}>
                   {draftSelectedIds.length} / {itemsPerListCap} item
-                  {draftSelectedIds.length === 1 ? "" : "s"} in {activeBasket?.name ?? "basket"}
+                  {draftSelectedIds.length === 1 ? "" : "s"} in{" "}
+                  {activeBasket?.name ?? "basket"}
                 </span>
                 <button
                   type="button"

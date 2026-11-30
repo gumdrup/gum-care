@@ -8,6 +8,7 @@ import {
   reviewRiderFareAdjustment,
   type AdminPendingRiderAdjustmentDto,
 } from "@/lib/personal-shopper/service";
+import { listTillSpendsNeedingSupport, type TillSpendSupportItemDto } from "@/lib/personal-shopper/till-spend";
 import { listStoreReconciliation, type StoreReconciliationDto } from "@/lib/reconciliation/service";
 
 /**
@@ -17,6 +18,8 @@ import { listStoreReconciliation, type StoreReconciliationDto } from "@/lib/reco
 export interface ReconciliationView {
   stores: StoreReconciliationDto[];
   pendingAdjustments: AdminPendingRiderAdjustmentDto[];
+  /** Delivery till spends she declined, or hasn't approved 48h after delivery. */
+  tillSpendIssues: TillSpendSupportItemDto[];
 }
 
 export interface ReconciliationHandlerDeps {
@@ -25,11 +28,12 @@ export interface ReconciliationHandlerDeps {
 }
 
 async function loadReconciliationView(): Promise<ReconciliationView> {
-  const [stores, pendingAdjustments] = await Promise.all([
+  const [stores, pendingAdjustments, tillSpendIssues] = await Promise.all([
     listStoreReconciliation(),
     listPendingRiderAdjustmentsForAdmin(),
+    listTillSpendsNeedingSupport(),
   ]);
-  return { stores, pendingAdjustments };
+  return { stores, pendingAdjustments, tillSpendIssues };
 }
 
 const noStore = { "Cache-Control": "no-store" };

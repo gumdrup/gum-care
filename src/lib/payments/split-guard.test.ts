@@ -8,8 +8,8 @@ const rule = feeRuleFromSettings(DEFAULT_SETTINGS);
 describe("split payment safety guard", () => {
   it("passes a small gift: ₦3,000 of goods + ₦250 service charge", () => {
     const result = checkSplitPayment({ totalKobo: 325_000, storeShareKobo: 300_000 }, rule);
-    // 2% of ₦3,250 = ₦65 estimated fee + ₦50 margin = ₦115 ≤ ₦250 remainder.
-    expect(result).toMatchObject({ ok: true, gumdrupRemainderKobo: 25_000, estimatedFeesKobo: 6_500 });
+    // 2.15% (2% + VAT on it) of ₦3,250 = ₦69.88 (rounded up) + ₦50 margin ≤ ₦250 remainder.
+    expect(result).toMatchObject({ ok: true, gumdrupRemainderKobo: 25_000, estimatedFeesKobo: 6_988 });
   });
 
   it("blocks when the remainder is below the estimated fees", () => {
@@ -18,15 +18,16 @@ describe("split payment safety guard", () => {
   });
 
   it("includes stamp duty only above ₦10,000", () => {
-    expect(estimateProviderFeesKobo(1_000_000, rule)).toBe(20_000);
-    expect(estimateProviderFeesKobo(1_000_100, rule)).toBe(20_002 + 5_000);
+    // 2.15% of ₦10,000 = ₦215; just above ₦10,000 adds ₦50 stamp duty.
+    expect(estimateProviderFeesKobo(1_000_000, rule)).toBe(21_500);
+    expect(estimateProviderFeesKobo(1_000_100, rule)).toBe(21_503 + 5_000);
   });
 
   it("follows the fee settings, so a settings change changes the next estimate", () => {
     const capped = feeRuleFromSettings({ ...DEFAULT_SETTINGS, providerFeePercent: 1.4, providerFeeCapKobo: 200_000 });
     expect(estimateProviderFeesKobo(50_000_000, capped)).toBe(200_000 + 5_000);
     const withFlat = feeRuleFromSettings({ ...DEFAULT_SETTINGS, providerFeeFlatKobo: 10_000 });
-    expect(estimateProviderFeesKobo(100_000, withFlat)).toBe(2_000 + 10_000);
+    expect(estimateProviderFeesKobo(100_000, withFlat)).toBe(2_150 + 10_000);
   });
 
   it("only confirms a split that reports the store's own subaccount and at least its share", () => {

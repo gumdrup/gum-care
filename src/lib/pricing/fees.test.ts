@@ -9,8 +9,10 @@ import {
   deliveryRuleFromSettings,
   serviceRuleFromSettings,
 } from "./fees";
+import { estimateProviderFeesKobo, feeRuleFromSettings } from "@/lib/payments/split-guard";
 
 const serviceRule = serviceRuleFromSettings(DEFAULT_SETTINGS);
+const feeRule = feeRuleFromSettings(DEFAULT_SETTINGS);
 const conciergeRule = conciergeRuleFromSettings(DEFAULT_SETTINGS);
 const deliveryRule = deliveryRuleFromSettings(DEFAULT_SETTINGS);
 
@@ -61,9 +63,11 @@ describe("payment breakdown", () => {
   it("goods only: store gets the item subtotal, Gumdrup the service charge", () => {
     const b = computePaymentBreakdown({ goodsKobo: 1_000_000, rule: serviceRule });
     expect(b.storeShareKobo).toBe(1_000_000);
-    expect(b.serviceChargeKobo).toBe(85_000);
-    expect(b.totalKobo).toBe(1_085_000);
-    expect(b.gumdrupShareKobo).toBe(85_000);
+    // ₦850 fee + 7.5% VAT (₦63.75), shown as one VAT-inclusive line.
+    expect(b.vatKobo).toBe(6_375);
+    expect(b.serviceChargeKobo).toBe(85_000 + 6_375);
+    expect(b.totalKobo).toBe(1_091_375);
+    expect(b.gumdrupShareKobo).toBe(91_375);
   });
 
   it("goods + delivery: one flat share of goods + 75% concierge + 100% delivery", () => {
@@ -77,10 +81,42 @@ describe("payment breakdown", () => {
       },
       rule: serviceRule,
     });
-    // Service charge on 20,000 + 2,000 + 3,000 = ₦25,000 → ₦2,125.
-    expect(b.serviceChargeKobo).toBe(212_500);
+    // 8.5% on goods ₦20,000 = ₦1,700, plus 2% on concierge + delivery ₦5,000 = ₦100,
+    // plus 7.5% VAT on Gumdrup's ₦1,700 + ₦100 + ₦500 concierge cut = ₦172.50.
+    expect(b.vatKobo).toBe(17_250);
+    expect(b.serviceChargeKobo).toBe(170_000 + 10_000 + 17_250);
     expect(b.storeShareKobo).toBe(2_000_000 + 150_000 + 300_000);
-    expect(b.gumdrupShareKobo).toBe(212_500 + 50_000);
+    expect(b.gumdrupShareKobo).toBe(197_250 + 50_000);
     expect(b.totalKobo).toBe(b.storeShareKobo + b.gumdrupShareKobo);
+  });
+
+  it("delivery-only booking: 2% on concierge + delivery, no ₦250 minimum", () => {
+    const b = computePaymentBreakdown({
+      goodsKobo: 0,
+      delivery: { conciergeFeeKobo: 100_000, conciergeStoreShareKobo: 75_000, deliveryCostKobo: 250_000 },
+      rule: { ...serviceRule, coverProviderFees: feeRule },
+    });
+    // ₦3,500 × 2% = ₦70, plus VAT on ₦70 + ₦250 concierge cut = ₦24.
+    // The ₦250 cut already covers the processor, so nothing is raised.
+    expect(b.vatKobo).toBe(2_400);
+    expect(b.serviceChargeKobo).toBe(7_000 + 2_400);
+    expect(b.totalKobo).toBe(359_400);
+    expect(b.storeShareKobo).toBe(325_000);
+    expect(b.gumdrupShareKobo).toBe(34_400);
+  });
+
+  it("rider top-up (no concierge cut): the charge rises just enough to cover the processor", () => {
+    const b = computePaymentBreakdown({
+      goodsKobo: 0,
+      delivery: { conciergeFeeKobo: 0, conciergeStoreShareKobo: 0, deliveryCostKobo: 150_000 },
+      rule: { ...serviceRule, coverProviderFees: feeRule },
+    });
+    const required = estimateProviderFeesKobo(b.totalKobo, feeRule) + feeRule.feeSafetyMarginKobo;
+    // VAT is owed to FIRS, so only Gumdrup's share without it may cover the fee.
+    const keptKobo = b.gumdrupShareKobo - (b.vatKobo ?? 0);
+    expect(keptKobo).toBeGreaterThanOrEqual(required);
+    // Never more than a few naira above what's needed (2% alone would be ₦30).
+    expect(keptKobo - required).toBeLessThan(500);
+    expect(b.serviceChargeKobo).toBeLessThan(25_000);
   });
 });

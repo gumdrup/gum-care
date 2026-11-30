@@ -155,7 +155,7 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
             )}
             {order.serviceFeeKobo > 0 && (
               <div className={styles.totalRow}>
-                <dt>Service charge</dt>
+                <dt>Service fee (VAT incl.)</dt>
                 <dd>{formatKobo(order.serviceFeeKobo)}</dd>
               </div>
             )}

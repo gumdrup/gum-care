@@ -15,6 +15,7 @@ export const WHATSAPP_TEMPLATES = {
   giverCycleReminder: "gumdrup_giver_cycle_reminder",
   whatsappVerifyCode: "gumdrup_whatsapp_verify",
   basketReady: "gumdrup_basket_ready",
+  deliverySpendApproval: "gumdrup_delivery_spend_approval",
 } as const;
 
 export type WhatsAppTemplateName =

@@ -42,7 +42,12 @@ export interface AdminFinancialOverviewDto {
   grossPaidKobo: number;
   /** Total split to stores at payment. */
   storeShareSettledKobo: number;
+  /** Gumdrup's service fees, excluding the VAT on them. */
   serviceChargeKobo: number;
+  /** Output VAT Gumdrup collected (on its fees and concierge cut); owed to FIRS, not revenue. */
+  vatCollectedKobo: number;
+  /** Input VAT inside the processor charges Flutterwave reported. */
+  providerVatKobo: number;
   /** Gumdrup's 25% of concierge fees. */
   conciergeRevenueKobo: number;
   /** serviceCharge + concierge share. */
@@ -81,6 +86,8 @@ export function computeFinancialOverviewSnapshot(input: {
   let serviceChargeKobo = 0;
   let conciergeRevenueKobo = 0;
   let processorChargeKobo = 0;
+  let vatCollectedKobo = 0;
+  let providerVatKobo = 0;
   const ledgerRows: FinancialLedgerRowDto[] = [];
 
   for (const order of paid) {
@@ -88,9 +95,12 @@ export function computeFinancialOverviewSnapshot(input: {
     const paidAmount = order.paidAmountKobo ?? order.totalKobo;
     const processor = order.processorChargeKobo ?? 0;
     const conciergeShare = order.lineBreakdown.conciergeFeeKobo - order.lineBreakdown.conciergeStoreShareKobo;
+    const vat = order.vatKobo ?? order.lineBreakdown.vatKobo ?? 0;
     grossPaidKobo += paidAmount;
     storeShareSettledKobo += order.storeShareKobo;
-    serviceChargeKobo += order.serviceChargeKobo;
+    serviceChargeKobo += order.serviceChargeKobo - vat;
+    vatCollectedKobo += vat;
+    providerVatKobo += order.providerVatKobo ?? 0;
     conciergeRevenueKobo += conciergeShare;
     processorChargeKobo += processor;
 
@@ -106,7 +116,7 @@ export function computeFinancialOverviewSnapshot(input: {
         storeShareKobo: order.storeShareKobo,
         serviceChargeKobo: order.serviceChargeKobo,
         processorChargeKobo: processor,
-        netRevenueKobo: order.totalKobo - order.storeShareKobo - processor,
+        netRevenueKobo: order.totalKobo - order.storeShareKobo - processor - vat,
       });
     }
   }
@@ -135,6 +145,8 @@ export function computeFinancialOverviewSnapshot(input: {
     grossPaidKobo,
     storeShareSettledKobo,
     serviceChargeKobo,
+    vatCollectedKobo,
+    providerVatKobo,
     conciergeRevenueKobo,
     gumdrupRevenueKobo,
     processorChargeKobo,

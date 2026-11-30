@@ -96,7 +96,11 @@ export function SelfBuyClient({
       .reduce((sum, item) => sum + item.priceKobo, 0);
     const b = computePaymentBreakdown({
       goodsKobo,
-      rule: { serviceFeePercent: view.serviceFeePercent, serviceFeeMinKobo: view.serviceFeeMinKobo },
+      rule: {
+        serviceFeePercent: view.serviceFeePercent,
+        serviceFeeMinKobo: view.serviceFeeMinKobo,
+        vatPercent: view.vatPercent,
+      },
     });
     return { itemsSubtotalKobo: b.goodsKobo, serviceFeeKobo: b.serviceChargeKobo, totalKobo: b.totalKobo };
   }, [selectedIds, view]);
@@ -242,7 +246,7 @@ export function SelfBuyClient({
             </div>
             <div className={styles.totalRow}>
               <dt>
-                Service fee ({view.serviceFeePercent}%)
+                Service fee (VAT incl.)
                 <button
                   type="button"
                   className={styles.whyBtn}
@@ -257,8 +261,8 @@ export function SelfBuyClient({
             {showWhy && (
               <div className={styles.whyBox}>
                 The full item amount goes straight to your store and becomes your
-                credit there. This small service charge covers payment processing
-                and running Gumdrup.
+                credit there. This small service fee covers payment processing
+                and running Gumdrup, and includes {view.vatPercent}% VAT.
               </div>
             )}
             <div className={`${styles.totalRow} ${styles.grandTotal}`}>

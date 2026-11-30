@@ -17,10 +17,15 @@ import {
   parseAndValidatePhone,
 } from "@/lib/phone/validate";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
-import { analyzeBasketStores } from "@/lib/stores/basket";
+import {
+  analyzeBasketStores,
+  splitSelectionIntoBaskets,
+} from "@/lib/stores/basket";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
-import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
+import type { OwnerCatalogueItem } from "./BasketItemGrid";
+import { BasketSplitNotice } from "./BasketSplitNotice";
+import { SelectedItemsList } from "./SelectedItemsList";
 import { groupStoreProducts, StoreBasketBrowser } from "./StoreBasketBrowser";
 import styles from "./my-list.module.css";
 
@@ -31,6 +36,8 @@ interface GuestOnboardingFlowProps {
   openCities: OpenCityOption[];
   cataloguesByCitySlug: Record<string, OwnerCatalogueItem[]>;
   itemsPerListCap: number;
+  /** Each store she picks from becomes a basket after sign-up, up to this many. */
+  maxBasketsPerCycle?: number;
   discoveryRadiusKm?: number;
   initialNotice?: string;
 }
@@ -40,6 +47,7 @@ type Step = "identity" | "location" | "bucket" | "cycle" | "details" | "signup";
 export function GuestOnboardingFlow({
   cataloguesByCitySlug,
   itemsPerListCap,
+  maxBasketsPerCycle = 4,
   discoveryRadiusKm = 5,
   initialNotice,
 }: GuestOnboardingFlowProps) {
@@ -141,6 +149,14 @@ export function GuestOnboardingFlow({
     }));
     return analyzeBasketStores(entries);
   }, [itemById, selectedProductIds]);
+
+  // The baskets sign-up will create (same split the server uses).
+  const basketSplit = useMemo(
+    () =>
+      splitSelectionIntoBaskets(selectedCatalogueItems, maxBasketsPerCycle)
+        .baskets,
+    [selectedCatalogueItems, maxBasketsPerCycle],
+  );
 
   const draftSelectedIds = Object.keys(draftSelectedMap);
 
@@ -327,7 +343,7 @@ export function GuestOnboardingFlow({
 
     if (!selectedLocation) {
       setErrorMessage(
-        "Select your location from the suggestions so we can show partner stores near you.",
+        "Select your location from the suggestions so we can show partner stores around you.",
       );
       return;
     }
@@ -582,7 +598,7 @@ export function GuestOnboardingFlow({
       {step === "location" && (
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>
-            Enter your address to see partner stores near you
+            Enter your address to see partner stores around you
           </h2>
           <div className={styles.form}>
             <LocationAutocomplete
@@ -608,13 +624,19 @@ export function GuestOnboardingFlow({
                   >
                     <span className={styles.nearbySpinner} aria-hidden="true" />
                     <span>
-                      Finding partner stores near {selectedLocation.area}…
+                      Finding partner stores around {selectedLocation.area}…
                     </span>
                   </div>
                 )}
 
                 {!loadingNearby && nearbyStores.length > 0 && (
-                  <div className={styles.nearbyList}>
+                  <div
+                    className={`${styles.nearbyList} ${styles.scrollableStoreList}`}
+                    // Cards aren't focusable, so the scroll area is, for keyboard users.
+                    tabIndex={0}
+                    role="region"
+                    aria-label={`${nearbyStores.length} partner ${nearbyStores.length === 1 ? "store" : "stores"} around ${selectedLocation.area}`}
+                  >
                     {nearbyStores.map((store) => (
                       <div key={store.id} className={styles.nearbyStoreCard}>
                         <div className={styles.nearbyStoreInfo}>
@@ -686,8 +708,8 @@ export function GuestOnboardingFlow({
                 {selectedCatalogueItems.length > 0
                   ? "Items in your basket so far. Adjust quantities, remove items, or add more from nearby stores."
                   : basketFundingMode === "me"
-                    ? `Pick a store near ${selectedLocation.area} to choose the care items you want to set aside.`
-                    : `Pick a store near ${selectedLocation.area} to choose items loved ones can cover for you.`}
+                    ? `Pick a store around ${selectedLocation.area} to choose the care items you want to set aside.`
+                    : `Pick a store around ${selectedLocation.area} to choose items loved ones can cover for you.`}
               </p>
             </div>
             {selectedCatalogueItems.length > 0 && availableItems.length > 0 && (
@@ -776,49 +798,46 @@ export function GuestOnboardingFlow({
           {selectedCatalogueItems.length > 0 ? (
             <div className={styles.storeBrowserWrap}>
               {basketStoreAnalysis.isMultiStore && (
-                <div role="status" className={styles.multiStoreNotice}>
-                  <strong>
-                    {basketStoreAnalysis.storeIds.length} stores selected
-                  </strong>
-                  <span>
-                    Your list uses one store. We&apos;ll keep the store most of
-                    your items come from and remove the others; you can change
-                    store later.
-                  </span>
-                </div>
+                <BasketSplitNotice
+                  items={selectedCatalogueItems}
+                  maxBaskets={maxBasketsPerCycle}
+                  showList={false}
+                />
               )}
 
-              <BasketItemGrid
+              <SelectedItemsList
                 items={selectedCatalogueItems}
-                cityName={selectedLocation.city}
                 selectedMap={selectedMap}
                 quantityMap={quantityMap}
-                maxItems={itemsPerListCap}
-                onChange={(nextMap) => {
+                maxBaskets={maxBasketsPerCycle}
+                onRemove={(productId) => {
                   setErrorMessage(null);
-                  setSelectedMap(nextMap);
+                  setSelectedMap((prev) => {
+                    const next = { ...prev };
+                    delete next[productId];
+                    return next;
+                  });
                   setQuantityMap((prev) => {
-                    const nextQty: Record<string, number> = {};
-                    for (const id of Object.keys(nextMap)) {
-                      nextQty[id] = prev[id] ?? 1;
-                    }
-                    return nextQty;
+                    const next = { ...prev };
+                    delete next[productId];
+                    return next;
                   });
                 }}
                 onQuantityChange={(productId, nextQty) => {
                   setErrorMessage(null);
                   setQuantityMap((prev) => ({ ...prev, [productId]: nextQty }));
                 }}
-                onLimitError={(msg) => setErrorMessage(msg)}
               />
             </div>
           ) : onboardingStoreGroups.length > 0 ? (
             <div className={styles.storeBrowserWrap}>
               <p className={styles.storeDirectoryHint}>
-                Choose a store to pick items. Pick from one store to keep
-                delivery &amp; concierge available.
+                Choose a store to pick items. Each store you pick from becomes
+                its own basket (up to {maxBasketsPerCycle}).
               </p>
-              <div className={styles.storeDirectoryGrid}>
+              <div
+                className={`${styles.storeDirectoryGrid} ${styles.scrollableStoreList}`}
+              >
                 {onboardingStoreGroups.map((store) => {
                   const metaParts = [
                     store.area,
@@ -872,7 +891,7 @@ export function GuestOnboardingFlow({
             </div>
           ) : (
             <p className={styles.hint}>
-              Partner stores near {selectedLocation.area} are still adding
+              Partner stores around {selectedLocation.area} are still adding
               products. You can finish setting up your link now and add items
               anytime from My Basket.
             </p>
@@ -919,7 +938,7 @@ export function GuestOnboardingFlow({
                   <span className={styles.basketModalMeta}>
                     {draftSelectedIds.length} / {itemsPerListCap} selected
                     {nearbyStoreProducts.length > 0
-                      ? ` · Partner stores near ${selectedLocation.area}`
+                      ? ` · Partner stores around ${selectedLocation.area}`
                       : ` · ${selectedLocation.city}`}
                   </span>
                 </div>
@@ -953,6 +972,7 @@ export function GuestOnboardingFlow({
                     quantityMap={draftQuantityMap}
                     maxItems={itemsPerListCap}
                     initialStoreId={modalInitialStoreId}
+                    maxStores={maxBasketsPerCycle}
                     toastAboveFooter
                     onChange={(nextMap) => {
                       setModalError(null);
@@ -975,7 +995,7 @@ export function GuestOnboardingFlow({
                     onLimitError={(msg) => setModalError(msg)}
                     emptyState={
                       <p className={styles.hint}>
-                        Partner stores near {selectedLocation.area} are still
+                        Partner stores around {selectedLocation.area} are still
                         adding products.
                       </p>
                     }
@@ -1199,25 +1219,46 @@ export function GuestOnboardingFlow({
 
           <dl className={styles.summaryStrip}>
             <div className={styles.summaryCell}>
-              <dt className={styles.metaLabel}>Your link</dt>
+              <dt className={styles.summaryLabel}>Link</dt>
               <dd className={styles.summaryVal}>gumdrup.com/{username}</dd>
             </div>
             <div className={styles.summaryCell}>
-              <dt className={styles.metaLabel}>Basket</dt>
+              <dt className={styles.summaryLabel}>
+                {basketSplit.length > 1 ? "Baskets" : "Basket"}
+              </dt>
               <dd className={styles.summaryVal}>
-                {selectedProductIds.length} item
-                {selectedProductIds.length === 1 ? "" : "s"} ·{" "}
-                {selectedLocation?.area ?? selectedLocation?.city}
+                {basketSplit.length > 0 ? (
+                  <ul className={styles.summaryBaskets}>
+                    {basketSplit.map((basket) => (
+                      <li key={basket.storeId}>
+                        {basket.storeName}{" "}
+                        <span className={styles.summaryMuted}>
+                          · {basket.items.length}{" "}
+                          {basket.items.length === 1 ? "item" : "items"}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    {selectedProductIds.length}{" "}
+                    {selectedProductIds.length === 1 ? "item" : "items"}
+                    <span className={styles.summaryMuted}>
+                      {" "}
+                      · {selectedLocation?.area ?? selectedLocation?.city}
+                    </span>
+                  </>
+                )}
               </dd>
             </div>
             <div className={styles.summaryCell}>
-              <dt className={styles.metaLabel}>Who pays</dt>
+              <dt className={styles.summaryLabel}>Who pays</dt>
               <dd className={styles.summaryVal}>
                 {basketFundingMode === "me"
                   ? "Me (private)"
                   : basketFundingMode === "both"
-                    ? "Both"
-                    : "Friends / Family"}
+                    ? "Me and friends / family"
+                    : "Friends / family"}
               </dd>
             </div>
           </dl>

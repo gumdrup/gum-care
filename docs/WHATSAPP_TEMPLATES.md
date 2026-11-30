@@ -122,3 +122,28 @@ Fill her basket at {{4}} before gifting closes.
 - `{{2}}`: `22 Nov 2026`
 - `{{3}}`: `You're on a 3-cycle care streak!`
 - `{{4}}`: `https://gumdrup.com/ada`
+
+---
+
+## 6. `gumdrup_delivery_spend_approval`
+
+- **Category:** Utility *(with a dynamic URL button at index `0`)*
+- **Language:** English (`en`)
+- **Triggered by:** `src/lib/personal-shopper/till-spend.ts` (`submitTillSpend`) when a store submits the till total and receipt photo for her Personal Shopper delivery. She approves it in the app instead of reading out a till PIN. The same message also goes by email, and she always sees it on `/my-list/actions`.
+- **Components sent:** Body `{{1}}` = her first name, `{{2}}` = store name, `{{3}}` = amount; plus `button` (`sub_type: "url"`, `index: "0"`) = the order ID, appended to the button's base URL.
+
+### Body
+```text
+Hi {{1}}, {{2}} used {{3}} of your Gumdrup credit for your Personal Shopper delivery. Please check the till receipt and approve it, or tell us if something's wrong.
+```
+
+### Button
+- **Type:** Visit website · **URL type:** Dynamic
+- **Button text:** `Review receipt`
+- **URL:** `https://gumdrup.com/my-list/actions?order={{1}}`
+
+### Sample Values (for Meta Review)
+- Body `{{1}}`: `Ada`
+- Body `{{2}}`: `Glow Beauty & Skincare (Gwarinpa 3rd Avenue)`
+- Body `{{3}}`: `₦8,400`
+- Button `{{1}}`: `6b0d2a9003a66dc5eaf7c48c`

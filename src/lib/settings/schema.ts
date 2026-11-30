@@ -114,6 +114,11 @@ export const SETTING_SCHEMAS = {
     .min(0, "Service fee percentage cannot be negative.")
     .max(30, "Service fee percentage cannot exceed 30%."),
   serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
+  personalShopperServiceFeePercent: z
+    .number({ invalid_type_error: "Personal Shopper service charge must be a number." })
+    .finite("Personal Shopper service charge must be finite.")
+    .min(0, "Personal Shopper service charge cannot be negative.")
+    .max(10, "Personal Shopper service charge cannot exceed 10%."),
   personalShopperConciergePercent: z
     .number({ invalid_type_error: "Concierge percentage must be a number." })
     .finite("Concierge percentage must be finite.")
@@ -141,6 +146,11 @@ export const SETTING_SCHEMAS = {
     .max(20, "Distance step cannot exceed 20 km."),
   processingFeePaidBy: processingFeePaidBySchema,
   providerFeePercent: percentageRate("Provider fee percent"),
+  vatPercent: z
+    .number({ invalid_type_error: "VAT must be a number." })
+    .finite("VAT must be finite.")
+    .min(0, "VAT cannot be negative.")
+    .max(25, "VAT cannot exceed 25%."),
   providerFeeCapKobo: integerKobo("Provider fee cap", 10_000_000),
   providerFeeFlatKobo: integerKobo("Provider flat fee", 1_000_000),
   stampDutyKobo: integerKobo("Stamp duty amount", 1_000_000),
@@ -241,6 +251,8 @@ export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 export const DEFAULT_SETTINGS: AppSettings = {
   serviceFeePercent: 8.5,
   serviceFeeMinKobo: 25_000, // ₦250
+  // Small, no minimum: just covers the processor on concierge + delivery (Gumdrup earns its 25% of concierge).
+  personalShopperServiceFeePercent: 2,
   personalShopperConciergePercent: 10, // 10% of her list total
   personalShopperStoreSharePercent: 7.5, // Store gets 7.5/10 (75%); Gumdrup keeps 2.5/10 (25%)
   personalShopperConciergeMinKobo: 100_000, // ₦1,000 floor
@@ -249,9 +261,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deliveryPerStepKobo: 50_000, // ₦500 per started step
   deliveryStepKm: 1.5,
   processingFeePaidBy: "gumdrup",
-  // Placeholder until the owner confirms the live Flutterwave schedule. Deliberately
-  // conservative (2%, no cap) so the guard errs towards blocking, never towards a lost split.
-  providerFeePercent: 2,
+  // Flutterwave Nigeria local: 2% (1.4% transaction + 0.6% platform) plus 7.5% VAT on that
+  // fee = 2.15%, no cap. Gumdrup bears both; they come out of Gumdrup's side of the split.
+  providerFeePercent: 2.15,
+  // Nigerian VAT. Added on Gumdrup's service fee and its concierge cut; also used to
+  // record the VAT inside the provider's fee.
+  vatPercent: 7.5,
   providerFeeCapKobo: 0, // 0 = uncapped
   providerFeeFlatKobo: 0,
   stampDutyKobo: 5_000, // ₦50
@@ -302,7 +317,7 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     label: "Service charge (%)",
     appliesTo: "New contributions",
     description:
-      "Service charge paid by givers on goods plus delivery lines, kept by Gumdrup. Stores receive their full share.",
+      "Service charge paid by givers on goods, kept by Gumdrup. Concierge and delivery have their own small charge. Stores receive their full share.",
   },
   serviceFeeMinKobo: {
     key: "serviceFeeMinKobo",
@@ -310,6 +325,13 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "New contributions",
     description:
       "Minimum service charge per payment, so processing fees never exceed it on small gifts.",
+  },
+  personalShopperServiceFeePercent: {
+    key: "personalShopperServiceFeePercent",
+    label: "Service charge on concierge + delivery (%)",
+    appliesTo: "New Personal Shopper payments",
+    description:
+      "Small charge on the concierge fee and delivery cost, with no minimum, so Flutterwave's fee is covered. If it's ever too small to cover the estimated fee and safety margin, it rises just enough to cover them.",
   },
   personalShopperConciergePercent: {
     key: "personalShopperConciergePercent",
@@ -373,6 +395,13 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "Split payment safety check",
     description:
       "Payment provider's percentage fee on the total (include VAT on the fee). Confirm from the live Flutterwave pricing.",
+  },
+  vatPercent: {
+    key: "vatPercent",
+    label: "VAT (%)",
+    appliesTo: "New payments",
+    description:
+      "Added on top of Gumdrup's service fee and its 25% concierge cut, shown to payers as \"Service fee (VAT incl.)\". Recorded on every order, along with the VAT inside Flutterwave's fee.",
   },
   providerFeeCapKobo: {
     key: "providerFeeCapKobo",

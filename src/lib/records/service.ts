@@ -111,6 +111,8 @@ export interface SelfBuyCheckoutView {
   packagingOptions: ActivePackagingOptionDto[];
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
+  /** VAT added on the service fee (so the on-screen total matches the server's). */
+  vatPercent: number;
   /** Her open baskets that still have unpaid items. She checks out one basket at a time. */
   baskets: Array<{ basketId: string; name: string; storeName: string | null }>;
   unpaidItems: SelfBuyItemView[];
@@ -646,6 +648,7 @@ export async function getSelfBuyCheckoutView(
     packagingOptions: [],
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    vatPercent: settings.vatPercent,
     baskets: baskets
       .filter((b) => unpaidItems.some((i) => i.basketId === b._id!.toHexString()))
       .map((b) => ({ basketId: b._id!.toHexString(), name: b.name, storeName: b.storeName })),
