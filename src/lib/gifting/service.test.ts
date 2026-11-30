@@ -263,13 +263,13 @@ describe("store-bound gift checkout", () => {
     expect(f.provider.payments).toHaveLength(1);
     const sent = f.provider.payments[0]!;
     expect(sent.split).toEqual({ subaccountCode: "RS_HMEDIX", storeShareKobo: 1_200_000 });
-    // 8.5% of ₦12,000 = ₦1,020, + 7.5% VAT on it (₦76.50): one VAT-inclusive fee.
-    expect(sent.amountKobo).toBe(1_200_000 + 102_000 + 7_650);
+    // 6.5% of ₦12,000 = ₦780, + 7.5% VAT on it (₦58.50): one VAT-inclusive fee.
+    expect(sent.amountKobo).toBe(1_200_000 + 78_000 + 5_850);
 
     const order = f.db.orders.find((o) => o.reference === reference)!;
     expect(order.itemSubtotalKobo).toBe(1_200_000);
-    expect(order.serviceChargeKobo).toBe(102_000 + 7_650);
-    expect(order.vatKobo).toBe(7_650);
+    expect(order.serviceChargeKobo).toBe(78_000 + 5_850);
+    expect(order.vatKobo).toBe(5_850);
     expect(order.storeShareKobo).toBe(1_200_000);
     expect(order.splitSnapshot).toEqual({ subaccountCode: "RS_HMEDIX", storeShareKobo: 1_200_000, feeBearer: "gumdrup" });
     expect(order.totalKobo - order.storeShareKobo).toBe(order.serviceChargeKobo);
@@ -277,7 +277,8 @@ describe("store-bound gift checkout", () => {
     await f.pay(reference);
     expect(await f.goods()).toBe(1_200_000);
     const paid = f.db.orders.find((o) => o.reference === reference)!;
-    expect(paid.gumdrupRevenueKobo).toBe(102_000);
+    // Revenue is the ₦780 fee: the VAT on top belongs to FIRS.
+    expect(paid.gumdrupRevenueKobo).toBe(78_000);
     expect(paid.providerReference).toBe(`flw_${reference}`);
   });
 
@@ -289,8 +290,8 @@ describe("store-bound gift checkout", () => {
     const paid = f.db.orders.find((o) => o.reference === reference)!;
     expect(paid.processorChargeKobo).toBe(26_250);
     expect(paid.providerVatKobo).toBe(Math.round((26_250 * 7.5) / 107.5));
-    expect(paid.vatKobo).toBe(7_650);
-    expect(paid.gumdrupRevenueKobo).toBe(paid.lineBreakdown.gumdrupShareKobo - 7_650);
+    expect(paid.vatKobo).toBe(5_850);
+    expect(paid.gumdrupRevenueKobo).toBe(paid.lineBreakdown.gumdrupShareKobo - 5_850);
   });
 
   it("recomputes totals from the store's current prices, ignoring anything the client could send", async () => {
@@ -585,8 +586,9 @@ describe("multiple baskets", () => {
     const page = await getGiftPage("adaeze", null, f.deps);
     if (page.kind !== "found") throw new Error("not found");
     const [a, b] = page.data.baskets;
-    // Period care: ₦20,000 list → ₦2,000; 4 km → ₦3,000. Skincare: ₦6,000 → ₦1,000 floor; 2 km → ₦2,500.
-    expect([a!.personalShopper.conciergeFeeKobo, a!.personalShopper.deliveryFeeKobo]).toEqual([200_000, 300_000]);
+    // Period care: ₦20,000 list → 5% = ₦1,000 (the floor); 4 km → ₦3,000.
+    // Skincare: ₦6,000 → ₦300, lifted to the ₦1,000 floor; 2 km → ₦2,500.
+    expect([a!.personalShopper.conciergeFeeKobo, a!.personalShopper.deliveryFeeKobo]).toEqual([100_000, 300_000]);
     expect([b!.personalShopper.conciergeFeeKobo, b!.personalShopper.deliveryFeeKobo]).toEqual([100_000, 250_000]);
   });
 });
@@ -626,10 +628,10 @@ describe("split payment safety guard in checkout and webhook", () => {
     const { reference } = await f.giftItems([f.padsId]);
     const order = f.db.orders.find((o) => o.reference === reference)!;
     expect(order.snapshot.providerFeePercent).toBe(1.5);
-    // 1.5% of ₦13,096.50 = ₦196.45 (rounded up) + ₦50 stamp duty above ₦10,000.
-    expect(order.estimatedProviderFeesKobo).toBe(19_645 + 5_000);
+    // 1.5% of ₦12,838.50 = ₦192.58 (rounded up) + ₦50 stamp duty above ₦10,000.
+    expect(order.estimatedProviderFeesKobo).toBe(19_258 + 5_000);
     // VAT inside that fee estimate: 7.5 / 107.5 of it.
-    expect(order.estimatedProviderVatKobo).toBe(Math.round((24_645 * 7.5) / 107.5));
+    expect(order.estimatedProviderVatKobo).toBe(Math.round((24_258 * 7.5) / 107.5));
   });
 });
 
@@ -640,24 +642,24 @@ describe("delivery in the same checkout", () => {
 
   it("goods + delivery is one transaction with store share = goods + 75% concierge + 100% delivery", async () => {
     const f = makeFixture();
-    // ₦20,000 list → ₦2,000 concierge (₦1,500 store); 4 km → ₦3,000 delivery.
+    // ₦20,000 list → 5% = ₦1,000 concierge (₦750 store, ₦250 Gumdrup); 4 km → ₦3,000 delivery.
     const { reference } = await f.giftItems([f.padsId], { includePersonalShopper: true });
     expect(f.provider.payments).toHaveLength(1);
 
     const order = f.db.orders.find((o) => o.reference === reference)!;
     expect(order.lineBreakdown).toMatchObject({
       goodsKobo: 1_200_000,
-      conciergeFeeKobo: 200_000,
-      conciergeStoreShareKobo: 150_000,
+      conciergeFeeKobo: 100_000,
+      conciergeStoreShareKobo: 75_000,
       deliveryCostKobo: 300_000,
-      // 8.5% of goods ₦12,000 = ₦1,020, plus 2% of concierge + delivery ₦5,000 = ₦100,
-      // plus 7.5% VAT on ₦1,020 + ₦100 + ₦500 concierge cut = ₦121.50.
-      serviceChargeKobo: 124_150,
-      vatKobo: 12_150,
+      // 6.5% of goods ₦12,000 = ₦780, plus 2% of concierge + delivery ₦4,000 = ₦80,
+      // plus 7.5% VAT on ₦780 + ₦80 + ₦250 concierge cut = ₦83.25.
+      serviceChargeKobo: 94_325,
+      vatKobo: 8_325,
     });
-    expect(order.storeShareKobo).toBe(1_200_000 + 150_000 + 300_000);
+    expect(order.storeShareKobo).toBe(1_200_000 + 75_000 + 300_000);
     expect(f.provider.payments[0]!.split.storeShareKobo).toBe(order.storeShareKobo);
-    expect(f.provider.payments[0]!.amountKobo).toBe(1_200_000 + 200_000 + 300_000 + 124_150);
+    expect(f.provider.payments[0]!.amountKobo).toBe(1_200_000 + 100_000 + 300_000 + 94_325);
   });
 
   it("the success webhook writes one goods entry and one delivery entry", async () => {
@@ -667,12 +669,12 @@ describe("delivery in the same checkout", () => {
     await f.pay(reference);
     const credits = f.ledger.entries.filter((e) => e.type === "credit");
     expect(credits.map((e) => [e.kind, e.amountKobo]).sort()).toEqual([
-      // Store's concierge share ₦1,500 + delivery ₦3,000 (Gumdrup's ₦500 cut is not her credit).
-      ["delivery", 450_000],
+      // Store's concierge share ₦750 + delivery ₦3,000 (Gumdrup's ₦250 cut is not her credit).
+      ["delivery", 375_000],
       ["goods", 1_200_000],
     ]);
     expect(f.psRepo.orders).toHaveLength(1);
-    expect(f.psRepo.orders[0]).toMatchObject({ conciergeFeeKobo: 200_000, storeConciergeShareKobo: 150_000, quotedDeliveryCostKobo: 300_000 });
+    expect(f.psRepo.orders[0]).toMatchObject({ conciergeFeeKobo: 100_000, storeConciergeShareKobo: 75_000, quotedDeliveryCostKobo: 300_000 });
   });
 
   it("dispatch spends delivery credit first; the concierge fee is unchanged and the delivery cost is recomputed; surplus stays", async () => {
@@ -690,11 +692,11 @@ describe("delivery in the same checkout", () => {
     );
     expect(result.status).toBe("dispatched");
     const dispatched = f.psRepo.orders[0]!;
-    expect(dispatched.conciergeFeeKobo).toBe(200_000);
+    expect(dispatched.conciergeFeeKobo).toBe(100_000);
     expect(dispatched.dispatchDeliveryCostKobo).toBe(200_000);
-    // Store's concierge share ₦1,500 + recomputed delivery ₦2,000.
-    expect(dispatched.deliveryCreditSpentKobo).toBe(350_000);
-    // ₦4,500 delivery credit - ₦3,500 spent = ₦1,000 surplus stays as delivery credit.
+    // Store's concierge share ₦750 + recomputed delivery ₦2,000.
+    expect(dispatched.deliveryCreditSpentKobo).toBe(275_000);
+    // ₦3,750 delivery credit - ₦2,750 spent = ₦1,000 surplus stays as delivery credit.
     expect(await f.delivery()).toBe(100_000);
     // Delivery credit never paid for goods.
     expect(await f.goods()).toBe(2_000_000);
@@ -710,7 +712,7 @@ describe("delivery in the same checkout", () => {
     await f.pay(reference);
     const psId = f.psRepo.orders[0]!._id!.toHexString();
 
-    // 9 km away: ₦1,500 + 6 × ₦500 = ₦4,500. Due ₦6,500 vs ₦5,000 credit → ₦1,500 shortfall.
+    // 9 km away: ₦1,500 + 6 × ₦500 = ₦4,500. Due ₦750 + ₦4,500 = ₦5,250 vs ₦3,750 credit → ₦1,500 shortfall.
     const farther = { formattedAddress: "Far office", area: "Jabi", city: "Abuja", lat: 9.1574, lng: STORE_LNG };
     f.store.maxDeliveryRadiusKm = 10;
     const attempt = await initiatePersonalShopperDispatch("user-ada", { orderId: psId, customLocation: farther, closeCycleEarly: true }, f.deps.personalShopperDeps);

@@ -304,13 +304,14 @@ function fixture() {
 }
 
 describe("Personal Shopper pricing and eligibility", () => {
-  it("quotes 10% concierge (clamped) and ₦1,500 + ₦500 per started 1.5 km delivery", () => {
+  it("quotes 5% concierge (clamped) and ₦1,500 + ₦500 per started 1.5 km delivery", () => {
     const store = buildActiveStore(STORE);
+    // 5% of a ₦40,000 list = ₦2,000 concierge: ₦1,500 (75%) to the store.
     const quote = quoteListDelivery({
       settings: DEFAULT_SETTINGS,
       store,
       recipientLocation: { lat: 9.1125, lng: STORE.lng },
-      listTotalKobo: 2_000_000,
+      listTotalKobo: 4_000_000,
     });
     expect(quote).toMatchObject({
       eligible: true,

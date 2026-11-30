@@ -115,7 +115,9 @@ export const SETTING_SCHEMAS = {
     .max(30, "Service fee percentage cannot exceed 30%."),
   serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
   personalShopperServiceFeePercent: z
-    .number({ invalid_type_error: "Personal Shopper service charge must be a number." })
+    .number({
+      invalid_type_error: "Personal Shopper service charge must be a number.",
+    })
     .finite("Personal Shopper service charge must be finite.")
     .min(0, "Personal Shopper service charge cannot be negative.")
     .max(10, "Personal Shopper service charge cannot exceed 10%."),
@@ -138,7 +140,10 @@ export const SETTING_SCHEMAS = {
     50_000_000,
   ),
   deliveryBaseKobo: integerKobo("Delivery base cost", 10_000_000),
-  deliveryPerStepKobo: integerKobo("Delivery cost per distance step", 10_000_000),
+  deliveryPerStepKobo: integerKobo(
+    "Delivery cost per distance step",
+    10_000_000,
+  ),
   deliveryStepKm: z
     .number({ invalid_type_error: "Distance step must be a number." })
     .finite("Distance step must be finite.")
@@ -249,12 +254,14 @@ export type AppSettings = {
 export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  serviceFeePercent: 8.5,
+  serviceFeePercent: 6.5,
   serviceFeeMinKobo: 25_000, // ₦250
   // Small, no minimum: just covers the processor on concierge + delivery (Gumdrup earns its 25% of concierge).
   personalShopperServiceFeePercent: 2,
-  personalShopperConciergePercent: 10, // 10% of her list total
-  personalShopperStoreSharePercent: 7.5, // Store gets 7.5/10 (75%); Gumdrup keeps 2.5/10 (25%)
+  personalShopperConciergePercent: 5, // 5% of her list total
+  // Points of her list total, NOT a share of the fee: must move with the concierge %.
+  // 3.75 of 5 = the store gets 75% of the concierge fee, Gumdrup keeps 25%.
+  personalShopperStoreSharePercent: 3.75,
   personalShopperConciergeMinKobo: 100_000, // ₦1,000 floor
   personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
   deliveryBaseKobo: 150_000, // ₦1,500
@@ -413,19 +420,22 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     key: "providerFeeFlatKobo",
     label: "Provider flat fee",
     appliesTo: "Split payment safety check",
-    description: "Flat fee per payment on top of the percentage, if the account has one.",
+    description:
+      "Flat fee per payment on top of the percentage, if the account has one.",
   },
   stampDutyKobo: {
     key: "stampDutyKobo",
     label: "Stamp duty amount",
     appliesTo: "Split payment safety check",
-    description: "Stamp duty deducted from settlement on payments above the threshold. Default ₦50.",
+    description:
+      "Stamp duty deducted from settlement on payments above the threshold. Default ₦50.",
   },
   stampDutyThresholdKobo: {
     key: "stampDutyThresholdKobo",
     label: "Stamp duty threshold",
     appliesTo: "Split payment safety check",
-    description: "Stamp duty applies to payments above this amount. Default ₦10,000.",
+    description:
+      "Stamp duty applies to payments above this amount. Default ₦10,000.",
   },
   feeSafetyMarginKobo: {
     key: "feeSafetyMarginKobo",
@@ -492,7 +502,8 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     key: "maxBasketsPerCycle",
     label: "Max baskets per cycle",
     appliesTo: "Her list",
-    description: "How many baskets (each with its own store) she can have. Default 4.",
+    description:
+      "How many baskets (each with its own store) she can have. Default 4.",
   },
   itemsPerList: {
     key: "itemsPerList",
