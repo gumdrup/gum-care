@@ -6,6 +6,7 @@ import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { originPolicyFromEnv, safeCallbackUrl } from "@/lib/security/origins";
 import { SignInForm } from "./SignInForm";
 import styles from "./signin.module.css";
+import { getControlAppUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function SignInPage({
   const actor = await getAuthenticatedActor().catch(() => null);
   if (actor) {
     redirect(
-      callbackUrl === "/" && actor.role !== "user" ? "/admin" : callbackUrl,
+      callbackUrl === "/" && actor.role !== "user" ? getControlAppUrl() : callbackUrl,
     );
   }
 

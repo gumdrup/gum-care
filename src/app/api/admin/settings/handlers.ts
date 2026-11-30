@@ -104,10 +104,8 @@ export async function handlePatchSettings(
 
     const auditLogs = await getRecentSettingsAuditLogs(25, deps.settings);
 
-    // Same as the old admin's save action: refresh pages that render settings.
+    // Refresh Next pages that render settings.
     if (!deps.settings?.store) {
-      revalidatePath("/admin/settings");
-      revalidatePath("/admin/catalogue");
       revalidatePath("/my-list");
     }
 

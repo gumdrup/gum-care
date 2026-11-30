@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PublicFooter } from "@/components/PublicPageShell";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import { getControlAppUrl, getStoreAppUrl } from "@/lib/env";
 import { formatKobo } from "@/lib/money";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import { getSettings } from "@/lib/settings/service";
@@ -217,14 +218,14 @@ export default async function HomePage() {
             {actor ? (
               <>
                 {isAdmin && (
-                  <Link href="/admin" className={styles.navLink}>
+                  <a href={getControlAppUrl()} className={styles.navLink}>
                     Admin
-                  </Link>
+                  </a>
                 )}
                 {isPartnerStaff && (
-                  <Link href="/partner/redeem" className={styles.navLink}>
+                  <a href={getStoreAppUrl()} className={styles.navLink}>
                     Partner portal
-                  </Link>
+                  </a>
                 )}
                 <Link href="/my-list" className={styles.navLink}>
                   My list
@@ -297,13 +298,13 @@ export default async function HomePage() {
           </div>
           {isAdmin && (
             <div className={styles.sessionLinks}>
-              <Link href="/admin" className={styles.stripLink}>
+              <a href={getControlAppUrl()} className={styles.stripLink}>
                 Admin overview
-              </Link>
+              </a>
               {actor.role === "root" && (
-                <Link href="/admin/settings" className={styles.stripButton}>
+                <a href={`${getControlAppUrl()}/settings`} className={styles.stripButton}>
                   Settings
-                </Link>
+                </a>
               )}
             </div>
           )}

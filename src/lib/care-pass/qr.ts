@@ -3,7 +3,7 @@
  * SVG matrix builder with zero external dependencies.
  *
  * Handles up to 106 UTF-8 bytes cleanly — ideal for actionable HTTPS Care Pass
- * URLs such as `https://gumdrup.com/partner?pass=GD-PASS:AB12CD:9f3a1c2e4b01`.
+ * URLs such as `https://store.gumdrup.com/?pass=GD-PASS:AB12CD:9f3a1c2e4b01`.
  */
 
 const GF_EXP = new Uint8Array(512);

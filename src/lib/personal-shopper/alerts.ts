@@ -6,7 +6,7 @@ import {
   type PartnerStoreDocument,
   type PersonalShopperOrderDocument,
 } from "@/lib/db/collections";
-import { getRootAdminEmails, getSmtpConfig } from "@/lib/env";
+import { getRootAdminEmails, getSmtpConfig, getStoreAppUrl } from "@/lib/env";
 import { formatKobo } from "@/lib/money";
 import {
   createMetaWhatsAppSender,
@@ -37,12 +37,9 @@ export interface DeliveryAlertDeps {
   now?: () => Date;
 }
 
-function resolvePortalOrigin(override?: string): string {
-  return (
-    override?.trim() ||
-    process.env.AUTH_URL?.trim() ||
-    "https://gumdrup.com"
-  ).replace(/\/+$/, "");
+/** Delivery alerts open the store app's Deliveries screen. */
+function resolveStoreAppOrigin(override?: string): string {
+  return (override?.trim() || getStoreAppUrl()).replace(/\/+$/, "");
 }
 
 export function createSmtpDeliveryEmailSender(): DeliveryAlertEmailSender {
@@ -137,7 +134,7 @@ export async function dispatchNewDeliveryAlerts(
   const now = (deps.now ?? (() => new Date()))();
 
   const storeDisplay = formatStoreDisplayName(store.name, store.branchName);
-  const deliveriesUrl = `${resolvePortalOrigin(deps.appOrigin)}/partner/deliveries`;
+  const deliveriesUrl = `${resolveStoreAppOrigin(deps.appOrigin)}/deliveries`;
   const payoutTotal = formatKobo(order.storeConciergeShareKobo + (order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo));
 
   const channels: string[] = [];
@@ -228,7 +225,7 @@ export async function escalateUnclaimedDeliveries(
   const cutoff = new Date(now.getTime() - ESCALATION_THRESHOLD_MINUTES * 60 * 1000);
 
   const overdue = await repo.listUnclaimedForEscalation(cutoff);
-  const deliveriesUrl = `${resolvePortalOrigin(deps.appOrigin)}/partner/deliveries`;
+  const deliveriesUrl = `${resolveStoreAppOrigin(deps.appOrigin)}/deliveries`;
   const roots = deps.rootAdminEmails ?? getRootAdminEmails();
 
   let escalatedCount = 0;

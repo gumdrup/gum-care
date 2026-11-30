@@ -77,7 +77,7 @@ Claim and view the order at {{4}} right away.
 - `{{1}}`: `H-Medix (Wuse II)`
 - `{{2}}`: `Maitama, Abuja`
 - `{{3}}`: `₦4,250`
-- `{{4}}`: `https://gumdrup.com/partner/deliveries`
+- `{{4}}`: `https://store.gumdrup.com/deliveries`
 
 ---
 

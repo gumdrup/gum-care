@@ -222,9 +222,12 @@ describe("Phase 4: Universal Care Pass, 4-digit rotating PIN, cross-store notice
     const f = createCarePassFixture();
     const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
     const rawToken = signCarePassQrPayload(pass.code, pass.tokenSecret);
-    const qrUrl = buildCarePassQrUrl(pass.code, pass.tokenSecret, "https://gumdrup.com");
+    const qrUrl = buildCarePassQrUrl(pass.code, pass.tokenSecret, "https://store.gumdrup.com");
 
-    expect(qrUrl).toBe(`https://gumdrup.com/partner?pass=${rawToken}`);
+    expect(qrUrl).toBe(`https://store.gumdrup.com/?pass=${rawToken}`);
+    // QR codes printed before the store app still scan (gumdrup.com/partner redirects).
+    const legacy = await lookupPassForCashier(`https://gumdrup.com/partner?pass=${rawToken}`, { repo: f.repo });
+    expect(legacy.passCode).toBe(pass.code);
 
     // Verify Versions 1-6 QR generation including longer preview URLs
     const matrix = generateQrMatrix(qrUrl);
@@ -239,7 +242,8 @@ describe("Phase 4: Universal Care Pass, 4-digit rotating PIN, cross-store notice
       "https://gumdrup-care-git-main-preview.vercel.app",
     );
     const longMatrix = generateQrMatrix(longPreviewUrl);
-    expect(longMatrix.length).toBe(41);
+    // Version 5 (37 modules): the store app's "/?pass=" path is shorter than the old "/partner?pass=".
+    expect(longMatrix.length).toBe(37);
 
     // Lookup by full scanned QR URL returns ONLY first name + pass code
     const byUrl = await lookupPassForCashier(qrUrl, { repo: f.repo });

@@ -6,7 +6,7 @@ import {
   type PackageAlertDocument,
   type PackageDocument,
 } from "@/lib/db/collections";
-import { getRootAdminEmails } from "@/lib/env";
+import { getControlAppUrl, getRootAdminEmails } from "@/lib/env";
 import { lagosDate } from "@/lib/gifting/service";
 import {
   createSmtpNotificationChannel,
@@ -116,13 +116,7 @@ export interface PackageAlertDeps {
   now?: () => Date;
 }
 
-function resolveAppOrigin(override?: string): string {
-  return (
-    override?.trim() ||
-    process.env.AUTH_URL?.trim() ||
-    "http://localhost:3000"
-  ).replace(/\/+$/, "");
-}
+
 
 /**
  * Transitions a package from collecting -> open and emails every location admin
@@ -194,7 +188,8 @@ export async function openPackageAndNotify(
   }
 
   const channel = deps.channel ?? createSmtpNotificationChannel();
-  const claimUrl = `${resolveAppOrigin(deps.appOrigin)}/admin/packages/${packageId}`;
+  // Admin lives in the control app now (there is no per-package page there yet).
+  const claimUrl = `${(deps.appOrigin?.trim() || getControlAppUrl()).replace(/\/+$/, "")}/`;
   let sentCount = 0;
 
   for (const [recipientEmail, recipientRole] of recipients) {

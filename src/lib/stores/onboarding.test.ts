@@ -219,7 +219,8 @@ describe("store setup reminders", () => {
     expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 0, secondSent: 0 });
 
     expect(t.emails.map((e) => e.kind)).toEqual(["first_reminder", "second_reminder"]);
-    expect(t.emails[0]!.signInUrl).toContain("https://gumdrup.test/auth/signin");
+    // Invites open the store app, whose sign-in leads straight into setup.
+    expect(t.emails[0]!.signInUrl).toBe("https://gumdrup.test/");
     const [dto] = await (await import("./service")).listPartnerStores(t.deps);
     expect(dto!.id).toBe(invited.id);
     expect(dto!.setupStalled).toBe(true);

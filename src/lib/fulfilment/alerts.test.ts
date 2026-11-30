@@ -199,7 +199,8 @@ describe("Phase 4 open-package alerts", () => {
       packageId: abujaPkgId,
       city: "Abuja",
       itemCount: 3,
-      claimUrl: `https://gumdrup.com/admin/packages/${abujaPkgId}`,
+      // Admin lives in the control app (no per-package page there yet).
+      claimUrl: "https://gumdrup.com/",
     });
 
     // Running again sends zero duplicate alerts.

@@ -63,3 +63,27 @@ export function getSmtpConfig(): SmtpConfig {
   const from = process.env.SMTP_FROM?.trim() || "Gumdrup <noreply@gumdrup.com>";
   return { url, from };
 }
+
+function appUrlFromEnv(raw: string | undefined, fallback: string): string {
+  const value = raw?.trim();
+  if (!value) return fallback;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+    }
+  } catch {
+    // Fall back below.
+  }
+  return fallback;
+}
+
+/** The store app (partner portal). Set STORE_APP_URL locally, e.g. http://localhost:5173. */
+export function getStoreAppUrl(): string {
+  return appUrlFromEnv(process.env.STORE_APP_URL, "https://store.gumdrup.com");
+}
+
+/** The control app (admin). Set CONTROL_APP_URL locally, e.g. http://localhost:5174. */
+export function getControlAppUrl(): string {
+  return appUrlFromEnv(process.env.CONTROL_APP_URL, "https://control.gumdrup.com");
+}

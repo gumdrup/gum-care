@@ -126,6 +126,8 @@ interface OwnerWorkspaceShellProps {
   userName: string;
   userEmail: string;
   isAdmin: boolean;
+  /** The control app, where admin lives now. */
+  adminUrl: string;
   readyForSelfBuy?: boolean;
   basketCountLabel?: string;
   pendingActionsCount?: number;
@@ -137,6 +139,7 @@ export function OwnerWorkspaceShell({
   userName,
   userEmail,
   isAdmin,
+  adminUrl,
   readyForSelfBuy = true,
   basketCountLabel,
   pendingActionsCount = 0,
@@ -369,13 +372,9 @@ export function OwnerWorkspaceShell({
                 </Link>
               )}
               {isAdmin && (
-                <Link
-                  href="/admin"
-                  className={styles.sidebarLink}
-                  onClick={() => setDrawerOpen(false)}
-                >
+                <a href={adminUrl} className={styles.sidebarLink} onClick={() => setDrawerOpen(false)}>
                   Admin
-                </Link>
+                </a>
               )}
             </div>
           </nav>

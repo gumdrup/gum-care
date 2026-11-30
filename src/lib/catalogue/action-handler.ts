@@ -25,7 +25,6 @@ export async function runSaveCatalogueProductAction(
     await saveCatalogueProduct(input, deps.catalogue);
     const products = await listCatalogueProducts(deps.catalogue);
     if (!deps.catalogue?.store) {
-      revalidatePath("/admin/catalogue");
       revalidatePath("/my-list");
     }
     return { ok: true, products };

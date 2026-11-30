@@ -835,7 +835,7 @@ async function startSplitPayment(params: {
       `A ${order.kind} payment at ${order.storeName} was blocked before it started.`,
       `Total ${formatKobo(guard.totalKobo)}, store share ${formatKobo(guard.storeShareKobo)}, Gumdrup remainder ${formatKobo(guard.gumdrupRemainderKobo)}.`,
       `Estimated provider fees ${formatKobo(guard.estimatedFeesKobo)}; required with margin ${formatKobo(guard.requiredKobo)}.`,
-      "This means the fee settings or the service charge are misconfigured. Check /admin/settings.",
+      "This means the fee settings or the service charge are misconfigured. Check Settings in the control app.",
       `Reference: ${order.reference}`,
     ]);
     throw new GiftingError(

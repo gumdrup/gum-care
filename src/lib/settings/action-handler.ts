@@ -63,8 +63,6 @@ export async function runSaveSettingsAction(
     const logs = await getRecentSettingsAuditLogs(25, deps.settings);
 
     if (!deps.settings?.store) {
-      revalidatePath("/admin/settings");
-      revalidatePath("/admin/catalogue");
       revalidatePath("/my-list");
     }
 

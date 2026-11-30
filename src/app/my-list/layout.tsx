@@ -7,6 +7,7 @@ import { getRecipientActionsOverview } from "@/lib/personal-shopper/service";
 import { isProfileReadyForDelivery } from "@/lib/profile/service";
 import { getSettings } from "@/lib/settings/service";
 import { OwnerWorkspaceShell } from "./OwnerWorkspaceShell";
+import { getControlAppUrl } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +68,7 @@ export default async function MyListLayout({
       userName={shell.userName}
       userEmail={actor.email}
       isAdmin={actor.role === "root" || actor.role === "location_admin"}
+      adminUrl={getControlAppUrl()}
       readyForSelfBuy={shell.readyForSelfBuy}
       basketCountLabel={shell.basketCountLabel}
       pendingActionsCount={shell.pendingActionsCount}

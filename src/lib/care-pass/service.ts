@@ -19,6 +19,7 @@ import {
   rollOverToCycle,
   type StoreCreditDeps,
 } from "@/lib/credits/ledger";
+import { getStoreAppUrl } from "@/lib/env";
 import { formatStoreDisplayName } from "@/lib/stores/service";
 
 const PASS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -207,8 +208,10 @@ function resolveCarePassOrigin(explicitOrigin?: string): string {
 
 /**
  * Wraps the signed Care Pass token inside an actionable HTTPS URL so native
- * iOS/Android cameras open the Partner Store Redeem screen directly instead
- * of displaying "No usable data found" for plain-text QR payloads.
+ * iOS/Android cameras open the store app's cashier screen directly instead of
+ * displaying "No usable data found" for plain-text QR payloads. `origin`
+ * defaults to the store app (STORE_APP_URL). Older QR codes pointing at
+ * gumdrup.com/partner?pass=… are redirected there (next.config.ts).
  */
 export function buildCarePassQrUrl(
   code: string,
@@ -216,8 +219,8 @@ export function buildCarePassQrUrl(
   origin?: string,
 ): string {
   const token = signCarePassQrPayload(code, tokenSecret);
-  const base = resolveCarePassOrigin(origin);
-  return `${base}/partner?pass=${token}`;
+  const base = resolveCarePassOrigin(origin ?? getStoreAppUrl());
+  return `${base}/?pass=${token}`;
 }
 
 function hashPin(pin: string, salt: string): string {

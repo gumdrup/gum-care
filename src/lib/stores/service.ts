@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { getStoreAppUrl } from "@/lib/env";
 import { z } from "zod";
 import {
   createMongoAuditLogStore,
@@ -398,9 +399,9 @@ async function notificationsOf(
   const { createSmtpNotificationChannel } = await import("@/lib/notifications/channel");
   return createSmtpNotificationChannel();
 }
+/** Store invites and setup reminders: the store app, whose sign-in leads straight into setup. */
 function signInUrl(deps: PartnerStoreServiceDeps): string {
-  const origin = (deps.appOrigin ?? process.env.AUTH_URL?.trim() ?? "https://gumdrup.com").replace(/\/+$/, "");
-  return `${origin}/auth/signin?callbackUrl=${encodeURIComponent("/partner/setup")}`;
+  return `${(deps.appOrigin ?? getStoreAppUrl()).replace(/\/+$/, "")}/`;
 }
 
 async function requireStore(repo: PartnerStoreRepository, id: string): Promise<PartnerStoreDocument> {
