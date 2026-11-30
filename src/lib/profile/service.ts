@@ -554,18 +554,24 @@ export interface ProfileServiceDeps {
   now?: () => Date;
 }
 
+/**
+ * Items a giver has paid for in any cycle that is still open and hasn't started yet
+ * (her current cycle, and any later one a gift rolled into). Not just the latest cycle:
+ * once a future cycle exists, the latest one is usually still empty, which used to
+ * unlock everything she'd been gifted.
+ */
 async function findMongoLockedPaidProductIds(userId: string): Promise<string[]> {
   const db = await getDb();
   const { packages, giftItems } = getCollections(db);
-  const openPkg = await packages.findOne(
-    { userId, status: "open" },
-    { sort: { cycleStartDate: -1 } },
-  );
-  if (!openPkg?._id) return [];
-  const gifted = await giftItems
-    .find({ packageId: openPkg._id.toHexString(), status: "gifted" })
+  const today = new Date(Date.now() + 60 * 60 * 1000).toISOString().slice(0, 10); // Lagos date
+  const openPkgs = await packages
+    .find({ userId, status: "open", cycleStartDate: { $gte: today } }, { projection: { _id: 1 } })
     .toArray();
-  return gifted.map((item) => item.productId);
+  if (openPkgs.length === 0) return [];
+  const gifted = await giftItems
+    .find({ packageId: { $in: openPkgs.map((p) => p._id.toHexString()) }, status: "gifted" })
+    .toArray();
+  return [...new Set(gifted.map((item) => item.productId))];
 }
 
 async function resolveLockedPaidProductIds(

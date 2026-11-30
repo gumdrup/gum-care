@@ -1398,7 +1398,7 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
   if (order.deliveryIncluded) {
     const claimed = await store.claimPersonalShopper(targetPackageId, order.basketId, orderId, now);
     if (claimed && (!deps.store || deps.personalShopperDeps)) {
-      await createPersonalShopperOrderOnSettlement(
+      const ps = await createPersonalShopperOrderOnSettlement(
         {
           packageId: targetPackageId,
           basketId: order.basketId,
@@ -1414,6 +1414,15 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
         },
         psDeps(deps),
       );
+      // Paid for, but no order to deliver it: never let that pass silently.
+      if (!ps.order || ps.order.basketId !== order.basketId) {
+        logGuard(deps, "personal_shopper_order_missing", { reference: order.reference, basketId: order.basketId });
+        await alertRoot(deps, "Personal Shopper paid, but no delivery order was created", [
+          `Payment ${order.reference} included Personal Shopper & Delivery for ${order.basketName} at ${order.storeName},`,
+          "but its delivery order could not be created, so the store has nothing to fulfil.",
+          "Run scripts/repair-personal-shopper-orders.mjs to create it.",
+        ]);
+      }
     }
   }
 

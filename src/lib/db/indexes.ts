@@ -21,7 +21,30 @@ export function resetIndexCacheForTests(): void {
   indexesPromise = null;
 }
 
+/**
+ * Indexes from earlier versions that now get in the way. Dropped on startup.
+ * - personal_shopper_orders_package_unique: one Personal Shopper order per CYCLE, from
+ *   before baskets. With several baskets it silently blocked every basket's order but
+ *   the first; replaced by personal_shopper_orders_package_basket_unique.
+ */
+const LEGACY_INDEXES: Array<{ collection: string; name: string }> = [
+  { collection: "personal_shopper_orders", name: "personal_shopper_orders_package_unique" },
+];
+
+async function dropLegacyIndexes(db: Db): Promise<void> {
+  for (const { collection, name } of LEGACY_INDEXES) {
+    try {
+      await db.collection(collection).dropIndex(name);
+    } catch (error) {
+      // 26 = collection doesn't exist yet, 27 = index already gone.
+      const code = (error as { code?: number }).code;
+      if (code !== 26 && code !== 27) throw error;
+    }
+  }
+}
+
 async function createAllIndexes(db: Db): Promise<void> {
+  await dropLegacyIndexes(db);
   const {
     users,
     adminAssignments,
