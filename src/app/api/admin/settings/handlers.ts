@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import {
@@ -6,13 +7,31 @@ import {
   toAuthErrorResponse,
   type AuthGuardDeps,
 } from "@/lib/auth/guard";
-import { isSettingKey, type SettingKey } from "@/lib/settings/schema";
+import type { SerializedAuditEntry } from "@/lib/settings/action-handler";
+import { isSettingKey, SETTING_METADATA, type SettingKey } from "@/lib/settings/schema";
 import {
   getRecentSettingsAuditLogs,
   getSettings,
   updateSettings,
+  type SettingsAuditEntry,
   type SettingsServiceDeps,
 } from "@/lib/settings/service";
+
+/** Label and help text per setting, so the control app needn't copy them. */
+const SETTING_LABELS = Object.fromEntries(
+  Object.values(SETTING_METADATA).map((m) => [m.key, { label: m.label, description: m.description }]),
+) as Record<SettingKey, { label: string; description: string }>;
+
+function serializeAudit(entries: SettingsAuditEntry[]): SerializedAuditEntry[] {
+  return entries.map((entry) => ({
+    id: entry.id,
+    settingKey: entry.settingKey,
+    actorEmail: entry.actorEmail,
+    changedAt: entry.changedAt.toISOString(),
+    oldValue: entry.oldValue,
+    newValue: entry.newValue,
+  }));
+}
 
 export interface SettingsRouteDeps {
   auth?: AuthGuardDeps;
@@ -30,7 +49,10 @@ export async function handleGetSettings(
       getRecentSettingsAuditLogs(25, deps.settings),
     ]);
 
-    return NextResponse.json({ settings, auditLogs }, { status: 200 });
+    return NextResponse.json(
+      { settings, auditLogs: serializeAudit(auditLogs), labels: SETTING_LABELS },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     if (isAuthorizationError(error)) {
       return toAuthErrorResponse(error);
@@ -82,13 +104,21 @@ export async function handlePatchSettings(
 
     const auditLogs = await getRecentSettingsAuditLogs(25, deps.settings);
 
+    // Same as the old admin's save action: refresh pages that render settings.
+    if (!deps.settings?.store) {
+      revalidatePath("/admin/settings");
+      revalidatePath("/admin/catalogue");
+      revalidatePath("/my-list");
+    }
+
     return NextResponse.json(
       {
         settings: result.settings,
         changedKeys: result.changedKeys,
-        auditLogs,
+        auditLogs: serializeAudit(auditLogs),
+        labels: SETTING_LABELS,
       },
-      { status: 200 },
+      { status: 200, headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
     if (isAuthorizationError(error)) {
