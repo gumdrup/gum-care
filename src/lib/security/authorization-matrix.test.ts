@@ -5,6 +5,10 @@ import { handleGetAdminEarnings } from "@/app/api/admin/earnings/handlers";
 import { handleGetAdminPackages } from "@/app/api/admin/packages/handlers";
 import { handleGetAdminPackageDetail } from "@/app/api/admin/packages/[id]/handlers";
 import { handleGetAdminPayables } from "@/app/api/admin/payables/handlers";
+import { handleGetAdminCategories } from "@/app/api/admin/categories/handlers";
+import { handleGetAdminOverview } from "@/app/api/admin/overview/handlers";
+import { handleGetProductReview } from "@/app/api/admin/product-review/handlers";
+import { handleGetReconciliation } from "@/app/api/admin/reconciliation/handlers";
 import { handleGetAdminRefunds } from "@/app/api/admin/refunds/handlers";
 import { handleGetSettings } from "@/app/api/admin/settings/handlers";
 import { handleGetAdminTeam } from "@/app/api/admin/team/handlers";
@@ -131,6 +135,101 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
     call: (role: MatrixRole) => Promise<number>;
     expected: Record<MatrixRole, number>;
   }> = [
+    {
+      name: "GET /api/admin/overview (root + support)",
+      call: async (role) =>
+        (
+          await handleGetAdminOverview({
+            guard: guardForRole(role),
+            load: async (isRoot) => ({
+              isRoot,
+              users: {
+                totalUsers: 0,
+                activeUsers24h: 0,
+                openBasketsCount: 0,
+                fundedBasketsCount: 0,
+                openBasketsFundedSumKobo: 0,
+                openBasketsTargetSumKobo: 0,
+              },
+              counts: {
+                activeStores: 0,
+                openStoreRequests: 0,
+                pendingProducts: 0,
+                openPersonalShopper: 0,
+                activePersonalShopper: 0,
+                openRefunds: 0,
+                completedRedemptions: 0,
+                storesNeedingAction: 0,
+              },
+              financials: null,
+              creditByStore: null,
+            }),
+          })
+        ).status,
+      expected: {
+        unauthenticated: 401,
+        user: 403,
+        location_admin_abuja: 200,
+        location_admin_lagos: 200,
+        root: 200,
+      },
+    },
+    {
+      name: "GET /api/admin/categories (root only)",
+      call: async (role) =>
+        (
+          await handleGetAdminCategories({
+            guard: guardForRole(role),
+            categories: {
+              store: {
+                seedIfEmpty: async () => {},
+                listAll: async () => [],
+              } as never,
+            },
+          })
+        ).status,
+      expected: {
+        unauthenticated: 401,
+        user: 403,
+        location_admin_abuja: 403,
+        location_admin_lagos: 403,
+        root: 200,
+      },
+    },
+    {
+      name: "GET /api/admin/product-review (root + support)",
+      call: async (role) =>
+        (
+          await handleGetProductReview({
+            guard: guardForRole(role),
+            load: async () => ({ products: [], stores: [], categories: [] }),
+          })
+        ).status,
+      expected: {
+        unauthenticated: 401,
+        user: 403,
+        location_admin_abuja: 200,
+        location_admin_lagos: 200,
+        root: 200,
+      },
+    },
+    {
+      name: "GET /api/admin/reconciliation (root only)",
+      call: async (role) =>
+        (
+          await handleGetReconciliation({
+            guard: guardForRole(role),
+            load: async () => ({ stores: [], pendingAdjustments: [] }),
+          })
+        ).status,
+      expected: {
+        unauthenticated: 401,
+        user: 403,
+        location_admin_abuja: 403,
+        location_admin_lagos: 403,
+        root: 200,
+      },
+    },
     {
       name: "GET /api/admin/settings (root only)",
       call: async (role) =>
