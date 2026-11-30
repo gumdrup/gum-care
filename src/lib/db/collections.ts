@@ -20,11 +20,12 @@ export const COLLECTION_NAMES = {
   wishlists: "wishlists",
   packages: "packages",
   giftItems: "gift_items",
-  careCreditEntries: "care_credit_entries",
+  /** Store-bound credit ledger: what each store owes each recipient, per cycle and kind. */
+  storeCreditEntries: "store_credit_entries",
+  auditLogs: "audit_logs",
   carePasses: "care_passes",
   carePassRedemptions: "care_pass_redemptions",
   personalShopperOrders: "personal_shopper_orders",
-  storePayouts: "store_payouts",
   orders: "orders",
   paymentEvents: "payment_events",
   refundDues: "refund_dues",
@@ -281,11 +282,40 @@ export interface GeoPoint {
   coordinates: [number, number];
 }
 
+/** Store lifecycle. Admins create `invited`; the store completes setup to reach `pending_activation`; Root activates. */
+export type PartnerStoreStatus =
+  | "invited"
+  | "pending_activation"
+  | "active"
+  | "disabled";
+
+/** Payment-provider subaccount state. A store is selectable only when `active` AND `verified`. */
+export type SubaccountStatus = "pending" | "verified" | "failed" | "disabled";
+
+/** A bank change the store submitted. The old verified details stay live until Root approves this. */
+export interface PendingBankChange {
+  bankCode: string;
+  bankName: string;
+  /** AES-256-GCM ciphertext of VendorBankDetails. */
+  bankDetailsEncrypted: string;
+  bankLast4: string;
+  resolvedAccountName: string;
+  nameMatch: boolean;
+  requestedByEmail: string;
+  requestedAt: Date;
+}
+
+export interface StoreSetupReminderState {
+  firstSentAt: Date | null;
+  secondSentAt: Date | null;
+}
+
 export interface PartnerStoreDocument {
   _id?: ObjectId;
   slug: string;
-  /** Google Place ID (or directory placeId) linking this store uniquely. */
+  /** Google Place ID of the store address (set by the store during setup). */
   placeId?: string | null;
+  /** Registered business name. Compared against the resolved bank account name on activation. */
   name: string;
   branchName: string;
   city: string;
@@ -293,14 +323,17 @@ export interface PartnerStoreDocument {
   area: string;
   countryCode: string;
   formattedAddress: string;
-  location: GeoPoint;
+  /** Null until the store completes setup with Places Autocomplete. */
+  location: GeoPoint | null;
   phone: string;
   whatsappPhone: string;
   managerEmail: string;
   /** Normalized lowercase emails allowed to operate /partner for this store. */
   staffEmails: string[];
-  /** AES-256-GCM encrypted VendorBankDetails for 100% store payouts. */
+  /** AES-256-GCM encrypted VendorBankDetails. Used only to create the payment subaccount. */
   bankDetailsEncrypted: string;
+  /** Provider bank code (e.g. "044"). Empty until the store completes setup. */
+  bankCode?: string;
   bankName: string;
   bankLast4: string;
   /** Optional per-store product slot cap override; falls back to settings.defaultStoreProductSlots. */
@@ -309,9 +342,27 @@ export interface PartnerStoreDocument {
   offersDelivery?: boolean;
   /** Optional per-store max delivery radius in km; falls back to settings.storeDiscoveryRadiusKm. */
   maxDeliveryRadiusKm?: number | null;
-  /** Optional store-specific road-adjusted delivery allowance tiers; falls back to settings.deliveryAllowanceTiers. */
-  deliveryTiersOverride?: Array<{ maxKm: number; allowanceKobo: number }> | null;
+  status: PartnerStoreStatus;
+  /** Kept in sync with `status === "active"` so existing `active: true` filters stay correct. */
   active: boolean;
+  subaccountCode: string | null;
+  subaccountStatus: SubaccountStatus;
+  subaccountFailureReason?: string | null;
+  /** Account name returned by the provider's account-resolve call. */
+  resolvedAccountName?: string | null;
+  /** Whether `resolvedAccountName` matches `name` (case-insensitive, punctuation and "Ltd" ignored). */
+  nameMatch?: boolean;
+  /** Root override of a name mismatch, with the note that justified it. */
+  nameMatchOverride?: { note: string; byEmail: string; at: Date } | null;
+  pendingBankChange?: PendingBankChange | null;
+  bankChangedAt?: Date | null;
+  invitedByEmail?: string | null;
+  invitedAt?: Date | null;
+  setupCompletedAt?: Date | null;
+  activatedAt?: Date | null;
+  setupReminders?: StoreSetupReminderState;
+  /** Set after the final setup reminder so the inviting admin can follow up. */
+  setupStalledAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -368,6 +419,9 @@ export interface WishlistItemRecord {
 export interface WishlistDocument {
   _id?: ObjectId;
   userId: string;
+  /** The one store her list is pinned to. Catalogue and prices come from this store only. */
+  storeId?: string | null;
+  storeName?: string | null;
   items: WishlistItemRecord[];
   updatedAt: Date;
 }
@@ -429,6 +483,10 @@ export interface PackageDocument {
   packagingOptionName?: string | null;
   packagingPriceKobo?: number | null;
   packagingImageUrl?: string | null;
+  /** Store this cycle is pinned to (copied from her list when the cycle is created). */
+  storeId?: string | null;
+  /** Set by the first paid gift for this cycle. Once set, the store cannot change for this cycle. */
+  storeLockedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -448,28 +506,44 @@ export interface GiftItemDocument {
   updatedAt: Date;
 }
 
-export type CareCreditEntryType =
-  | "contribution"
-  | "rollover_in"
-  | "rollover_out"
-  | "redemption"
-  | "refund_reversal";
+export type StoreCreditEntryType = "credit" | "debit" | "rollover" | "adjustment";
 
-export interface CareCreditEntryDocument {
+/** Goods credit pays only for goods; delivery credit pays only delivery fees (concierge + trip). */
+export type StoreCreditKind = "goods" | "delivery";
+
+/**
+ * One line in the store-bound credit ledger. The store already holds the money;
+ * an entry records how much that store owes the recipient. Balance is the sum of
+ * `amountKobo` over entries. There is deliberately no mutable balance field anywhere.
+ */
+export interface StoreCreditEntryDocument {
   _id?: ObjectId;
-  /** Unique idempotency key so duplicate webhooks or concurrent rollovers never double-post. */
+  /** Unique key so replayed webhooks, retries and concurrent rollovers never double-post. */
   idempotencyKey: string;
-  ownerUserId: string;
-  packageId: string;
-  cycleStartDate: string;
-  type: CareCreditEntryType;
-  /** Always positive integer kobo; direction is determined by `type`. */
+  recipientId: string;
+  storeId: string;
+  /** The cycle (package id) this entry belongs to. */
+  cycleId: string;
+  kind: StoreCreditKind;
+  type: StoreCreditEntryType;
+  /** Signed integer kobo: positive adds to her balance at this store, negative spends it. */
   amountKobo: number;
-  /** Order reference, redemption id, or paired rollover package id. */
-  sourceRef: string;
-  payerType?: OrderPayerType | null;
-  storeId?: string | null;
+  orderId?: string | null;
+  redemptionId?: string | null;
   note?: string | null;
+  actorEmail?: string | null;
+  createdAt: Date;
+}
+
+/** General audit trail for store, bank and money actions (settings keep their own log). */
+export interface AuditLogDocument {
+  _id?: ObjectId;
+  action: string;
+  entityType: "store" | "credit" | "order";
+  entityId: string;
+  actorEmail: string;
+  note: string | null;
+  details: Record<string, unknown>;
   createdAt: Date;
 }
 
@@ -501,11 +575,16 @@ export interface CarePassRedemptionDocument {
   storeId: string;
   storeName: string;
   cashierEmail: string;
+  /** Till total the cashier entered (integer kobo). */
+  tillAmountKobo: number;
+  /** Amount this redemption spends from her goods credit at this store: min(till, balance). */
   requestedAmountKobo: number;
-  /** Snapshot of recipient's available Care Credits at request time (never shown to cashier). */
+  /** Part of the till total she pays at the counter herself: till - requested. */
+  counterShortfallKobo: number;
+  /** Snapshot of her goods credit at this store at request time (never shown to cashier). */
   availableAtRequestKobo: number;
   covered: boolean;
-  /** True when recipient's curated basket stores do not include this storeId. */
+  /** Kept for the existing DTO shape; always false now that credit is store-bound. */
   crossStoreNotice: boolean;
   pinHash: string | null;
   pinSalt: string | null;
@@ -515,7 +594,6 @@ export interface CarePassRedemptionDocument {
   maxAttempts: number;
   status: CarePassRedemptionStatus;
   receiptCode: string | null;
-  payoutId: string | null;
   expiresAt: Date;
   completedAt: Date | null;
   createdAt: Date;
@@ -530,14 +608,19 @@ export type PersonalShopperOrderStatus =
   | "out_for_delivery"
   | "delivered";
 
-export interface PersonalShopperPendingTopUp {
+/** A dispatch whose delivery cost exceeded her delivery credit. She pays the gap before the store is alerted. */
+export interface PersonalShopperPendingShortfall {
   reference: string;
-  deltaKobo: number;
+  /** Amount she pays: delivery due minus delivery credit (integer kobo, 100% to the store). */
+  amountKobo: number;
+  /** Delivery cost recomputed at dispatch for this address (integer kobo). */
+  deliveryCostKobo: number;
   deliveryAddress: string;
   deliveryArea: string;
   deliveryCity: string;
   distanceKm: number;
-  newDeliveryAllowanceKobo: number;
+  customLocationUsed: boolean;
+  closeCycleEarly: boolean;
   createdAt: Date;
 }
 
@@ -548,8 +631,15 @@ export interface RiderFareAdjustmentRecord {
   actualFareKobo: number;
   /** Requested top-up capped by settings.riderFareAdjustmentCapKobo (integer kobo). */
   requestedTopUpKobo: number;
-  /** Approved top-up added to store payout (integer kobo, null until approved). */
+  /** Approved top-up (integer kobo, null until approved). 100% belongs to the store. */
   approvedTopUpKobo: number | null;
+  /** Part of the approved top-up drawn from her delivery credit at this store. */
+  creditSpentKobo?: number;
+  /** Part of the approved top-up she still owes (paid through a split checkout). */
+  outstandingKobo?: number;
+  /** Provider reference of the checkout that settles `outstandingKobo`, once started. */
+  outstandingReference?: string | null;
+  outstandingPaidAt?: Date | null;
   /** Uploaded Bolt/inDrive/rider receipt screenshot URL. */
   receiptPhotoUrl: string;
   note?: string | null;
@@ -569,7 +659,7 @@ export interface PersonalShopperOrderDocument {
   ownerUserId: string;
   recipientName: string;
   recipientPhone: string;
-  /** Verified WhatsApp phone (null when opted out; undefined on legacy orders). */
+  /** Verified WhatsApp phone (null when opted out). */
   recipientWhatsappPhone?: string | null;
   deliveryAddress: string;
   deliveryArea: string;
@@ -579,16 +669,21 @@ export interface PersonalShopperOrderDocument {
   distanceKm: number;
   paidOrderReference: string;
   payerType: OrderPayerType;
-  /** Snapshot of Personal Shopper fee paid (integer kobo, e.g. ₦20,000). */
+  /** Delivery credit written at payment: concierge fee + quoted delivery cost (integer kobo). */
   feePaidKobo: number;
-  /** Snapshot of partner store concierge incentive (integer kobo, e.g. ₦5,000). */
+  /** Concierge fee locked at payment from her list total at that time. Never recomputed. */
   conciergeFeeKobo: number;
-  /** Snapshot of distance-tiered flat delivery allowance (integer kobo). */
-  deliveryAllowanceKobo: number;
-  /** Optional receipt-backed rider fare top-up when actual Bolt/inDrive fare exceeded allowance. */
+  /** Store's 75% of the concierge fee (integer kobo). */
+  storeConciergeShareKobo: number;
+  /** Delivery cost quoted at payment (integer kobo). */
+  quotedDeliveryCostKobo: number;
+  /** Delivery cost recomputed at dispatch from the real distance (integer kobo, null until dispatch). */
+  dispatchDeliveryCostKobo: number | null;
+  /** Delivery credit spent at dispatch: concierge fee + dispatch delivery cost (integer kobo). */
+  deliveryCreditSpentKobo: number;
+  /** Optional receipt-backed rider fare top-up when the actual fare exceeded the delivery cost. */
   riderAdjustment?: RiderFareAdjustmentRecord | null;
-  /** Pending one-off address top-up awaiting Bachs payment confirmation before dispatch. */
-  pendingTopUp?: PersonalShopperPendingTopUp | null;
+  pendingShortfall?: PersonalShopperPendingShortfall | null;
   /** True when recipient chose a one-off drop-off address different from her saved home address. */
   customLocationUsed?: boolean;
   /** Timestamp when recipient initiated dispatch to the partner store (starts 20-min timer). */
@@ -603,8 +698,6 @@ export interface PersonalShopperOrderDocument {
   tillReceiptPhotoUrl: string | null;
   outForDeliveryAt: Date | null;
   deliveredAt: Date | null;
-  /** Linked StorePayoutDocument ID once concierge fee + delivery allowance are settled. */
-  payoutId: string | null;
   alertSentAt: Date | null;
   alertChannels: string[];
   /** Set when Layer 3 cron escalates an order unclaimed past 20 minutes. */
@@ -613,28 +706,13 @@ export interface PersonalShopperOrderDocument {
   updatedAt: Date;
 }
 
-export interface StorePayoutDocument {
-  _id?: ObjectId;
-  storeId: string;
-  storeName: string;
-  bankName: string;
-  bankLast4: string;
-  redemptionIds: string[];
-  /** Delivered Personal Shopper order IDs settled in this payout batch (concierge + delivery allowance). */
-  personalShopperOrderIds?: string[];
-  /** Concierge + delivery allowance subtotal inside totalAmountKobo (integer kobo). */
-  conciergeAllowanceTotalKobo?: number;
-  /** 100% of redeemed retail spend + completed Personal Shopper concierge/delivery payouts in integer kobo. */
-  totalAmountKobo: number;
-  bankTransferReference: string;
-  paidByEmail: string;
-  paidAt: Date;
-  createdAt: Date;
-}
-
 export type OrderStatus = "pending" | "paid" | "failed" | "needs_review";
-export type OrderLineStatus = "pending" | "gifted" | "refund_due" | "rolled";
+/** `credited`: the slot went to another giver, but the money still became credit at the store. */
+export type OrderLineStatus = "pending" | "gifted" | "credited";
 export type OrderPayerType = "giver" | "owner";
+
+/** What the order pays for. Every kind is a split payment to the pinned store's subaccount. */
+export type OrderKind = "gift" | "delivery_shortfall" | "rider_topup";
 
 export interface OrderLine {
   productId: string;
@@ -643,27 +721,42 @@ export interface OrderLine {
   brandName?: string | null;
   name: string;
   priceKobo: number;
-  serviceFeeKobo: number;
   status: OrderLineStatus;
   packageId: string;
 }
 
+/** Line breakdown computed on the server and frozen on the order. */
+export interface OrderLineBreakdown {
+  goodsKobo: number;
+  conciergeFeeKobo: number;
+  conciergeStoreShareKobo: number;
+  deliveryCostKobo: number;
+  serviceChargeKobo: number;
+  totalKobo: number;
+  storeShareKobo: number;
+  gumdrupShareKobo: number;
+}
+
+export type FeeBearer = "gumdrup" | "giver";
+
+/** Exactly what the provider was told: one flat split to one subaccount. */
+export interface OrderSplitSnapshot {
+  subaccountCode: string;
+  storeShareKobo: number;
+  feeBearer: FeeBearer;
+}
+
 /** Settings values the order was charged under, so later setting changes never alter it. */
 export interface OrderFeeSnapshot {
-  /** Care Credits service charge % in effect at checkout time. */
-  serviceFeePercent?: number;
-  /** Minimum service charge floor (kobo) in effect at checkout time. */
-  serviceFeeMinKobo?: number;
-  serviceFeeTiers: {
-    firstTierLimitKobo: number;
-    firstTierRatePercent: number;
-    aboveTierRatePercent: number;
-    roundingStepKobo: number;
-  };
-  deliveryFeeKobo: number;
-  packagingFeeKobo?: number;
-  packagingOptionId?: string | null;
-  packagingOptionName?: string | null;
+  serviceFeePercent: number;
+  serviceFeeMinKobo: number;
+  conciergePercent: number;
+  conciergeStoreSharePercent: number;
+  conciergeMinKobo: number;
+  conciergeMaxKobo: number;
+  deliveryBaseKobo: number;
+  deliveryPerStepKobo: number;
+  deliveryStepKm: number;
   itemsPerBasket: number;
   holdMinutes: number;
   paymentHoldMinutes: number;
@@ -672,8 +765,12 @@ export interface OrderFeeSnapshot {
 export interface OrderDocument {
   _id?: ObjectId;
   reference: string;
+  kind: OrderKind;
   packageId: string;
   ownerUserId: string;
+  /** The store whose subaccount receives `storeShareKobo`, and where her credit is redeemable. */
+  storeId: string;
+  storeName: string;
   payerType: OrderPayerType;
   status: OrderStatus;
   holdToken: string;
@@ -687,40 +784,24 @@ export interface OrderDocument {
     email: string;
   };
   lines: OrderLine[];
-  itemsSubtotalKobo: number;
-  serviceFeeKobo: number;
-  deliveryFeeKobo: number;
-  deliveryIncluded: boolean;
-  packagingFeeKobo?: number;
-  packagingIncluded?: boolean;
-  packagingOptionId?: string | null;
-  packagingOptionName?: string | null;
-  packagingImageUrl?: string | null;
-  personalShopperIncluded?: boolean;
-  /** Combined Personal Shopper upgrade paid (concierge + delivery, integer kobo). */
-  personalShopperFeeKobo?: number;
-  /** Customer-facing concierge line snapshotted at checkout (integer kobo). */
-  personalShopperConciergeFeeKobo?: number;
-  /** Store's proportional share of concierge snapshotted at checkout (integer kobo). */
-  personalShopperStoreConciergeKobo?: number;
-  /** Distance-based doorstep delivery fee snapshotted at checkout (100% pass-through to store, integer kobo). */
-  personalShopperDeliveryFeeKobo?: number;
-  personalShopperStoreId?: string | null;
-  personalShopperStoreName?: string | null;
-  /** Set on one-off delivery-address top-up orders linked to an existing PersonalShopperOrder. */
-  personalShopperTopUpOrderId?: string | null;
-  personalShopperTopUpDeltaKobo?: number;
+  itemSubtotalKobo: number;
+  serviceChargeKobo: number;
+  storeShareKobo: number;
   totalKobo: number;
-  /** Immutable actual product cost / Care Credits liability at checkout time (integer kobo). */
-  actualProductCostKobo?: number;
-  /** Exact gross amount confirmed paid by the payment processor webhook (integer kobo). */
-  paidAmountKobo?: number | null;
-  /** Exact processor/gateway fee reported by Bachs on settlement (integer kobo). */
-  processorChargeKobo?: number | null;
-  /** Net cash received after processor charge: paidAmountKobo - processorChargeKobo (integer kobo). */
-  netSettledKobo?: number | null;
-  /** Payment processor's charge/transaction identifier recorded at settlement. */
-  providerPaymentId?: string | null;
+  /** True when concierge + delivery lines were bought in this checkout. */
+  deliveryIncluded: boolean;
+  lineBreakdown: OrderLineBreakdown;
+  splitSnapshot: OrderSplitSnapshot;
+  /** Linked Personal Shopper order for delivery_shortfall / rider_topup orders. */
+  personalShopperOrderId?: string | null;
+  /** Gumdrup's revenue from this order (service charge + its concierge share), recorded on settlement. */
+  gumdrupRevenueKobo: number | null;
+  /** Exact gross amount confirmed paid by the payment provider (integer kobo). */
+  paidAmountKobo: number | null;
+  /** Processor fee reported by the provider (integer kobo). */
+  processorChargeKobo: number | null;
+  /** Provider's transaction identifier recorded at settlement (used for refunds/reconciliation). */
+  providerReference: string | null;
   snapshot: OrderFeeSnapshot;
   reminderConsent: {
     given: boolean;
@@ -742,13 +823,9 @@ export interface PaymentEventDocument {
   receivedAt: Date;
 }
 
-export type RefundDueKind =
-  | "item_unavailable"
-  | "delivery_not_needed"
-  | "packaging_not_needed"
-  | "personal_shopper_already_covered"
-  | "amount_mismatch";
-export type RefundDueStatus = "due" | "rolled" | "refunded";
+/** Only payments whose amount differs from the order are flagged. Every other paid amount becomes store credit. */
+export type RefundDueKind = "amount_mismatch";
+export type RefundDueStatus = "due" | "refunded";
 
 export interface RefundDueDocument {
   _id?: ObjectId;
@@ -924,11 +1001,11 @@ export function getCollections(db: Db): {
   wishlists: Collection<WishlistDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
-  careCreditEntries: Collection<CareCreditEntryDocument>;
+  storeCreditEntries: Collection<StoreCreditEntryDocument>;
+  auditLogs: Collection<AuditLogDocument>;
   carePasses: Collection<CarePassDocument>;
   carePassRedemptions: Collection<CarePassRedemptionDocument>;
   personalShopperOrders: Collection<PersonalShopperOrderDocument>;
-  storePayouts: Collection<StorePayoutDocument>;
   orders: Collection<OrderDocument>;
   paymentEvents: Collection<PaymentEventDocument>;
   refundDues: Collection<RefundDueDocument>;
@@ -987,18 +1064,16 @@ export function getCollections(db: Db): {
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),
     giftItems: db.collection<GiftItemDocument>(COLLECTION_NAMES.giftItems),
-    careCreditEntries: db.collection<CareCreditEntryDocument>(
-      COLLECTION_NAMES.careCreditEntries,
+    storeCreditEntries: db.collection<StoreCreditEntryDocument>(
+      COLLECTION_NAMES.storeCreditEntries,
     ),
+    auditLogs: db.collection<AuditLogDocument>(COLLECTION_NAMES.auditLogs),
     carePasses: db.collection<CarePassDocument>(COLLECTION_NAMES.carePasses),
     carePassRedemptions: db.collection<CarePassRedemptionDocument>(
       COLLECTION_NAMES.carePassRedemptions,
     ),
     personalShopperOrders: db.collection<PersonalShopperOrderDocument>(
       COLLECTION_NAMES.personalShopperOrders,
-    ),
-    storePayouts: db.collection<StorePayoutDocument>(
-      COLLECTION_NAMES.storePayouts,
     ),
     orders: db.collection<OrderDocument>(COLLECTION_NAMES.orders),
     paymentEvents: db.collection<PaymentEventDocument>(

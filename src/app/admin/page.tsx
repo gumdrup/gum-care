@@ -2,7 +2,7 @@ import Link from "next/link";
 import { forbidden } from "next/navigation";
 import { getAdminFinancialOverview } from "@/lib/admin/overview";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
-import { listAllStorePayoutsForAdmin } from "@/lib/care-pass/payouts";
+import { listStoreReconciliation } from "@/lib/reconciliation/service";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
 import { formatKobo } from "@/lib/money";
@@ -52,7 +52,8 @@ export default async function AdminOverviewPage() {
     activePersonalShopperCount,
     openRefundsCount,
     completedRedemptionsCount,
-    payoutsOverview,
+    reconciliation,
+    storesNeedingActionCount,
   ] = await Promise.all([
     getAdminFinancialOverview({ includeFinancials: isRoot }),
     partnerStores.countDocuments({ active: true }),
@@ -64,19 +65,17 @@ export default async function AdminOverviewPage() {
     }),
     refundDues.countDocuments({ status: "due" }),
     carePassRedemptions.countDocuments({ status: "completed" }),
-    isRoot
-      ? listAllStorePayoutsForAdmin()
-      : Promise.resolve({ pendingGroups: [], settledPayouts: [] }),
+    isRoot ? listStoreReconciliation() : Promise.resolve([]),
+    partnerStores.countDocuments({
+      $or: [
+        { status: "pending_activation" },
+        { pendingBankChange: { $ne: null }, status: "active" },
+        { status: "invited", setupStalledAt: { $ne: null } },
+      ],
+    }),
   ]);
 
-  const pendingPayoutTotalKobo = payoutsOverview.pendingGroups.reduce(
-    (sum, g) => sum + g.pendingTotalKobo,
-    0,
-  );
-  const settledPayoutTotalKobo = payoutsOverview.settledPayouts.reduce(
-    (sum, b) => sum + b.totalAmountKobo,
-    0,
-  );
+  const storesByOutstanding = [...reconciliation].sort((a, b) => b.outstandingCreditKobo - a.outstandingCreditKobo);
   const activePct =
     overview.totalUsers > 0
       ? Math.round((overview.activeUsers24h / overview.totalUsers) * 100)
@@ -108,13 +107,13 @@ export default async function AdminOverviewPage() {
       href: "/admin/refunds",
     });
   }
-  if (isRoot && payoutsOverview.pendingGroups.length > 0) {
+  if (isRoot && storesNeedingActionCount > 0) {
     actionQueue.push({
-      key: "payouts",
-      label: "Pending store payouts",
-      value: formatKobo(pendingPayoutTotalKobo),
-      hint: `Settle ${payoutsOverview.pendingGroups.length} ${payoutsOverview.pendingGroups.length === 1 ? "store" : "stores"} →`,
-      href: "/admin/payouts",
+      key: "stores-action",
+      label: "Stores needing your action",
+      value: String(storesNeedingActionCount),
+      hint: "Activate, approve bank changes, or follow up →",
+      href: "/admin/stores",
     });
   }
   if (isRoot && openStoreRequestsCount > 0) {
@@ -145,15 +144,15 @@ export default async function AdminOverviewPage() {
         },
         {
           href: "/admin/payouts",
-          title: "Store Payouts",
-          description: "Settle 100% till spend & concierge allowances",
-          badgeText: `${payoutsOverview.pendingGroups.length} due`,
-          badgeWarn: payoutsOverview.pendingGroups.length > 0,
+          title: "Reconciliation",
+          description: "Gifts settled, credit redeemed and credit owed per store",
+          badgeText: `${reconciliation.length} stores`,
+          badgeWarn: false,
         },
         {
           href: "/admin/refunds",
           title: "Refunds",
-          description: "Process held-item or payment refunds cleanly",
+          description: "Manual refunds and payment mismatches",
           badgeText: `${openRefundsCount} open`,
           badgeWarn: openRefundsCount > 0,
         },
@@ -343,7 +342,7 @@ export default async function AdminOverviewPage() {
           <div className={styles.kpiGrid}>
             <article className={styles.kpiCard}>
               <div className={styles.kpiCardHead}>
-                <span className={styles.kpiLabel}>Paid amount (Bachs)</span>
+                <span className={styles.kpiLabel}>Paid by givers</span>
                 <span className={styles.kpiIconBox} aria-hidden="true">
                   <svg
                     width="18"
@@ -372,7 +371,7 @@ export default async function AdminOverviewPage() {
 
             <article className={styles.kpiCard}>
               <div className={styles.kpiCardHead}>
-                <span className={styles.kpiLabel}>Actual product cost</span>
+                <span className={styles.kpiLabel}>Split straight to stores</span>
                 <span className={styles.kpiIconBox} aria-hidden="true">
                   <svg
                     width="18"
@@ -391,12 +390,11 @@ export default async function AdminOverviewPage() {
                 </span>
               </div>
               <strong className={styles.kpiValue}>
-                {formatKobo(overview.actualProductCostKobo)}
+                {formatKobo(overview.storeShareSettledKobo)}
               </strong>
               <span className={styles.statMeta}>
-                100% Care Credits · {completedRedemptionsCount} in-store sales ·{" "}
-                {formatKobo(overview.personalShopperStoreCostKobo)} concierge
-                payouts
+                {formatKobo(overview.outstandingCreditKobo)} still owed to customers ·{" "}
+                {completedRedemptionsCount} in-store redemptions
               </span>
             </article>
 
@@ -425,13 +423,13 @@ export default async function AdminOverviewPage() {
                 {formatKobo(overview.processorChargeKobo)}
               </strong>
               <span className={styles.statMeta}>
-                Net settled by Bachs: {formatKobo(overview.netSettledKobo)}
+                Paid from Gumdrup&apos;s share of each split
               </span>
             </article>
 
             <article className={styles.kpiCard}>
               <div className={styles.kpiCardHead}>
-                <span className={styles.kpiLabel}>Net profit &amp; / basket</span>
+                <span className={styles.kpiLabel}>Net revenue &amp; / basket</span>
                 <span className={styles.kpiIconBox} aria-hidden="true">
                   <svg
                     width="18"
@@ -449,13 +447,14 @@ export default async function AdminOverviewPage() {
                 </span>
               </div>
               <strong className={styles.kpiValue}>
-                {formatSignedKobo(overview.netProfitKobo)}
+                {formatSignedKobo(overview.netRevenueKobo)}
               </strong>
               <span className={styles.statMeta}>
                 <strong>
-                  {formatSignedKobo(overview.avgProfitPerBasketKobo)} / basket
+                  {formatSignedKobo(overview.avgNetRevenuePerBasketKobo)} / basket
                 </strong>{" "}
-                · {formatKobo(overview.serviceFeeCapturedKobo)} checkout fees
+                · {formatKobo(overview.serviceChargeKobo)} service ·{" "}
+                {formatKobo(overview.conciergeRevenueKobo)} concierge
               </span>
             </article>
           </div>
@@ -559,7 +558,7 @@ export default async function AdminOverviewPage() {
           {isRoot ? (
             <article className={styles.kpiCard}>
               <div className={styles.kpiCardHead}>
-                <span className={styles.kpiLabel}>Pending store payouts</span>
+                <span className={styles.kpiLabel}>Credit owed to customers</span>
                 <span className={styles.kpiIconBox} aria-hidden="true">
                   <svg
                     width="18"
@@ -577,14 +576,10 @@ export default async function AdminOverviewPage() {
                 </span>
               </div>
               <strong className={styles.kpiValue}>
-                {formatKobo(pendingPayoutTotalKobo)}
+                {formatKobo(overview.outstandingCreditKobo)}
               </strong>
               <span className={styles.statMeta}>
-                {formatKobo(settledPayoutTotalKobo)} settled across{" "}
-                {payoutsOverview.settledPayouts.length}{" "}
-                {payoutsOverview.settledPayouts.length === 1
-                  ? "batch"
-                  : "batches"}
+                Held by {reconciliation.length} {reconciliation.length === 1 ? "store" : "stores"} · nothing to pay out
               </span>
             </article>
           ) : (
@@ -632,8 +627,8 @@ export default async function AdminOverviewPage() {
 
         {actionQueue.length === 0 ? (
           <p className={styles.allClearText}>
-            All queues are clear right now — no pending product approvals, open
-            refunds, or unsettled payouts.
+            All queues are clear right now: no product approvals, refunds, or
+            stores waiting on you.
           </p>
         ) : (
           <div className={styles.actionItems}>
@@ -656,85 +651,34 @@ export default async function AdminOverviewPage() {
         <section className={styles.panelCard}>
           <div className={styles.sectionHeaderRow}>
             <div>
-              <h2 className={styles.sectionHeading}>
-                Stores awaiting payout ({payoutsOverview.pendingGroups.length})
-              </h2>
+              <h2 className={styles.sectionHeading}>Credit owed by store</h2>
               <p className={styles.sectionSubtext}>
-                {formatKobo(pendingPayoutTotalKobo)} pending ·{" "}
-                {formatKobo(settledPayoutTotalKobo)} settled across{" "}
-                {payoutsOverview.settledPayouts.length}{" "}
-                {payoutsOverview.settledPayouts.length === 1
-                  ? "batch"
-                  : "batches"}{" "}
-                · {openPersonalShopperCount + activePersonalShopperCount} active
-                Personal Shopper{" "}
-                {openPersonalShopperCount + activePersonalShopperCount === 1
-                  ? "order"
-                  : "orders"}
+                Stores are paid at payment, so there are no payouts. This is the credit each store
+                still owes customers · {openPersonalShopperCount + activePersonalShopperCount} active
+                Personal Shopper {openPersonalShopperCount + activePersonalShopperCount === 1 ? "order" : "orders"}
               </p>
             </div>
             <Link href="/admin/payouts" className={styles.inlineLink}>
-              Open payouts →
+              Open reconciliation →
             </Link>
           </div>
 
-          {payoutsOverview.pendingGroups.length === 0 ? (
-            <p className={styles.emptyNote}>
-              Every store with completed Care Pass sales or Personal Shopper
-              deliveries is settled.
-            </p>
+          {storesByOutstanding.length === 0 ? (
+            <p className={styles.emptyNote}>No store has taken a payment yet.</p>
           ) : (
-            <>
-              <div className={styles.mobileRowList}>
-                {payoutsOverview.pendingGroups.slice(0, 6).map((group) => (
-                  <div key={group.storeId} className={styles.mobileRowCard}>
-                    <div className={styles.mobileRowTop}>
-                      <strong>{group.storeName}</strong>
-                      <strong>{formatKobo(group.pendingTotalKobo)}</strong>
-                    </div>
-                    <span className={styles.statMeta}>
-                      {group.pendingCount} sales · {group.pendingDeliveryCount}{" "}
-                      deliveries · {group.bankName} ••••{group.bankLast4}
-                    </span>
+            <div className={styles.mobileRowList}>
+              {storesByOutstanding.slice(0, 6).map((store) => (
+                <div key={store.storeId} className={styles.mobileRowCard}>
+                  <div className={styles.mobileRowTop}>
+                    <strong>{store.storeName}</strong>
+                    <strong>{formatKobo(store.outstandingCreditKobo)}</strong>
                   </div>
-                ))}
-              </div>
-
-              <div className={styles.desktopTableWrap}>
-                <table className={styles.dataTable}>
-                  <thead>
-                    <tr>
-                      <th>Partner store</th>
-                      <th>Activity</th>
-                      <th>Bank</th>
-                      <th className={styles.numCell}>Amount due</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payoutsOverview.pendingGroups.slice(0, 6).map((group) => (
-                      <tr key={group.storeId}>
-                        <td>
-                          <strong>{group.storeName}</strong>
-                        </td>
-                        <td>
-                          {group.pendingCount}{" "}
-                          {group.pendingCount === 1 ? "sale" : "sales"}
-                          {group.pendingDeliveryCount > 0
-                            ? ` · ${group.pendingDeliveryCount} ${group.pendingDeliveryCount === 1 ? "delivery" : "deliveries"}`
-                            : ""}
-                        </td>
-                        <td>
-                          {group.bankName} ••••{group.bankLast4}
-                        </td>
-                        <td className={styles.numCell}>
-                          <strong>{formatKobo(group.pendingTotalKobo)}</strong>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
+                  <span className={styles.statMeta}>
+                    {formatKobo(store.giftsSettledKobo)} settled · {formatKobo(store.creditRedeemedKobo)} redeemed
+                  </span>
+                </div>
+              ))}
+            </div>
           )}
         </section>
       )}

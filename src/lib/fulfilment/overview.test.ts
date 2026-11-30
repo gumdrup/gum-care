@@ -76,6 +76,18 @@ function makeVendor(overrides: Partial<VendorDocument>): VendorDocument {
   };
 }
 
+
+const breakdown = (deliveryCostKobo: number) => ({
+  goodsKobo: 0,
+  conciergeFeeKobo: 0,
+  conciergeStoreShareKobo: 0,
+  deliveryCostKobo,
+  serviceChargeKobo: 0,
+  totalKobo: 0,
+  storeShareKobo: 0,
+  gumdrupShareKobo: 0,
+});
+
 describe("parseOverviewDateRange", () => {
   it("defaults to 30d ending today", () => {
     const r = parseOverviewDateRange({}, NOW);
@@ -151,8 +163,8 @@ describe("getAdminOverviewStats", () => {
         {
           payerType: "giver",
           totalKobo: 1_200_000,
-          serviceFeeKobo: 120_000,
-          deliveryFeeKobo: 150_000,
+          serviceChargeKobo: 120_000,
+          lineBreakdown: breakdown(150_000),
           giver: {
             displayName: "Tunde",
             anonymous: false,
@@ -165,8 +177,8 @@ describe("getAdminOverviewStats", () => {
         {
           payerType: "giver",
           totalKobo: 800_000,
-          serviceFeeKobo: 80_000,
-          deliveryFeeKobo: 0,
+          serviceChargeKobo: 80_000,
+          lineBreakdown: breakdown(0),
           giver: {
             displayName: "Tunde",
             anonymous: false,
@@ -179,8 +191,8 @@ describe("getAdminOverviewStats", () => {
         {
           payerType: "owner",
           totalKobo: 500_000,
-          serviceFeeKobo: 50_000,
-          deliveryFeeKobo: 150_000,
+          serviceChargeKobo: 50_000,
+          lineBreakdown: breakdown(150_000),
           giver: {
             displayName: "Ada",
             anonymous: false,
@@ -194,8 +206,8 @@ describe("getAdminOverviewStats", () => {
         {
           payerType: "giver",
           totalKobo: 900_000,
-          serviceFeeKobo: 90_000,
-          deliveryFeeKobo: 150_000,
+          serviceChargeKobo: 90_000,
+          lineBreakdown: breakdown(150_000),
           giver: {
             displayName: "Old",
             anonymous: false,

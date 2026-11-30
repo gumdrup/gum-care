@@ -88,7 +88,7 @@ export default async function RefundPolicyPage() {
           </h2>
           <p className={styles.prose}>
             Approved refunds are processed back to your original payment method
-            through our payment partner (Bachs) within{" "}
+            through our payment partner (Flutterwave) within{" "}
             <strong>5–7 business days</strong>. Bank processing times may vary
             slightly depending on your card issuer or Nigerian bank.
           </p>

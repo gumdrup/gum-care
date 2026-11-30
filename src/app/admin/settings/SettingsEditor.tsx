@@ -3,7 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatKobo, koboToNaira, nairaToKobo } from "@/lib/money";
-import { computePersonalShopperPricing } from "@/lib/pricing/fees";
+import { computeConciergeFee } from "@/lib/pricing/fees";
 import {
   SETTING_METADATA,
   type AppSettings,
@@ -17,11 +17,6 @@ interface SettingsEditorProps {
   initialAuditLogs: SerializedAuditEntry[];
 }
 
-interface DeliveryTierDraft {
-  maxKm: string;
-  allowanceNaira: string;
-}
-
 interface FormDraft {
   serviceFeePercent: string;
   serviceFeeMinNaira: string;
@@ -29,7 +24,12 @@ interface FormDraft {
   personalShopperStoreSharePercent: string;
   personalShopperConciergeMinNaira: string;
   personalShopperConciergeMaxNaira: string;
-  deliveryAllowanceTiers: DeliveryTierDraft[];
+  deliveryBaseNaira: string;
+  deliveryPerStepNaira: string;
+  deliveryStepKm: string;
+  processingFeePaidBy: AppSettings["processingFeePaidBy"];
+  storeSetupReminderFirstDays: string;
+  storeSetupReminderSecondDays: string;
   riderFareAdjustmentCapNaira: string;
   defaultStoreProductSlots: string;
   storeDiscoveryRadiusKm: string;
@@ -59,10 +59,12 @@ function toDraft(settings: AppSettings): FormDraft {
     personalShopperConciergeMaxNaira: String(
       koboToNaira(settings.personalShopperConciergeMaxKobo),
     ),
-    deliveryAllowanceTiers: settings.deliveryAllowanceTiers.map((tier) => ({
-      maxKm: String(tier.maxKm),
-      allowanceNaira: String(koboToNaira(tier.allowanceKobo)),
-    })),
+    deliveryBaseNaira: String(koboToNaira(settings.deliveryBaseKobo)),
+    deliveryPerStepNaira: String(koboToNaira(settings.deliveryPerStepKobo)),
+    deliveryStepKm: String(settings.deliveryStepKm),
+    processingFeePaidBy: settings.processingFeePaidBy,
+    storeSetupReminderFirstDays: String(settings.storeSetupReminderFirstDays),
+    storeSetupReminderSecondDays: String(settings.storeSetupReminderSecondDays),
     riderFareAdjustmentCapNaira: String(
       koboToNaira(settings.riderFareAdjustmentCapKobo),
     ),
@@ -88,12 +90,11 @@ function toDraft(settings: AppSettings): FormDraft {
 function formatAuditValue(key: SettingKey, value: unknown): string {
   if (
     (key === "serviceFeeMinKobo" ||
-      key === "personalShopperFeeKobo" ||
-      key === "storeConciergeFeeKobo" ||
       key === "personalShopperConciergeMinKobo" ||
       key === "personalShopperConciergeMaxKobo" ||
       key === "riderFareAdjustmentCapKobo" ||
-      key === "deliveryFeePerZoneKobo") &&
+      key === "deliveryBaseKobo" ||
+      key === "deliveryPerStepKobo") &&
     typeof value === "number"
   ) {
     return formatKobo(value);
@@ -109,19 +110,11 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
   if (key === "storeDiscoveryRadiusKm" && typeof value === "number") {
     return `${value} km`;
   }
-  if (key === "deliveryAllowanceTiers" && Array.isArray(value)) {
-    return value
-      .map((entry) => {
-        const tier = entry as { maxKm?: number; allowanceKobo?: number };
-        if (
-          typeof tier.maxKm === "number" &&
-          typeof tier.allowanceKobo === "number"
-        ) {
-          return `≤${tier.maxKm} km: ${formatKobo(tier.allowanceKobo)}`;
-        }
-        return JSON.stringify(entry);
-      })
-      .join(" · ");
+  if (key === "deliveryStepKm" && typeof value === "number") {
+    return `${value} km`;
+  }
+  if (key === "processingFeePaidBy") {
+    return value === "giver" ? "Giver" : "Gumdrup";
   }
   if (key === "headerImageMaxSizeBytes" && typeof value === "number") {
     return `${(value / (1024 * 1024)).toFixed(2)} MB`;
@@ -184,15 +177,8 @@ export function SettingsEditor({
     const riderAdjustmentCapNaira = parseNumberField(
       draft.riderFareAdjustmentCapNaira,
     );
-    const parsedDeliveryTiers = draft.deliveryAllowanceTiers.map((tier) => {
-      const allowanceNaira = parseNumberField(tier.allowanceNaira);
-      return {
-        maxKm: parseNumberField(tier.maxKm),
-        allowanceKobo: Number.isFinite(allowanceNaira)
-          ? nairaToKobo(allowanceNaira)
-          : Number.NaN,
-      };
-    });
+    const deliveryBaseNaira = parseNumberField(draft.deliveryBaseNaira);
+    const deliveryPerStepNaira = parseNumberField(draft.deliveryPerStepNaira);
 
     const patch: Partial<Record<SettingKey, unknown>> = {
       serviceFeePercent: parseNumberField(draft.serviceFeePercent),
@@ -211,7 +197,12 @@ export function SettingsEditor({
       personalShopperConciergeMaxKobo: Number.isFinite(conciergeMaxNaira)
         ? nairaToKobo(conciergeMaxNaira)
         : Number.NaN,
-      deliveryAllowanceTiers: parsedDeliveryTiers,
+      deliveryBaseKobo: Number.isFinite(deliveryBaseNaira) ? nairaToKobo(deliveryBaseNaira) : Number.NaN,
+      deliveryPerStepKobo: Number.isFinite(deliveryPerStepNaira) ? nairaToKobo(deliveryPerStepNaira) : Number.NaN,
+      deliveryStepKm: parseNumberField(draft.deliveryStepKm),
+      processingFeePaidBy: draft.processingFeePaidBy,
+      storeSetupReminderFirstDays: parseNumberField(draft.storeSetupReminderFirstDays),
+      storeSetupReminderSecondDays: parseNumberField(draft.storeSetupReminderSecondDays),
       riderFareAdjustmentCapKobo: Number.isFinite(riderAdjustmentCapNaira)
         ? nairaToKobo(riderAdjustmentCapNaira)
         : Number.NaN,
@@ -272,7 +263,7 @@ export function SettingsEditor({
       >
         {(
           [
-            { id: "pricing", label: "Pricing & Payouts" },
+            { id: "pricing", label: "Pricing" },
             { id: "stores", label: "Stores & Baskets" },
             { id: "cycle", label: "Cycle & Limits" },
             { id: "audit", label: `Audit Log (${auditLogs.length})` },
@@ -298,11 +289,11 @@ export function SettingsEditor({
           {activeTab === "pricing" && (
             <div className={styles.stack}>
               <div className={styles.cardsGrid}>
-                {/* Care Credits Pricing */}
+                {/* Service charge */}
                 <section className={styles.card}>
                   <div className={styles.cardHeader}>
                     <h2 className={styles.cardTitle}>
-                      Care Credits service charge
+                      Service charge
                     </h2>
                     <span className={styles.appliesTag}>New contributions</span>
                   </div>
@@ -351,7 +342,7 @@ export function SettingsEditor({
                   </div>
                 </section>
 
-                {/* Personal Shopper & Concierge Payouts */}
+                {/* Personal Shopper concierge */}
                 <section className={styles.card}>
                   <div className={styles.cardHeader}>
                     <h2 className={styles.cardTitle}>
@@ -482,25 +473,15 @@ export function SettingsEditor({
                     }
                     const minKobo = nairaToKobo(minN);
                     const maxKobo = nairaToKobo(maxN);
-                    const floorPreview = computePersonalShopperPricing({
-                      basketTotalKobo: 0,
+                    const rule = {
                       conciergePercent: totalPct,
                       storeSharePercent: storePct,
-                      minConciergeKobo: minKobo,
-                      maxConciergeKobo: maxKobo,
-                      deliveryFeeKobo: 0,
-                    });
+                      minKobo,
+                      maxKobo,
+                    };
+                    const floorPreview = computeConciergeFee(0, rule);
                     const capPreview =
-                      maxKobo > 0
-                        ? computePersonalShopperPricing({
-                            basketTotalKobo: 100_000_000,
-                            conciergePercent: totalPct,
-                            storeSharePercent: storePct,
-                            minConciergeKobo: minKobo,
-                            maxConciergeKobo: maxKobo,
-                            deliveryFeeKobo: 0,
-                          })
-                        : null;
+                      maxKobo > 0 ? computeConciergeFee(100_000_000, rule) : null;
                     const storeRatioPct =
                       totalPct > 0
                         ? Math.round(
@@ -515,131 +496,119 @@ export function SettingsEditor({
                       >
                         <strong>Live proportional split:</strong> Store keeps{" "}
                         {storeRatioPct}% (
-                        {formatKobo(floorPreview.storeConciergeShareKobo)}
+                        {formatKobo(floorPreview.storeShareKobo)}
                         {capPreview
-                          ? `–${formatKobo(capPreview.storeConciergeShareKobo)}`
+                          ? `–${formatKobo(capPreview.storeShareKobo)}`
                           : "+"}
                         ) · Gumdrup keeps {gumdrupRatioPct}% (
-                        {formatKobo(floorPreview.gumdrupConciergeShareKobo)}
+                        {formatKobo(floorPreview.gumdrupShareKobo)}
                         {capPreview
-                          ? `–${formatKobo(capPreview.gumdrupConciergeShareKobo)}`
+                          ? `–${formatKobo(capPreview.gumdrupShareKobo)}`
                           : "+"}
-                        ) · Distance delivery passes 100% to store.
+                        ) · Delivery cost goes 100% to the store.
                       </p>
                     );
                   })()}
                 </section>
               </div>
 
-              {/* Distance Tiers Card */}
+              {/* Delivery cost card */}
               <section className={styles.card}>
                 <div className={styles.cardHeader}>
                   <div>
-                    <h2 className={styles.cardTitle}>
-                      Default store delivery allowances
-                    </h2>
+                    <h2 className={styles.cardTitle}>Delivery cost</h2>
                     <p className={styles.cardDesc}>
-                      Road-adjusted (1.5×) rider allowance paid 100% to stores
-                      unless overridden per store. Stores keep any surplus.
+                      Base cost plus one step charge for every started step
+                      between the store and her address. Quoted on her list,
+                      recomputed at dispatch, and paid 100% to the store.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    onClick={() =>
+                </div>
+                <div className={styles.fieldGrid}>
+                  <div className={styles.field}>
+                    <label htmlFor="delivery-base" className={styles.label}>
+                      Base cost (₦)
+                    </label>
+                    <input
+                      id="delivery-base"
+                      type="number"
+                      step="100"
+                      min="0"
+                      className={styles.input}
+                      value={draft.deliveryBaseNaira}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, deliveryBaseNaira: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="delivery-step-cost" className={styles.label}>
+                      Cost per step (₦)
+                    </label>
+                    <input
+                      id="delivery-step-cost"
+                      type="number"
+                      step="100"
+                      min="0"
+                      className={styles.input}
+                      value={draft.deliveryPerStepNaira}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, deliveryPerStepNaira: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="delivery-step-km" className={styles.label}>
+                      Step length (km)
+                    </label>
+                    <input
+                      id="delivery-step-km"
+                      type="number"
+                      step="0.1"
+                      min="0.5"
+                      className={styles.input}
+                      value={draft.deliveryStepKm}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, deliveryStepKm: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+                {(() => {
+                  const base = parseNumberField(draft.deliveryBaseNaira);
+                  const step = parseNumberField(draft.deliveryPerStepNaira);
+                  const km = parseNumberField(draft.deliveryStepKm);
+                  if (![base, step, km].every(Number.isFinite) || km <= 0) return null;
+                  const steps = Math.ceil(4 / km);
+                  return (
+                    <p className={styles.cardDesc} style={{ marginTop: "10px" }}>
+                      Example: a 4 km drop costs {formatKobo(nairaToKobo(base + steps * step))}.
+                    </p>
+                  );
+                })()}
+
+                <div className={styles.field} style={{ marginTop: "14px" }}>
+                  <label htmlFor="fee-bearer" className={styles.label}>
+                    Processing fee paid by
+                  </label>
+                  <select
+                    id="fee-bearer"
+                    className={styles.input}
+                    value={draft.processingFeePaidBy}
+                    onChange={(e) =>
                       setDraft((prev) => ({
                         ...prev,
-                        deliveryAllowanceTiers: [
-                          ...prev.deliveryAllowanceTiers,
-                          { maxKm: "8", allowanceNaira: "4000" },
-                        ],
+                        processingFeePaidBy: e.target.value === "giver" ? "giver" : "gumdrup",
                       }))
                     }
                   >
-                    + Add distance tier
-                  </button>
+                    <option value="gumdrup">Gumdrup (default)</option>
+                    <option value="giver">Giver</option>
+                  </select>
+                  <span className={styles.cardDesc}>
+                    {SETTING_METADATA.processingFeePaidBy.description}
+                  </span>
                 </div>
-
-                <div className={styles.stack} style={{ gap: "10px" }}>
-                  {draft.deliveryAllowanceTiers.map((tier, idx) => (
-                    <div key={idx} className={styles.tierRow}>
-                      <div className={styles.field}>
-                        <label
-                          htmlFor={`tier-km-${idx}`}
-                          className={styles.label}
-                        >
-                          Up to distance (km)
-                        </label>
-                        <input
-                          id={`tier-km-${idx}`}
-                          type="number"
-                          min="1"
-                          max="200"
-                          className={styles.input}
-                          value={tier.maxKm}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              deliveryAllowanceTiers:
-                                prev.deliveryAllowanceTiers.map((t, i) =>
-                                  i === idx
-                                    ? { ...t, maxKm: e.target.value }
-                                    : t,
-                                ),
-                            }))
-                          }
-                        />
-                      </div>
-
-                      <div className={styles.field}>
-                        <label
-                          htmlFor={`tier-amt-${idx}`}
-                          className={styles.label}
-                        >
-                          Flat delivery allowance (₦)
-                        </label>
-                        <input
-                          id={`tier-amt-${idx}`}
-                          type="number"
-                          step="100"
-                          min="0"
-                          className={styles.input}
-                          value={tier.allowanceNaira}
-                          onChange={(e) =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              deliveryAllowanceTiers:
-                                prev.deliveryAllowanceTiers.map((t, i) =>
-                                  i === idx
-                                    ? { ...t, allowanceNaira: e.target.value }
-                                    : t,
-                                ),
-                            }))
-                          }
-                        />
-                      </div>
-
-                      {draft.deliveryAllowanceTiers.length > 1 && (
-                        <button
-                          type="button"
-                          className={styles.secondaryButton}
-                          onClick={() =>
-                            setDraft((prev) => ({
-                              ...prev,
-                              deliveryAllowanceTiers:
-                                prev.deliveryAllowanceTiers.filter(
-                                  (_, i) => i !== idx,
-                                ),
-                            }))
-                          }
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
                 <div
                   className={styles.fieldGrid}
                   style={{ marginTop: "14px" }}
@@ -666,8 +635,9 @@ export function SettingsEditor({
                       }
                     />
                     <span className={styles.cardDesc}>
-                      Max receipt-backed Bolt/inDrive top-up Gumdrup can approve
-                      per delivery (₦0 disables requests).
+                      Max receipt-backed rider top-up Root can approve per
+                      delivery. Drawn from her delivery credit first, then paid
+                      by her (₦0 disables requests).
                     </span>
                   </div>
                 </div>
@@ -725,6 +695,39 @@ export function SettingsEditor({
                       }))
                     }
                   />
+                </div>
+
+                <div className={styles.field}>
+                    <label htmlFor="store-reminder-1" className={styles.label}>
+                      First setup reminder (days after invite)
+                    </label>
+                    <input
+                      id="store-reminder-1"
+                      type="number"
+                      step="1"
+                      min="1"
+                      className={styles.input}
+                      value={draft.storeSetupReminderFirstDays}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, storeSetupReminderFirstDays: e.target.value }))
+                      }
+                    />
+                </div>
+                <div className={styles.field}>
+                    <label htmlFor="store-reminder-2" className={styles.label}>
+                      Second setup reminder (days after invite)
+                    </label>
+                    <input
+                      id="store-reminder-2"
+                      type="number"
+                      step="1"
+                      min="2"
+                      className={styles.input}
+                      value={draft.storeSetupReminderSecondDays}
+                      onChange={(e) =>
+                        setDraft((prev) => ({ ...prev, storeSetupReminderSecondDays: e.target.value }))
+                      }
+                    />
                 </div>
 
                 <div className={styles.field}>

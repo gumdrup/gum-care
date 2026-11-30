@@ -191,7 +191,7 @@ export function StoreBasketBrowser({
           ? "two"
           : String(nextStores.storeIds.length);
       showToast(
-        `You have picked from ${countWord} different stores — delivery & concierge has been disabled and you'd need to make multiple store runs.`,
+        `You have picked from ${countWord} different stores. Your list uses one store, so only items from the store with the most picks will be kept.`,
       );
     } else if (nextStores.storeIds.length <= 1 && toastMessage) {
       dismissToast();

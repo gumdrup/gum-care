@@ -359,10 +359,13 @@ function aggregateGiftedItems(
     for (const line of order.lines) {
       if (
         line.packageId === packageId &&
-        (line.status === "gifted" || line.status === "rolled")
+        line.status === "gifted"
       ) {
         hasShippedLine = true;
-        serviceFeeKobo += line.serviceFeeKobo;
+        serviceFeeKobo +=
+          order.itemSubtotalKobo > 0
+            ? Math.round((order.serviceChargeKobo * line.priceKobo) / order.itemSubtotalKobo)
+            : 0;
         const aggKey = makeBrandSupplyKey(line.productId, line.brandId);
         const existing = byProduct.get(aggKey);
         if (existing) {
@@ -379,7 +382,7 @@ function aggregateGiftedItems(
     }
     if (hasShippedLine) {
       if (order.deliveryIncluded) {
-        deliveryFeeKobo += order.deliveryFeeKobo;
+        deliveryFeeKobo += order.lineBreakdown.deliveryCostKobo;
       }
       if (order.giver.note && order.giver.note.trim().length > 0) {
         notes.push(order.giver.note.trim());
@@ -1204,7 +1207,7 @@ export async function getEarningsSummaryForActor(
         for (const line of order.lines) {
           if (
             line.packageId === id &&
-            (line.status === "gifted" || line.status === "rolled")
+            line.status === "gifted"
           ) {
             itemsRevenueKobo += line.priceKobo;
           }

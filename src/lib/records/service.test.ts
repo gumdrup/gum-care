@@ -2,7 +2,6 @@ import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { handleDeleteOwnerAccount } from "@/app/api/me/account/handlers";
 import { handleGetOwnerHistory } from "@/app/api/me/history/handlers";
-import type { CatalogueServiceDeps } from "@/lib/catalogue/service";
 import type {
   GiftItemDocument,
   OrderDocument,
@@ -10,7 +9,9 @@ import type {
   RecipientProfileDocument,
   WishlistDocument,
 } from "@/lib/db/collections";
+import { buildPaidOrder } from "@/lib/gifting/test-fixtures";
 import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
+import type { StoreProductDto } from "@/lib/stores/products";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
 import {
   deleteOwnerAccountAndData,
@@ -49,8 +50,10 @@ function makeRecordsFixture() {
     updatedAt: now,
   };
 
+  const storeId = "store-lekki";
   let wishlist: WishlistDocument | null = {
     userId: "user-ada",
+    storeId,
     items: [
       { productId: prod1Id.toHexString(), addedAt: now },
       { productId: prod2Id.toHexString(), addedAt: now },
@@ -122,133 +125,48 @@ function makeRecordsFixture() {
     },
   ];
 
+  const line = (productId: ObjectId, name: string, priceKobo: number, packageId: ObjectId) => ({
+    productId: productId.toHexString(),
+    name,
+    priceKobo,
+    status: "gifted" as const,
+    packageId: packageId.toHexString(),
+  });
   const orders: OrderDocument[] = [
-    {
-      _id: new ObjectId(),
+    buildPaidOrder({
       reference: "ord-friend",
       packageId: pkg2Id.toHexString(),
       ownerUserId: "user-ada",
-      payerType: "giver",
-      status: "paid",
-      holdToken: "tok",
-      giver: {
-        displayName: "Tunde",
-        anonymous: false,
-        note: "Thinking of you",
-        email: "tunde@example.com",
-      },
-      lines: [
-        {
-          productId: prod1Id.toHexString(),
-          name: "Organic Pads",
-          priceKobo: 320_000,
-          serviceFeeKobo: 95_000,
-          status: "gifted",
-          packageId: pkg2Id.toHexString(),
-        },
-      ],
-      itemsSubtotalKobo: 320_000,
-      serviceFeeKobo: 95_000,
-      deliveryFeeKobo: 250_000,
-      deliveryIncluded: true,
-      totalKobo: 665_000,
-      snapshot: {
-        serviceFeeTiers: DEFAULT_SETTINGS.serviceFeeTiers,
-        deliveryFeeKobo: 250_000,
-        itemsPerBasket: 6,
-        holdMinutes: 10,
-        paymentHoldMinutes: 15,
-      },
-      reminderConsent: null,
-      provider: "fake",
-      providerSessionId: "s1",
+      goodsKobo: 320_000,
+      serviceChargeKobo: 27_200,
+      giver: { displayName: "Tunde", anonymous: false, note: "Thinking of you", email: "tunde@example.com" },
+      lines: [line(prod1Id, "Organic Pads", 320_000, pkg2Id)],
       createdAt: now,
       paidAt: now,
-    },
-    {
-      _id: new ObjectId(),
+    }),
+    buildPaidOrder({
       reference: "ord-self",
       packageId: pkg1Id.toHexString(),
       ownerUserId: "user-ada",
       payerType: "owner",
-      status: "paid",
-      holdToken: "tok2",
-      giver: {
-        displayName: "Ada",
-        anonymous: false,
-        note: null,
-        email: "ada@example.com",
-      },
-      lines: [
-        {
-          productId: prod2Id.toHexString(),
-          name: "Warming Patch",
-          priceKobo: 650_000,
-          serviceFeeKobo: 190_000,
-          status: "gifted",
-          packageId: pkg1Id.toHexString(),
-        },
-      ],
-      itemsSubtotalKobo: 650_000,
-      serviceFeeKobo: 190_000,
-      deliveryFeeKobo: 0,
-      deliveryIncluded: false,
-      totalKobo: 840_000,
-      snapshot: {
-        serviceFeeTiers: DEFAULT_SETTINGS.serviceFeeTiers,
-        deliveryFeeKobo: 250_000,
-        itemsPerBasket: 6,
-        holdMinutes: 10,
-        paymentHoldMinutes: 15,
-      },
-      reminderConsent: null,
-      provider: "fake",
-      providerSessionId: "s2",
+      goodsKobo: 650_000,
+      serviceChargeKobo: 55_250,
+      giver: { displayName: "Ada", anonymous: false, note: null, email: "ada@example.com" },
+      lines: [line(prod2Id, "Warming Patch", 650_000, pkg1Id)],
       createdAt: new Date("2026-10-18T10:00:00.000Z"),
       paidAt: new Date("2026-10-18T10:00:00.000Z"),
-    },
-    {
-      _id: new ObjectId(),
+    }),
+    buildPaidOrder({
       reference: "ord-anon",
       packageId: pkg1Id.toHexString(),
       ownerUserId: "user-ada",
-      payerType: "giver",
-      status: "paid",
-      holdToken: "tok3",
-      giver: {
-        displayName: null,
-        anonymous: true,
-        note: "Stay cosy",
-        email: "anon@example.com",
-      },
-      lines: [
-        {
-          productId: prod1Id.toHexString(),
-          name: "Organic Pads",
-          priceKobo: 320_000,
-          serviceFeeKobo: 95_000,
-          status: "gifted",
-          packageId: pkg1Id.toHexString(),
-        },
-      ],
-      itemsSubtotalKobo: 320_000,
-      serviceFeeKobo: 95_000,
-      deliveryFeeKobo: 250_000,
-      deliveryIncluded: true,
-      totalKobo: 665_000,
-      snapshot: {
-        serviceFeeTiers: DEFAULT_SETTINGS.serviceFeeTiers,
-        deliveryFeeKobo: 250_000,
-        itemsPerBasket: 6,
-        holdMinutes: 10,
-        paymentHoldMinutes: 15,
-      },
-      reminderConsent: null,
-      provider: "fake",
-      providerSessionId: "s3",
+      goodsKobo: 320_000,
+      serviceChargeKobo: 27_200,
+      giver: { displayName: null, anonymous: true, note: "Stay cosy", email: "anon@example.com" },
+      lines: [line(prod1Id, "Organic Pads", 320_000, pkg1Id)],
       createdAt: new Date("2026-10-17T10:00:00.000Z"),
       paidAt: new Date("2026-10-17T10:00:00.000Z"),
-    },
+    }),
   ];
 
   const store: RecordsStore = {
@@ -311,43 +229,29 @@ function makeRecordsFixture() {
     useCache: false,
   };
 
-  const products = [
-    {
-      _id: prod1Id,
-      slug: "pads",
-      name: "Organic Pads",
-      description: "Soft pads",
-      photoUrl: "",
-      active: true,
-      cityPricesKobo: { lagos: 320_000 },
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      _id: prod2Id,
-      slug: "patch",
-      name: "Warming Patch",
-      description: "Cosy warmth",
-      photoUrl: "",
-      active: true,
-      cityPricesKobo: { lagos: 650_000 },
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-
-  const catalogueDeps: CatalogueServiceDeps = {
-    store: {
-      listAll: async () => products,
-      seedIfEmpty: async () => {},
-      upsert: async () => products[0]!,
-    },
-  };
+  const product = (id: ObjectId, name: string, priceKobo: number): StoreProductDto => ({
+    id: id.toHexString(),
+    storeId,
+    storeName: "Lekki Pharmacy",
+    categoryId: "cat",
+    categoryName: "Care",
+    name,
+    description: name,
+    brandName: null,
+    photoUrl: "",
+    priceKobo,
+    approvalStatus: "approved",
+    rejectionReason: null,
+    active: true,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  });
+  const products = [product(prod1Id, "Organic Pads", 320_000), product(prod2Id, "Warming Patch", 650_000)];
 
   const deps: RecordsServiceDeps = {
     store,
     settingsDeps,
-    catalogueDeps,
+    findApprovedStoreProductsByIds: async (ids) => products.filter((p) => ids.includes(p.id)),
     now: () => now,
   };
 
@@ -387,7 +291,7 @@ describe("Phase 5 history, self-buy view, auth isolation, and deletion", () => {
     expect(serialized).not.toContain("price");
   });
 
-  it("shows only unpaid items in self-buy checkout (dropping friend-paid items) with prices visible and delivery covered once", async () => {
+  it("shows only unpaid items from her pinned store in self-buy checkout, with prices visible", async () => {
     const { deps, prod2Id } = makeRecordsFixture();
 
     const view = await getSelfBuyCheckoutView(
@@ -398,7 +302,7 @@ describe("Phase 5 history, self-buy view, auth isolation, and deletion", () => {
     // prod1 was already gifted by Tunde, so ONLY prod2 appears in her self-buy checkout.
     expect(view?.unpaidItems.map((i) => i.productId)).toEqual([prod2Id]);
     expect(view?.unpaidItems[0]?.priceKobo).toBe(650_000);
-    // Under Care Credits pricing: ₦6,500 item + 5% (₦325) service fee, ₦0 delivery, ₦0 packaging.
+    // ₦6,500 of goods + 5% (₦325) service charge (fixture settings), no delivery.
     expect(view?.deliveryCovered).toBe(true);
     expect(view?.defaultTotals.deliveryIncluded).toBe(false);
     expect(view?.defaultTotals.deliveryFeeKobo).toBe(0);

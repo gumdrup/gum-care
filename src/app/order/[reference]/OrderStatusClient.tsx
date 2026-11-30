@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OrderView } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
@@ -15,52 +14,12 @@ interface OrderStatusClientProps {
 const LINE_STATUS_LABELS: Record<OrderView["lines"][number]["status"], string> = {
   pending: "Confirming",
   gifted: "Gifted",
-  refund_due: "Already taken — refund due",
-  rolled: "Moved to her next package",
+  credited: "Added as credit",
 };
 
 export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
-  const [order, setOrder] = useState<OrderView>(initialOrder);
-  const [rollingId, setRollingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const rollableDues = order.refundDues.filter(
-    (due) => due.status === "due" && due.kind === "item_unavailable" && due.productId,
-  );
-  const otherOpenDues = order.refundDues.filter(
-    (due) => due.status === "due" && due.kind !== "item_unavailable",
-  );
-
-  async function handleRoll(refundDueId: string) {
-    setRollingId(refundDueId);
-    setFeedback(null);
-    try {
-      const response = await fetch(
-        `/api/orders/${encodeURIComponent(order.reference)}/roll`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refundDueId }),
-        },
-      );
-      const payload = await response.json();
-      if (!response.ok) {
-        setFeedback(
-          payload.error ??
-            "We could not move that item to her next package. It stays on our refund list.",
-        );
-        return;
-      }
-      if (payload.order) {
-        setOrder(payload.order as OrderView);
-      }
-      setFeedback("Done — that item is now reserved for her next care package.");
-    } catch {
-      setFeedback("Network issue — please try again.");
-    } finally {
-      setRollingId(null);
-    }
-  }
+  const order = initialOrder;
+  const whose = order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`;
 
   return (
     <div className={styles.page}>
@@ -84,15 +43,17 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
               <span className={styles.pillSuccess}>Payment received</span>
               <h1 className={styles.heading}>
                 {order.payerType === "owner"
-                  ? "Your Care Credits are safely set aside"
+                  ? `Your credit at ${order.storeName} is set aside`
                   : `Thank you for showing up for ${order.ownerDisplayName}`}
               </h1>
               <p className={styles.copy}>
-                {order.personalShopperIncluded && order.lines.length === 0
-                  ? `Personal Shopper & Delivery has been booked${order.personalShopperStoreName ? ` with ${order.personalShopperStoreName}` : ""}. Their store concierge has been alerted and will confirm drop-off details shortly.`
-                  : order.personalShopperIncluded
-                    ? `100% of the item subtotal has been credited to ${order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`} Care Credits, and Personal Shopper & Delivery has been alerted at ${order.personalShopperStoreName ?? "her partner store"}.`
-                    : `100% of the item subtotal has been added to ${order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`} Gumdrup Care Credits — ready to redeem with her Care Pass at any participating partner store.`}
+                {order.kind === "delivery_shortfall"
+                  ? `Your delivery is paid and ${order.storeName} has been alerted.`
+                  : order.kind === "rider_topup"
+                    ? `The rider fare top-up is paid to ${order.storeName}.`
+                    : order.personalShopperIncluded
+                      ? `The full item and delivery amounts went straight to ${order.storeName} and are now ${whose} credit there, ready for her Personal Shopper.`
+                      : `The full item amount went straight to ${order.storeName} and is now ${whose} credit there, ready to redeem with her Care Pass.`}
               </p>
             </>
           )}
@@ -132,56 +93,14 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
             </>
           )}
 
-          {rollableDues.length > 0 && (
-            <div className={styles.rollBox}>
-              <h2 className={styles.subHeading}>One or more items went fast</h2>
-              <p className={styles.copy}>
-                Your payment arrived after the hold timer ended and someone else had
-                already gifted an item below. You can move it into{" "}
-                {order.ownerDisplayName}&apos;s next care package, or leave it here
-                and our team will refund you.
-              </p>
-
-              <ul className={styles.rollList}>
-                {rollableDues.map((due) => (
-                  <li key={due.id} className={styles.rollRow}>
-                    <div>
-                      <strong>{due.productName}</strong>
-                      <div className={styles.mutedText}>
-                        {formatKobo(due.amountKobo)} refundable
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.primaryBtnInline}
-                      disabled={rollingId === due.id}
-                      onClick={() => handleRoll(due.id)}
-                    >
-                      {rollingId === due.id
-                        ? "Moving…"
-                        : "Roll to her next package"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {otherOpenDues.length > 0 && (
+          {order.status === "paid" && order.creditedInsteadOfItems && (
             <div className={styles.notice}>
-              {otherOpenDues.map((due) => (
-                <p key={due.id} className={styles.noticeLine}>
-                  <strong>{due.productName}</strong> ({formatKobo(due.amountKobo)}) is
-                  queued for refund by our team.
-                </p>
-              ))}
+              <p className={styles.noticeLine}>
+                Someone else gifted one of these items just before you. Your gift
+                is not lost: its full amount is {whose} credit at {order.storeName},
+                and she can spend it on anything there.
+              </p>
             </div>
-          )}
-
-          {feedback && (
-            <p className={styles.feedbackBanner} role="status">
-              {feedback}
-            </p>
           )}
 
           {order.lines.length > 0 && (
@@ -194,7 +113,7 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                       <span className={styles.lineName}>{line.name}</span>
                       <span
                         className={
-                          line.status === "gifted" || line.status === "rolled"
+                          line.status !== "pending"
                             ? styles.statusOk
                             : styles.statusPending
                         }
@@ -218,46 +137,28 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
             </div>
             {order.itemsSubtotalKobo > 0 && (
               <div className={styles.totalRow}>
-                <dt>Care Credits funded</dt>
+                <dt>Items (credit at {order.storeName})</dt>
                 <dd>{formatKobo(order.itemsSubtotalKobo)}</dd>
+              </div>
+            )}
+            {order.personalShopperConciergeFeeKobo > 0 && (
+              <div className={styles.totalRow}>
+                <dt>Personal Shopper concierge</dt>
+                <dd>{formatKobo(order.personalShopperConciergeFeeKobo)}</dd>
+              </div>
+            )}
+            {order.personalShopperDeliveryFeeKobo > 0 && (
+              <div className={styles.totalRow}>
+                <dt>Delivery</dt>
+                <dd>{formatKobo(order.personalShopperDeliveryFeeKobo)}</dd>
               </div>
             )}
             {order.serviceFeeKobo > 0 && (
               <div className={styles.totalRow}>
-                <dt>Service fee</dt>
+                <dt>Service charge</dt>
                 <dd>{formatKobo(order.serviceFeeKobo)}</dd>
               </div>
             )}
-            {order.personalShopperIncluded &&
-              order.personalShopperFeeKobo > 0 &&
-              (order.personalShopperConciergeFeeKobo > 0 ||
-              order.personalShopperDeliveryFeeKobo > 0 ? (
-                <>
-                  <div className={styles.totalRow}>
-                    <dt>
-                      Personal Shopper concierge
-                      {order.personalShopperStoreName
-                        ? ` (${order.personalShopperStoreName})`
-                        : ""}
-                    </dt>
-                    <dd>{formatKobo(order.personalShopperConciergeFeeKobo)}</dd>
-                  </div>
-                  <div className={styles.totalRow}>
-                    <dt>Doorstep delivery</dt>
-                    <dd>{formatKobo(order.personalShopperDeliveryFeeKobo)}</dd>
-                  </div>
-                </>
-              ) : (
-                <div className={styles.totalRow}>
-                  <dt>
-                    Personal Shopper &amp; Delivery
-                    {order.personalShopperStoreName
-                      ? ` (${order.personalShopperStoreName})`
-                      : ""}
-                  </dt>
-                  <dd>{formatKobo(order.personalShopperFeeKobo)}</dd>
-                </div>
-              ))}
             <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
               <dt>Total</dt>
               <dd>{formatKobo(order.totalKobo)}</dd>

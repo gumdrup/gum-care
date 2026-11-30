@@ -60,7 +60,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Care Pass",
     mobilePill: "Care Pass",
     title: "Care Pass",
-    subtitle: "Redeem Care Credits in-store or book doorstep delivery.",
+    subtitle: "Redeem your credit in-store or book doorstep delivery.",
   },
   {
     key: "details",
@@ -108,7 +108,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Set aside for myself",
     mobilePill: "Set aside",
     title: "Set aside for myself",
-    subtitle: "Pre-fund items into your Care Credits anytime.",
+    subtitle: "Pre-fund items as credit at your store anytime.",
   },
 ];
 

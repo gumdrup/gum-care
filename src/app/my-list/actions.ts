@@ -1,6 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import {
+  ListStoreError,
+  selectListStore,
+  type SelectListStoreResult,
+} from "@/lib/lists/store-pin";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
 import type {
   BasketFundingMode,
@@ -60,6 +65,24 @@ export async function saveCityAddressAction(input: {
 
 export async function saveWishlistAction(selections: WishlistSelectionInput[]) {
   return runSaveWishlistAction(selections);
+}
+
+/** Picks or changes the one store her list is pinned to. */
+export async function selectListStoreAction(input: { storeId: string; confirmDropUnstocked?: boolean }): Promise<
+  | { ok: true; result: SelectListStoreResult; profile: ProfileSummaryForOwner }
+  | { ok: false; error: string }
+> {
+  try {
+    const actor = await requireActor();
+    const result = await selectListStore(actor.userId, input);
+    revalidatePath("/my-list");
+    return { ok: true, result, profile: await getOwnerProfileSummary(actor.userId) };
+  } catch (error) {
+    if (isAuthorizationError(error) || error instanceof ListStoreError) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Could not change your store right now." };
+  }
 }
 
 export async function saveBasketFundingAction(input: {

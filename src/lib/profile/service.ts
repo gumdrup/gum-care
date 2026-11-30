@@ -1,4 +1,6 @@
+import { ObjectId } from "mongodb";
 import { z } from "zod";
+import { formatStoreDisplayName } from "@/lib/stores/service";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -35,13 +37,10 @@ import {
   type StoreProductDto,
 } from "@/lib/stores/products";
 import {
-  type CareCreditsDeps,
-  type CareCreditSummary,
+  listBalancesForRecipient,
+  rollOverToCycle,
+  type StoreCreditDeps,
 } from "@/lib/credits/ledger";
-import {
-  allocateRolloverAcrossBasket,
-  ensureCycleRolloverForOwner,
-} from "@/lib/credits/rollover";
 import {
   checkUsernameChangeCooldown,
   normalizeUsername,
@@ -279,10 +278,18 @@ export interface ProfileSummaryForOwner {
   selectedItems: SelectedWishlistItem[];
   /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
   lockedPaidProductIds: string[];
-  /** Product IDs dynamically covered by rolled-over Care Credits (editable/unlocked). */
-  rolloverCoveredProductIds: string[];
-  /** Active cycle Care Credits balance summary, if a cycle package exists. */
-  careCredits: CareCreditSummary | null;
+  /** The one store her list is pinned to. */
+  listStoreId: string | null;
+  listStoreName: string | null;
+  /** Her credit at each store ("Credit at <store>"), goods and delivery kept separate. */
+  storeCredits: StoreCreditSummary[];
+}
+
+export interface StoreCreditSummary {
+  storeId: string;
+  storeName: string;
+  goodsKobo: number;
+  deliveryKobo: number;
 }
 
 export interface ProfileStore {
@@ -523,7 +530,9 @@ export interface ProfileServiceDeps {
   catalogueDeps?: CatalogueServiceDeps;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   findLockedPaidProductIds?: (userId: string) => Promise<string[]>;
-  creditsDeps?: CareCreditsDeps;
+  creditsDeps?: StoreCreditDeps;
+  /** Resolves display names for store ids (defaults to MongoDB). */
+  findStoreNames?: (storeIds: string[]) => Promise<Map<string, string>>;
   now?: () => Date;
 }
 
@@ -706,8 +715,9 @@ export async function getOwnerProfileSummary(
       selectedProductIds,
       selectedItems,
       lockedPaidProductIds: [],
-      rolloverCoveredProductIds: [],
-      careCredits: null,
+      listStoreId: wishlist?.storeId ?? null,
+      listStoreName: wishlist?.storeName ?? null,
+      storeCredits: [],
     };
   }
 
@@ -737,64 +747,33 @@ export async function getOwnerProfileSummary(
   );
 
   const lockedPaidProductIds = await resolveLockedPaidProductIds(userId, deps);
-  let careCredits: CareCreditSummary | null = null;
-  let rolloverCoveredProductIds: string[] = [];
+  let storeCredits: StoreCreditSummary[] = [];
 
   if (!deps.store || deps.creditsDeps) {
     const openPkg = await store.findLatestOpenPackage(userId);
     if (openPkg?._id) {
-      const outcome = await ensureCycleRolloverForOwner(
-        {
-          ownerUserId: userId,
-          activePackageId: openPkg._id.toHexString(),
-          activeCycleStartDate: openPkg.cycleStartDate,
-        },
+      // Unspent credit moves into the current cycle, always at the same store.
+      await rollOverToCycle(
+        { recipientId: userId, activeCycleId: openPkg._id.toHexString() },
         deps.creditsDeps,
       );
-      careCredits = outcome.activeCycleSummary;
-
-      if (careCredits.rolledInKobo > 0 && selectedItems.length > 0 && profile.citySlug) {
-        const [cityCatalogue, storeProductsById] = await Promise.all([
-          listCatalogueForCity(profile.citySlug, deps.catalogueDeps),
-          resolveStoreProductsByIds(selectedProductIds, deps),
-        ]);
-        const cityById = new Map(cityCatalogue.map((item) => [item.id, item]));
-        const pricedItems = selectedItems.flatMap((entry) => {
-          const quantity = normalizeItemQuantity(entry.quantity);
-          const catItem = cityById.get(entry.productId);
-          if (catItem) {
-            const brand =
-              entry.brandId && catItem.brands.length > 0
-                ? catItem.brands.find((b) => b.id === entry.brandId)
-                : null;
-            const unitPriceKobo = brand ? brand.priceKobo : catItem.priceKobo;
-            return [
-              {
-                productId: entry.productId,
-                priceKobo: unitPriceKobo * quantity,
-              },
-            ];
-          }
-          const storeProd = storeProductsById.get(entry.productId);
-          if (storeProd) {
-            return [
-              {
-                productId: entry.productId,
-                priceKobo: storeProd.priceKobo * quantity,
-              },
-            ];
-          }
-          return [];
-        });
-
-        const allocation = allocateRolloverAcrossBasket({
-          items: pricedItems,
-          rolledInKobo: careCredits.rolledInKobo,
-          paidProductIds: new Set(lockedPaidProductIds),
-        });
-        rolloverCoveredProductIds = allocation.rolloverCoveredProductIds;
-      }
     }
+    const balances = await listBalancesForRecipient(userId, deps.creditsDeps);
+    const storeIds = Array.from(new Set(balances.map((b) => b.storeId)));
+    const names = storeIds.length > 0 ? await resolveStoreNames(storeIds, deps) : new Map<string, string>();
+    const byStore = new Map<string, StoreCreditSummary>();
+    for (const b of balances) {
+      const entry = byStore.get(b.storeId) ?? {
+        storeId: b.storeId,
+        storeName: names.get(b.storeId) ?? "Partner store",
+        goodsKobo: 0,
+        deliveryKobo: 0,
+      };
+      if (b.kind === "goods") entry.goodsKobo += b.balanceKobo;
+      else entry.deliveryKobo += b.balanceKobo;
+      byStore.set(b.storeId, entry);
+    }
+    storeCredits = Array.from(byStore.values()).filter((c) => c.goodsKobo > 0 || c.deliveryKobo > 0);
   }
 
   return {
@@ -831,9 +810,18 @@ export async function getOwnerProfileSummary(
     selectedProductIds,
     selectedItems,
     lockedPaidProductIds,
-    rolloverCoveredProductIds,
-    careCredits,
+    listStoreId: wishlist?.storeId ?? null,
+    listStoreName: wishlist?.storeName ?? null,
+    storeCredits,
   };
+}
+
+async function resolveStoreNames(storeIds: string[], deps: ProfileServiceDeps): Promise<Map<string, string>> {
+  if (deps.findStoreNames) return deps.findStoreNames(storeIds);
+  const db = await getDb();
+  const ids = storeIds.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+  const docs = await getCollections(db).partnerStores.find({ _id: { $in: ids } }).toArray();
+  return new Map(docs.map((d) => [d._id!.toHexString(), formatStoreDisplayName(d.name, d.branchName)]));
 }
 
 export async function saveBasketFundingPreferences(
@@ -1256,16 +1244,17 @@ export async function saveWishlistSelection(
     );
   }
 
-  const cityCatalogue = await listCatalogueForCity(
-    profile.citySlug,
-    deps.catalogueDeps,
-  );
-  const allowedById = new Map(cityCatalogue.map((item) => [item.id, item]));
-  const storeCandidateIds = normalizedSelections
-    .map((sel) => sel.productId)
-    .filter((id) => !allowedById.has(id));
+  // Her list is pinned to one store: catalogue and prices come from that store only.
+  const pinnedStoreId = existingWishlist?.storeId ?? null;
+  if (!pinnedStoreId && normalizedSelections.length > 0) {
+    throw new ProfileDomainError(
+      400,
+      "STORE_REQUIRED",
+      "Pick your store first, then add items from it.",
+    );
+  }
   const approvedStoreProducts = await resolveStoreProductsByIds(
-    storeCandidateIds,
+    normalizedSelections.map((sel) => sel.productId),
     deps,
   );
 
@@ -1273,77 +1262,27 @@ export async function saveWishlistSelection(
   const toPersist: SelectedWishlistItem[] = [];
 
   for (const sel of normalizedSelections) {
-    const item = allowedById.get(sel.productId);
-    if (item) {
-      if (item.brands.length > 0) {
-        if (!sel.brandId) {
-          throw new ProfileDomainError(
-            400,
-            "BRAND_REQUIRED",
-            `Choose a brand for "${item.name}" or remove it from your basket.`,
-          );
-        }
-        const matchedBrand = item.brands.find((b) => b.id === sel.brandId);
-        if (!matchedBrand) {
-          throw new ProfileDomainError(
-            400,
-            "BRAND_UNAVAILABLE_IN_CITY",
-            `That brand for "${item.name}" is not available in your city.`,
-          );
-        }
-        selectedItems.push({
-          ...item,
-          name: formatProductWithBrand(item.name, matchedBrand.name),
-          priceKobo: matchedBrand.priceKobo * sel.quantity,
-        });
-        toPersist.push({
-          productId: item.id,
-          quantity: sel.quantity,
-          brandId: matchedBrand.id,
-          brandName: matchedBrand.name,
-          storeId: null,
-          storeName: null,
-        });
-      } else {
-        selectedItems.push({
-          ...item,
-          priceKobo: item.priceKobo * sel.quantity,
-        });
-        toPersist.push({
-          productId: item.id,
-          quantity: sel.quantity,
-          brandId: null,
-          brandName: null,
-          storeId: null,
-          storeName: null,
-        });
-      }
-      continue;
-    }
-
     const storeProduct = approvedStoreProducts.get(sel.productId);
-    if (storeProduct) {
-      const catItem = storeProductToCityCatalogueItem(storeProduct);
-      selectedItems.push({
-        ...catItem,
-        priceKobo: catItem.priceKobo * sel.quantity,
-      });
-      toPersist.push({
-        productId: storeProduct.id,
-        quantity: sel.quantity,
-        brandId: null,
-        brandName: storeProduct.brandName,
-        storeId: storeProduct.storeId,
-        storeName: storeProduct.storeName,
-      });
-      continue;
+    if (!storeProduct || storeProduct.storeId !== pinnedStoreId) {
+      throw new ProfileDomainError(
+        400,
+        "ITEM_NOT_AT_STORE",
+        "One or more items are not available at your store.",
+      );
     }
-
-    throw new ProfileDomainError(
-      400,
-      "ITEM_UNAVAILABLE_IN_CITY",
-      "One or more selected items are not available in your area.",
-    );
+    const catItem = storeProductToCityCatalogueItem(storeProduct);
+    selectedItems.push({
+      ...catItem,
+      priceKobo: catItem.priceKobo * sel.quantity,
+    });
+    toPersist.push({
+      productId: storeProduct.id,
+      quantity: sel.quantity,
+      brandId: null,
+      brandName: storeProduct.brandName,
+      storeId: storeProduct.storeId,
+      storeName: storeProduct.storeName,
+    });
   }
 
   const now = (deps.now ?? (() => new Date()))();

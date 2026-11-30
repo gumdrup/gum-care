@@ -12,11 +12,13 @@ import {
   type WishlistDocument,
 } from "@/lib/db/collections";
 import {
-  getCycleCreditSummary,
-  recordRedemptionDebit,
-  type CareCreditsDeps,
+  InsufficientCreditError,
+  getBalanceKobo,
+  listBalancesForRecipient,
+  recordDebit,
+  rollOverToCycle,
+  type StoreCreditDeps,
 } from "@/lib/credits/ledger";
-import { ensureCycleRolloverForOwner } from "@/lib/credits/rollover";
 import { formatStoreDisplayName } from "@/lib/stores/service";
 
 const PASS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -40,10 +42,10 @@ export class CarePassError extends Error {
 export interface CarePassSummaryDto {
   code: string;
   qrPayload: string;
+  /** Goods credit across all her stores (each store's credit is only spendable there). */
   availableKobo: number;
-  fundedKobo: number;
-  rolledInKobo: number;
-  redeemedKobo: number;
+  /** "Credit at <store>": goods credit per store, largest first. */
+  credits: Array<{ storeId: string; storeName: string; goodsKobo: number; deliveryKobo: number }>;
 }
 
 export interface CashierLookupResultDto {
@@ -57,7 +59,11 @@ export type CashierInitiationResultDto =
       status: "awaiting_pin";
       recipientFirstName: string;
       storeName: string;
+      /** What Gumdrup credit covers: min(till total, her credit here). */
       requestedAmountKobo: number;
+      tillAmountKobo: number;
+      /** Collect this at the counter (0 when credit covers the whole till). */
+      counterShortfallKobo: number;
       expiresAt: string;
       crossStoreNotice: boolean;
     }
@@ -77,6 +83,8 @@ export type RecipientActiveRequestDto =
       status: "awaiting_pin";
       storeName: string;
       requestedAmountKobo: number;
+      tillAmountKobo: number;
+      counterShortfallKobo: number;
       pinCode: string;
       expiresAt: string;
       crossStoreNotice: boolean;
@@ -107,6 +115,8 @@ export interface VerifiedReceiptDto {
   storeName: string;
   recipientFirstName: string;
   amountKobo: number;
+  /** Collect this at the counter. */
+  counterShortfallKobo: number;
   completedAt: string;
 }
 
@@ -149,7 +159,7 @@ export interface CarePassRepository {
 
 export interface CarePassDeps {
   repo?: CarePassRepository;
-  creditsDeps?: CareCreditsDeps;
+  creditsDeps?: StoreCreditDeps;
   now?: () => Date;
   randomPin?: () => string;
 }
@@ -449,34 +459,32 @@ export async function getCarePassSummaryForOwner(
     repo.findActivePackageForUser(userId),
   ]);
 
-  let summary = {
-    fundedKobo: 0,
-    rolledInKobo: 0,
-    redeemedKobo: 0,
-    availableKobo: 0,
-  };
-
   if (activePkg?._id) {
-    const rolled = await ensureCycleRolloverForOwner(
-      {
-        ownerUserId: userId,
-        activePackageId: activePkg._id.toHexString(),
-        activeCycleStartDate: activePkg.cycleStartDate,
-      },
-      deps.creditsDeps,
-    );
-    summary = {
-      fundedKobo: rolled.activeCycleSummary.fundedKobo,
-      rolledInKobo: rolled.activeCycleSummary.rolledInKobo,
-      redeemedKobo: rolled.activeCycleSummary.redeemedKobo,
-      availableKobo: rolled.activeCycleSummary.availableKobo,
-    };
+    await rollOverToCycle({ recipientId: userId, activeCycleId: activePkg._id.toHexString() }, deps.creditsDeps);
   }
+  const balances = await listBalancesForRecipient(userId, deps.creditsDeps);
+  const byStore = new Map<string, { storeId: string; storeName: string; goodsKobo: number; deliveryKobo: number }>();
+  for (const b of balances) {
+    const entry = byStore.get(b.storeId) ?? { storeId: b.storeId, storeName: "", goodsKobo: 0, deliveryKobo: 0 };
+    if (b.kind === "goods") entry.goodsKobo += b.balanceKobo;
+    else entry.deliveryKobo += b.balanceKobo;
+    byStore.set(b.storeId, entry);
+  }
+  const credits = await Promise.all(
+    Array.from(byStore.values())
+      .filter((c) => c.goodsKobo > 0 || c.deliveryKobo > 0)
+      .map(async (c) => {
+        const store = await repo.findPartnerStoreById(c.storeId);
+        return { ...c, storeName: store ? formatStoreDisplayName(store.name, store.branchName) : "Partner store" };
+      }),
+  );
+  credits.sort((a, b) => b.goodsKobo - a.goodsKobo);
 
   return {
     code: pass.code,
     qrPayload: buildCarePassQrUrl(pass.code, pass.tokenSecret),
-    ...summary,
+    availableKobo: credits.reduce((sum, c) => sum + c.goodsKobo, 0),
+    credits,
   };
 }
 
@@ -561,92 +569,34 @@ export async function initiateRedemptionRequest(
     throw new CarePassError(404, "STORE_NOT_FOUND", "Partner store is not active.");
   }
 
-  const [profile, wishlist, activePkg] = await Promise.all([
+  const [profile, activePkg] = await Promise.all([
     repo.findProfileByUserId(pass.userId),
-    repo.findWishlistByUserId(pass.userId),
     repo.findActivePackageForUser(pass.userId),
   ]);
 
   const recipientFirstName = extractFirstName(profile?.name);
   const storeDisplayName = formatStoreDisplayName(store.name, store.branchName);
 
-  // Determine whether her basket was curated at another store (cross-store heads-up).
-  const curatedStoreIds = Array.from(
-    new Set(
-      (wishlist?.items ?? [])
-        .map((item) => item.storeId?.trim() || "")
-        .filter(Boolean),
-    ),
-  );
-  const crossStoreNotice =
-    curatedStoreIds.length > 0 && !curatedStoreIds.includes(parsed.storeId);
-
-  let availableKobo = 0;
   let packageId = "none";
   let cycleStartDate = now.toISOString().slice(0, 10);
-
   if (activePkg?._id) {
     packageId = activePkg._id.toHexString();
     cycleStartDate = activePkg.cycleStartDate;
-    const rollover = await ensureCycleRolloverForOwner(
-      {
-        ownerUserId: pass.userId,
-        activePackageId: packageId,
-        activeCycleStartDate: cycleStartDate,
-      },
-      deps.creditsDeps,
-    );
-    availableKobo = rollover.activeCycleSummary.availableKobo;
+    await rollOverToCycle({ recipientId: pass.userId, activeCycleId: packageId }, deps.creditsDeps);
   }
+  // Credit is store-bound: only her goods credit at THIS store can pay this till.
+  const availableKobo = Math.max(
+    0,
+    await getBalanceKobo({ recipientId: pass.userId, storeId: parsed.storeId, kind: "goods" }, deps.creditsDeps),
+  );
 
   // Expire any older unfinished prompt for this customer so only the latest till request is live.
   await repo.expireOtherPendingForOwner(pass.userId, now);
 
   const expiresAt = new Date(now.getTime() + PIN_TTL_MS);
-  const covered = availableKobo >= parsed.amountKobo;
-
-  if (!covered) {
-    const doc = await repo.insertRedemption({
-      ownerUserId: pass.userId,
-      recipientFirstName,
-      packageId,
-      cycleStartDate,
-      storeId: parsed.storeId,
-      storeName: storeDisplayName,
-      cashierEmail: cashierEmail.trim().toLowerCase(),
-      requestedAmountKobo: parsed.amountKobo,
-      availableAtRequestKobo: availableKobo,
-      covered: false,
-      crossStoreNotice,
-      pinHash: null,
-      pinSalt: null,
-      pinCode: null,
-      attempts: 0,
-      maxAttempts: PIN_MAX_ATTEMPTS,
-      status: "insufficient_credits",
-      receiptCode: null,
-      payoutId: null,
-      expiresAt,
-      completedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    return {
-      redemptionId: doc._id ? doc._id.toHexString() : "",
-      status: "insufficient_credits",
-      recipientFirstName,
-      storeName: storeDisplayName,
-      requestedAmountKobo: parsed.amountKobo,
-      message: "Please check with customer to adjust or split the amount.",
-    };
-  }
-
-  const pin = (deps.randomPin ?? generateFourDigitPin)();
-  const pinSalt = crypto.randomBytes(16).toString("hex");
-  const pinHash = hashPin(pin, pinSalt);
-
-  const doc = await repo.insertRedemption({
+  const redeemKobo = Math.min(parsed.amountKobo, availableKobo);
+  const counterShortfallKobo = parsed.amountKobo - redeemKobo;
+  const base = {
     ownerUserId: pass.userId,
     recipientFirstName,
     packageId,
@@ -654,22 +604,50 @@ export async function initiateRedemptionRequest(
     storeId: parsed.storeId,
     storeName: storeDisplayName,
     cashierEmail: cashierEmail.trim().toLowerCase(),
-    requestedAmountKobo: parsed.amountKobo,
+    tillAmountKobo: parsed.amountKobo,
     availableAtRequestKobo: availableKobo,
-    covered: true,
-    crossStoreNotice,
-    pinHash,
-    pinSalt,
-    pinCode: pin,
+    crossStoreNotice: false,
     attempts: 0,
     maxAttempts: PIN_MAX_ATTEMPTS,
-    status: "awaiting_pin",
     receiptCode: null,
-    payoutId: null,
     expiresAt,
     completedAt: null,
     createdAt: now,
     updatedAt: now,
+  };
+
+  if (redeemKobo <= 0) {
+    const doc = await repo.insertRedemption({
+      ...base,
+      requestedAmountKobo: 0,
+      counterShortfallKobo: parsed.amountKobo,
+      covered: false,
+      pinHash: null,
+      pinSalt: null,
+      pinCode: null,
+      status: "insufficient_credits",
+    });
+    return {
+      redemptionId: doc._id ? doc._id.toHexString() : "",
+      status: "insufficient_credits",
+      recipientFirstName,
+      storeName: storeDisplayName,
+      requestedAmountKobo: parsed.amountKobo,
+      message: "This customer has no Gumdrup credit at this store. Please take payment as normal.",
+    };
+  }
+
+  const pin = (deps.randomPin ?? generateFourDigitPin)();
+  const pinSalt = crypto.randomBytes(16).toString("hex");
+  const doc = await repo.insertRedemption({
+    ...base,
+    requestedAmountKobo: redeemKobo,
+    counterShortfallKobo,
+    covered: counterShortfallKobo === 0,
+    pinHash: hashPin(pin, pinSalt),
+    pinSalt,
+    pinCode: pin,
+    status: "awaiting_pin",
   });
 
   return {
@@ -677,9 +655,11 @@ export async function initiateRedemptionRequest(
     status: "awaiting_pin",
     recipientFirstName,
     storeName: storeDisplayName,
-    requestedAmountKobo: parsed.amountKobo,
+    requestedAmountKobo: redeemKobo,
+    tillAmountKobo: parsed.amountKobo,
+    counterShortfallKobo,
     expiresAt: expiresAt.toISOString(),
-    crossStoreNotice,
+    crossStoreNotice: false,
   };
 }
 
@@ -710,6 +690,8 @@ export async function getActiveRequestForRecipient(
         status: "awaiting_pin",
         storeName: latest.storeName,
         requestedAmountKobo: latest.requestedAmountKobo,
+        tillAmountKobo: latest.tillAmountKobo,
+        counterShortfallKobo: latest.counterShortfallKobo,
         pinCode: latest.pinCode,
         expiresAt: latest.expiresAt.toISOString(),
         crossStoreNotice: latest.crossStoreNotice,
@@ -721,12 +703,9 @@ export async function getActiveRequestForRecipient(
         id,
         status: "insufficient_credits",
         storeName: latest.storeName,
-        requestedAmountKobo: latest.requestedAmountKobo,
+        requestedAmountKobo: latest.tillAmountKobo,
         availableKobo: latest.availableAtRequestKobo,
-        shortfallKobo: Math.max(
-          0,
-          latest.requestedAmountKobo - latest.availableAtRequestKobo,
-        ),
+        shortfallKobo: latest.counterShortfallKobo,
         expiresAt: latest.expiresAt.toISOString(),
         crossStoreNotice: latest.crossStoreNotice,
       };
@@ -854,50 +833,43 @@ export async function verifyRedemptionPin(
     );
   }
 
-  // Live balance re-check right before atomic completion to prevent concurrent double-spend.
-  const liveSummary = await getCycleCreditSummary(
-    doc.ownerUserId,
-    doc.packageId,
+  // Live re-check right before completion so a concurrent redemption cannot double-spend.
+  const liveKobo = await getBalanceKobo(
+    { recipientId: doc.ownerUserId, storeId: doc.storeId, kind: "goods" },
     deps.creditsDeps,
   );
-  if (liveSummary.availableKobo < doc.requestedAmountKobo) {
+  if (liveKobo < doc.requestedAmountKobo) {
     await repo.markExpired(parsed.redemptionId, now);
-    throw new CarePassError(
-      409,
-      "INSUFFICIENT_CREDITS",
-      "Please check with customer to adjust or split the amount.",
-    );
+    throw new CarePassError(409, "INSUFFICIENT_CREDITS", "Her credit changed. Please enter the till total again.");
   }
 
   const receiptCode = generateReceiptCode();
-  const completed = await repo.completeAtomically({
-    id: parsed.redemptionId,
-    storeId: parsed.storeId,
-    receiptCode,
-    now,
-  });
-
+  const completed = await repo.completeAtomically({ id: parsed.redemptionId, storeId: parsed.storeId, receiptCode, now });
   if (!completed) {
-    throw new CarePassError(
-      409,
-      "ALREADY_CONSUMED",
-      "This PIN was already used or expired.",
-    );
+    throw new CarePassError(409, "ALREADY_CONSUMED", "This PIN was already used or expired.");
   }
 
-  // Debit Care Credits ledger idempotently (keyed on redemptionId).
-  await recordRedemptionDebit(
-    {
-      ownerUserId: completed.ownerUserId,
-      packageId: completed.packageId,
-      cycleStartDate: completed.cycleStartDate,
-      amountKobo: completed.requestedAmountKobo,
-      redemptionRef: parsed.redemptionId,
-      storeId: completed.storeId,
-      note: `Care Pass redemption at ${completed.storeName} (${receiptCode})`,
-    },
-    deps.creditsDeps,
-  );
+  // Debit her credit at this store. No payout is created: the store already has the money.
+  try {
+    await recordDebit(
+      {
+        idempotencyKey: `redemption:${parsed.redemptionId}`,
+        recipientId: completed.ownerUserId,
+        storeId: completed.storeId,
+        cycleId: completed.packageId,
+        kind: "goods",
+        amountKobo: completed.requestedAmountKobo,
+        redemptionId: parsed.redemptionId,
+        note: `Care Pass redemption at ${completed.storeName} (${receiptCode})`,
+      },
+      deps.creditsDeps,
+    );
+  } catch (error) {
+    if (error instanceof InsufficientCreditError) {
+      throw new CarePassError(409, "INSUFFICIENT_CREDITS", "Her credit changed. Please enter the till total again.");
+    }
+    throw error;
+  }
 
   return {
     redemptionId: parsed.redemptionId,
@@ -905,6 +877,7 @@ export async function verifyRedemptionPin(
     storeName: completed.storeName,
     recipientFirstName: completed.recipientFirstName,
     amountKobo: completed.requestedAmountKobo,
+    counterShortfallKobo: completed.counterShortfallKobo,
     completedAt: (completed.completedAt ?? now).toISOString(),
   };
 }

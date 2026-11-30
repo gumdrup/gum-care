@@ -17,16 +17,11 @@ import {
   isProfileReadyForDelivery,
   normalizeItemQuantity,
 } from "@/lib/profile/service";
-import { computeCareCheckoutTotals } from "@/lib/pricing/fees";
+import { computePaymentBreakdown, serviceRuleFromSettings } from "@/lib/pricing/fees";
 import {
-  computeCycleCreditSummary,
-  createMongoCareCreditsStore,
-  type CareCreditsDeps,
+  createMongoStoreCreditStore,
+  type StoreCreditDeps,
 } from "@/lib/credits/ledger";
-import {
-  allocateRolloverAcrossBasket,
-  ensureCycleRolloverForOwner,
-} from "@/lib/credits/rollover";
 import {
   findApprovedStoreProductsByIds,
   type StoreProductDto,
@@ -113,12 +108,6 @@ export interface SelfBuyCheckoutView {
   packagingOptions: ActivePackagingOptionDto[];
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
-  serviceFeeTiers: {
-    firstTierLimitKobo: number;
-    firstTierRatePercent: number;
-    aboveTierRatePercent: number;
-    roundingStepKobo: number;
-  };
   unpaidItems: SelfBuyItemView[];
   /** Default totals when all unpaid items are ticked. */
   defaultTotals: {
@@ -302,7 +291,7 @@ export interface RecordsServiceDeps {
   settingsDeps?: SettingsServiceDeps;
   catalogueDeps?: CatalogueServiceDeps;
   packagingDeps?: PackagingServiceDeps;
-  creditsDeps?: CareCreditsDeps;
+  creditsDeps?: StoreCreditDeps;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   now?: () => Date;
 }
@@ -356,7 +345,7 @@ export async function getOwnerHistory(
       orders.flatMap((order) =>
         order.status === "paid"
           ? order.lines
-              .filter((line) => line.status === "gifted" || line.status === "rolled")
+              .filter((line) => line.status === "gifted")
               .map((line) => line.productId)
           : [],
       ),
@@ -397,7 +386,7 @@ export async function getOwnerHistory(
 
     const paidAt = (order.paidAt ?? order.createdAt).toISOString();
     for (const line of order.lines) {
-      if (line.status !== "gifted" && line.status !== "rolled") continue;
+      if (line.status !== "gifted") continue;
       const list = itemsByPkg.get(line.packageId) ?? [];
       list.push({
         productId: line.productId,
@@ -411,17 +400,13 @@ export async function getOwnerHistory(
     }
   }
 
-  const creditEntriesByPkg = new Map<
-    string,
-    Array<{ type: "contribution" | "rollover_in" | "rollover_out" | "redemption" | "refund_reversal"; amountKobo: number }>
-  >();
+  const creditEntriesByPkg = new Map<string, Array<{ type: string; amountKobo: number }>>();
   if (!deps.store || deps.creditsDeps) {
-    const creditStore = deps.creditsDeps?.store ?? createMongoCareCreditsStore();
-    const allEntries = await creditStore.listEntriesForOwner(ownerUserId);
-    for (const entry of allEntries) {
-      const list = creditEntriesByPkg.get(entry.packageId) ?? [];
+    const creditStore = deps.creditsDeps?.store ?? createMongoStoreCreditStore();
+    for (const entry of await creditStore.listForRecipient(ownerUserId)) {
+      const list = creditEntriesByPkg.get(entry.cycleId) ?? [];
       list.push({ type: entry.type, amountKobo: entry.amountKobo });
-      creditEntriesByPkg.set(entry.packageId, list);
+      creditEntriesByPkg.set(entry.cycleId, list);
     }
   }
 
@@ -433,17 +418,14 @@ export async function getOwnerHistory(
       let creditStatusLabel: string | undefined;
       let hasRolledInCredits: boolean | undefined;
       if (entries && entries.length > 0) {
-        const summary = computeCycleCreditSummary(entries);
-        hasRolledInCredits = summary.rolledInKobo > 0;
-        if (summary.rolledOutKobo > 0 && summary.availableKobo === 0) {
-          creditStatusLabel = "Unused credit rolled into next cycle";
-        } else if (summary.redeemedKobo > 0 && summary.availableKobo === 0) {
-          creditStatusLabel = "Fully redeemed in-store";
-        } else if (summary.redeemedKobo > 0 && summary.availableKobo > 0) {
-          creditStatusLabel = "Partially redeemed · balance ready";
-        } else if (summary.availableKobo > 0) {
-          creditStatusLabel = "Care Credits ready to use";
-        }
+        const balance = entries.reduce((sum, e) => sum + e.amountKobo, 0);
+        const redeemed = entries.some((e) => e.type === "debit");
+        const rolledOut = entries.some((e) => e.type === "rollover" && e.amountKobo < 0);
+        hasRolledInCredits = entries.some((e) => e.type === "rollover" && e.amountKobo > 0);
+        if (rolledOut && balance === 0) creditStatusLabel = "Unused credit rolled into next cycle at the same store";
+        else if (redeemed && balance === 0) creditStatusLabel = "Fully redeemed in-store";
+        else if (redeemed && balance > 0) creditStatusLabel = "Partially redeemed · balance ready";
+        else if (balance > 0) creditStatusLabel = "Credit ready to use at your store";
       }
       return {
         packageId: id,
@@ -580,16 +562,14 @@ export async function getSelfBuyCheckoutView(
   });
   const packageId = pkg._id ? pkg._id.toHexString() : "";
 
-  const [wishlist, cityCatalogue, giftItems] = await Promise.all([
+  const [wishlist, giftItems] = await Promise.all([
     store.findWishlist(profile.userId),
-    listCatalogueForCity(readyProfile.citySlug, deps.catalogueDeps),
     store.listGiftItems(packageId),
   ]);
 
-  const byId = new Map(cityCatalogue.map((item) => [item.id, item]));
-  const missingStoreIds = (wishlist?.items ?? [])
-    .map((entry) => entry.productId)
-    .filter((id) => !byId.has(id));
+  // Catalogue and prices come from her pinned store only.
+  const cycleStoreId = (pkg.storeLockedAt ? pkg.storeId : wishlist?.storeId) ?? null;
+  const missingStoreIds = (wishlist?.items ?? []).map((entry) => entry.productId);
   const storeProducts =
     missingStoreIds.length > 0
       ? deps.findApprovedStoreProductsByIds
@@ -605,32 +585,8 @@ export async function getSelfBuyCheckoutView(
 
   for (const entry of wishlist?.items ?? []) {
     const quantity = normalizeItemQuantity(entry.quantity);
-    const product = byId.get(entry.productId);
-    if (product) {
-      let displayName = product.name;
-      let effectivePriceKobo = product.priceKobo;
-      if (product.brands.length > 0) {
-        const brand = entry.brandId
-          ? product.brands.find((b) => b.id === entry.brandId)
-          : null;
-        if (!brand) continue;
-        displayName = formatProductWithBrand(product.name, brand.name);
-        effectivePriceKobo = brand.priceKobo;
-      }
-      resolvedBasketItems.push({
-        productId: product.id,
-        name: displayName,
-        description: product.description,
-        photoUrl: product.photoUrl,
-        quantity,
-        unitPriceKobo: effectivePriceKobo,
-        priceKobo: effectivePriceKobo * quantity,
-      });
-      continue;
-    }
-
     const storeProd = storeProdById.get(entry.productId);
-    if (storeProd) {
+    if (storeProd && storeProd.storeId === cycleStoreId) {
       resolvedBasketItems.push({
         productId: storeProd.id,
         name: storeProd.brandName
@@ -645,39 +601,10 @@ export async function getSelfBuyCheckoutView(
     }
   }
 
-  let rolloverCoveredSet = new Set<string>();
-  if ((!deps.store || deps.creditsDeps) && packageId) {
-    const rolloverOutcome = await ensureCycleRolloverForOwner(
-      {
-        ownerUserId: profile.userId,
-        activePackageId: packageId,
-        activeCycleStartDate: pkg.cycleStartDate,
-      },
-      deps.creditsDeps,
-    );
-    if (rolloverOutcome.activeCycleSummary.rolledInKobo > 0) {
-      const paidIds = new Set(
-        giftItems
-          .filter((slot) => slot.status === "gifted")
-          .map((slot) => slot.productId),
-      );
-      const allocation = allocateRolloverAcrossBasket({
-        items: resolvedBasketItems.map((i) => ({
-          productId: i.productId,
-          priceKobo: i.priceKobo,
-        })),
-        rolledInKobo: rolloverOutcome.activeCycleSummary.rolledInKobo,
-        paidProductIds: paidIds,
-      });
-      rolloverCoveredSet = new Set(allocation.rolloverCoveredProductIds);
-    }
-  }
-
   const unpaidItems: SelfBuyItemView[] = [];
   for (const item of resolvedBasketItems) {
     const slot = slotByProduct.get(item.productId);
     if (slot?.status === "gifted") continue;
-    if (rolloverCoveredSet.has(item.productId)) continue;
     if (
       slot?.status === "held" &&
       slot.holdExpiresAt &&
@@ -689,14 +616,9 @@ export async function getSelfBuyCheckoutView(
     unpaidItems.push(item);
   }
 
-  const totals = computeCareCheckoutTotals({
-    items: unpaidItems.map((i) => ({
-      productId: i.productId,
-      name: i.name,
-      priceKobo: i.priceKobo,
-    })),
-    serviceFeePercent: settings.serviceFeePercent,
-    serviceFeeMinKobo: settings.serviceFeeMinKobo,
+  const totals = computePaymentBreakdown({
+    goodsKobo: unpaidItems.reduce((sum, i) => sum + i.priceKobo, 0),
+    rule: serviceRuleFromSettings(settings),
   });
 
   return {
@@ -715,11 +637,10 @@ export async function getSelfBuyCheckoutView(
     packagingOptions: [],
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
-    serviceFeeTiers: { ...settings.serviceFeeTiers },
     unpaidItems,
     defaultTotals: {
-      itemsSubtotalKobo: totals.itemsSubtotalKobo,
-      serviceFeeKobo: totals.serviceFeeKobo,
+      itemsSubtotalKobo: totals.goodsKobo,
+      serviceFeeKobo: totals.serviceChargeKobo,
       deliveryFeeKobo: 0,
       deliveryIncluded: false,
       packagingFeeKobo: 0,

@@ -72,17 +72,21 @@ export function FakeCheckoutClient({ order }: FakeCheckoutClientProps) {
               <dt>Items</dt>
               <dd>{formatKobo(order.itemsSubtotalKobo)}</dd>
             </div>
+            {order.personalShopperConciergeFeeKobo + order.personalShopperDeliveryFeeKobo > 0 && (
+              <div className={styles.totalRow}>
+                <dt>Concierge + delivery</dt>
+                <dd>
+                  {formatKobo(order.personalShopperConciergeFeeKobo + order.personalShopperDeliveryFeeKobo)}
+                </dd>
+              </div>
+            )}
             <div className={styles.totalRow}>
-              <dt>Service fee</dt>
+              <dt>Service charge</dt>
               <dd>{formatKobo(order.serviceFeeKobo)}</dd>
             </div>
             <div className={styles.totalRow}>
-              <dt>Delivery</dt>
-              <dd>
-                {order.deliveryFeeKobo > 0
-                  ? formatKobo(order.deliveryFeeKobo)
-                  : "Already covered"}
-              </dd>
+              <dt>Split to {order.storeName}</dt>
+              <dd>{formatKobo(order.storeShareKobo)}</dd>
             </div>
             <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
               <dt>Total to pay</dt>

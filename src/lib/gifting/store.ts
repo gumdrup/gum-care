@@ -2,10 +2,12 @@ import { ObjectId, type Filter } from "mongodb";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type FeeBearer,
   type GiftItemDocument,
   type OrderDocument,
   type OrderLine,
   type PackageDocument,
+  type PartnerStoreDocument,
   type RecipientProfileDocument,
   type RefundDueDocument,
   type RefundDueStatus,
@@ -30,8 +32,7 @@ function isDuplicateKeyError(error: unknown): boolean {
 export interface OrderSettlementFinancials {
   paidAmountKobo: number;
   processorChargeKobo: number;
-  netSettledKobo: number;
-  providerPaymentId: string | null;
+  providerReference: string | null;
 }
 
 export interface UpsertPackageInput {
@@ -54,31 +55,16 @@ export interface GiftStore {
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   findRedirect(oldUsernameNormalized: string): Promise<string | null>;
   findWishlist(userId: string): Promise<WishlistDocument | null>;
-  /** Optional lookup for a partner store's private coordinates & delivery config. */
-  findPartnerStoreLocation?(storeId: string): Promise<{
-    lat: number;
-    lng: number;
-    offersDelivery?: boolean;
-    maxDeliveryRadiusKm?: number | null;
-    deliveryTiersOverride?: Array<{ maxKm: number; allowanceKobo: number }> | null;
-  } | null>;
+  findPartnerStore(storeId: string): Promise<PartnerStoreDocument | null>;
 
   upsertPackage(input: UpsertPackageInput): Promise<PackageDocument>;
   findPackageById(id: string): Promise<PackageDocument | null>;
-  /** Sets deliveryCoveredByOrderId only if no OTHER order has covered it. Idempotent per order. */
-  claimDelivery(packageId: string, orderId: string, now: Date): Promise<boolean>;
-  /** Sets packagingCoveredByOrderId and selected packaging snapshot only if no OTHER order has covered it. Idempotent per order. */
-  claimPackaging?(params: {
-    packageId: string;
-    orderId: string;
-    packagingOptionId: string;
-    packagingOptionName: string;
-    packagingPriceKobo: number;
-    packagingImageUrl: string;
-    now: Date;
-  }): Promise<boolean>;
+  /** Points the cycle at `storeId` only while `storeLockedAt` is empty. Returns the current package. */
+  pinPackageStore(packageId: string, storeId: string, now: Date): Promise<PackageDocument | null>;
+  /** Sets `storeLockedAt` (and the store) on the first paid gift. No-op once locked. */
+  lockPackageStore(packageId: string, storeId: string, now: Date): Promise<void>;
   /** Atomically claims Personal Shopper & Delivery on a package (at most once per cycle). Idempotent per order. */
-  claimPersonalShopper?(
+  claimPersonalShopper(
     packageId: string,
     orderId: string,
     now: Date,
@@ -116,7 +102,9 @@ export interface GiftStore {
 
   insertOrder(order: OrderDocument): Promise<OrderDocument>;
   findOrderByReference(reference: string): Promise<OrderDocument | null>;
-  setOrderSession(reference: string, providerSessionId: string): Promise<void>;
+  setOrderSession(reference: string, providerSessionId: string, appliedFeeBearer: FeeBearer): Promise<void>;
+  /** Records Gumdrup's revenue (service charge + its concierge share) once the order settles. */
+  setOrderRevenue(reference: string, gumdrupRevenueKobo: number): Promise<void>;
   /** Atomic pending -> paid. Returns null if the order was not pending. */
   markOrderPaid(
     reference: string,
@@ -182,29 +170,10 @@ export function createMongoGiftStore(): GiftStore {
       return wishlists.findOne({ userId });
     },
 
-    async findPartnerStoreLocation(storeId) {
+    async findPartnerStore(storeId) {
       if (!ObjectId.isValid(storeId)) return null;
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      const doc = await partnerStores.findOne(
-        { _id: new ObjectId(storeId) },
-        {
-          projection: {
-            location: 1,
-            offersDelivery: 1,
-            maxDeliveryRadiusKm: 1,
-            deliveryTiersOverride: 1,
-          },
-        },
-      );
-      if (!doc?.location?.coordinates) return null;
-      return {
-        lat: doc.location.coordinates[1],
-        lng: doc.location.coordinates[0],
-        offersDelivery: doc.offersDelivery !== false,
-        maxDeliveryRadiusKm: doc.maxDeliveryRadiusKm ?? null,
-        deliveryTiersOverride: doc.deliveryTiersOverride ?? null,
-      };
+      return getCollections(db).partnerStores.findOne({ _id: new ObjectId(storeId) });
     },
 
     async upsertPackage(input) {
@@ -234,6 +203,8 @@ export function createMongoGiftStore(): GiftStore {
             packagingPriceKobo: null,
             packagingImageUrl: null,
             personalShopperCoveredByOrderId: null,
+            storeId: null,
+            storeLockedAt: null,
             createdAt: input.now,
           },
         },
@@ -250,57 +221,28 @@ export function createMongoGiftStore(): GiftStore {
       return packages.findOne({ _id: new ObjectId(id) });
     },
 
-    async claimDelivery(packageId, orderId, now) {
-      if (!ObjectId.isValid(packageId)) return false;
+    async pinPackageStore(packageId, storeId, now) {
+      if (!ObjectId.isValid(packageId)) return null;
       const db = await getDb();
       const { packages } = getCollections(db);
-      const result = await packages.findOneAndUpdate(
-        {
-          _id: new ObjectId(packageId),
-          $or: [
-            { deliveryCoveredByOrderId: null },
-            { deliveryCoveredByOrderId: { $exists: false } },
-            { deliveryCoveredByOrderId: orderId },
-          ],
-        },
-        { $set: { deliveryCoveredByOrderId: orderId, updatedAt: now } },
+      const _id = new ObjectId(packageId);
+      await packages.updateOne(
+        { _id, $or: [{ storeLockedAt: null }, { storeLockedAt: { $exists: false } }] },
+        { $set: { storeId, updatedAt: now } },
       );
-      return result !== null;
+      return packages.findOne({ _id });
     },
 
-    async claimPackaging({
-      packageId,
-      orderId,
-      packagingOptionId,
-      packagingOptionName,
-      packagingPriceKobo,
-      packagingImageUrl,
-      now,
-    }) {
-      if (!ObjectId.isValid(packageId)) return false;
+    async lockPackageStore(packageId, storeId, now) {
+      if (!ObjectId.isValid(packageId)) return;
       const db = await getDb();
-      const { packages } = getCollections(db);
-      const result = await packages.findOneAndUpdate(
+      await getCollections(db).packages.updateOne(
         {
           _id: new ObjectId(packageId),
-          $or: [
-            { packagingCoveredByOrderId: null },
-            { packagingCoveredByOrderId: { $exists: false } },
-            { packagingCoveredByOrderId: orderId },
-          ],
+          $or: [{ storeLockedAt: null }, { storeLockedAt: { $exists: false } }],
         },
-        {
-          $set: {
-            packagingCoveredByOrderId: orderId,
-            packagingOptionId,
-            packagingOptionName,
-            packagingPriceKobo,
-            packagingImageUrl,
-            updatedAt: now,
-          },
-        },
+        { $set: { storeId, storeLockedAt: now, updatedAt: now } },
       );
-      return result !== null;
     },
 
     async claimPersonalShopper(packageId, orderId, now) {
@@ -467,10 +409,18 @@ export function createMongoGiftStore(): GiftStore {
       return orders.findOne({ reference });
     },
 
-    async setOrderSession(reference, providerSessionId) {
+    async setOrderSession(reference, providerSessionId, appliedFeeBearer) {
       const db = await getDb();
       const { orders } = getCollections(db);
-      await orders.updateOne({ reference }, { $set: { providerSessionId } });
+      await orders.updateOne(
+        { reference },
+        { $set: { providerSessionId, "splitSnapshot.feeBearer": appliedFeeBearer } },
+      );
+    },
+
+    async setOrderRevenue(reference, gumdrupRevenueKobo) {
+      const db = await getDb();
+      await getCollections(db).orders.updateOne({ reference }, { $set: { gumdrupRevenueKobo } });
     },
 
     async markOrderPaid(reference, now, settlement) {
@@ -486,8 +436,7 @@ export function createMongoGiftStore(): GiftStore {
               ? {
                   paidAmountKobo: settlement.paidAmountKobo,
                   processorChargeKobo: settlement.processorChargeKobo,
-                  netSettledKobo: settlement.netSettledKobo,
-                  providerPaymentId: settlement.providerPaymentId,
+                  providerReference: settlement.providerReference,
                 }
               : {}),
           },

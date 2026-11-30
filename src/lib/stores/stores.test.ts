@@ -2,11 +2,8 @@ import { ObjectId } from "mongodb";
 import { beforeAll, describe, expect, it } from "vitest";
 import type {
   CareCategoryDocument,
-  PartnerStoreDocument,
   StoreProductApprovalStatus,
   StoreProductDocument,
-  StoreRequestDocument,
-  StoreRequestStatus,
 } from "@/lib/db/collections";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import type { SettingsStore } from "@/lib/settings/service";
@@ -24,15 +21,15 @@ import {
   updateStoreProductPrice,
   type StoreProductRepository,
 } from "./products";
+import { createInMemoryPartnerStoreRepository } from "./in-memory";
 import {
   findNearbyPartnerStores,
   listGroupedStoreRequests,
   resolveStoreRequest,
-  savePartnerStore,
   submitStoreRequest,
   StoreServiceError,
-  type PartnerStoreRepository,
 } from "./service";
+import { seedActiveStore } from "./test-fixtures";
 
 beforeAll(() => {
   if (!process.env.FIELD_ENCRYPTION_KEY) {
@@ -56,8 +53,6 @@ function createSettingsStore(overrides: Partial<AppSettings> = {}): SettingsStor
 
 function createInMemoryRepos() {
   const categories: CareCategoryDocument[] = [];
-  const stores: PartnerStoreDocument[] = [];
-  const requests: StoreRequestDocument[] = [];
   const products: StoreProductDocument[] = [];
 
   const categoryStore: CareCategoryStore = {
@@ -117,55 +112,9 @@ function createInMemoryRepos() {
     },
   };
 
-  const partnerStoreRepo: PartnerStoreRepository = {
-    async listAll() {
-      return [...stores];
-    },
-    async findById(id) {
-      return stores.find((s) => s._id?.toHexString() === id) ?? null;
-    },
-    async findByStaffEmail(emailNormalized) {
-      return stores.filter(
-        (s) =>
-          s.managerEmail === emailNormalized ||
-          s.staffEmails.includes(emailNormalized),
-      );
-    },
-    async insert(doc) {
-      const inserted = { ...doc, _id: new ObjectId() };
-      stores.push(inserted);
-      return inserted;
-    },
-    async update(id, patch) {
-      const idx = stores.findIndex((s) => s._id?.toHexString() === id);
-      if (idx < 0) return null;
-      stores[idx] = { ...stores[idx]!, ...patch };
-      return stores[idx]!;
-    },
-    async insertStoreRequest(doc) {
-      requests.push({ ...doc, _id: new ObjectId() });
-    },
-    async listStoreRequests(status?: StoreRequestStatus) {
-      return status
-        ? requests.filter((r) => r.status === status)
-        : [...requests];
-    },
-    async resolveStoreRequestGroup(target, status, now) {
-      let count = 0;
-      for (const r of requests) {
-        const matches = target.placeId
-          ? r.placeId === target.placeId
-          : r.storeNameNormalized === target.storeNameNormalized &&
-            r.areaNormalized === target.areaNormalized;
-        if (matches && r.status === "open") {
-          r.status = status;
-          r.resolvedAt = now;
-          count += 1;
-        }
-      }
-      return count;
-    },
-  };
+  const partnerStoreRepo = createInMemoryPartnerStoreRepository();
+  const stores = partnerStoreRepo.stores;
+  const requests = partnerStoreRepo.requests;
 
   const productStore: StoreProductRepository = {
     async listByStore(storeId) {
@@ -235,65 +184,20 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
     expect(added.active).toBe(true);
   });
 
-  it("onboards partner stores with encrypted bank details and honors configurable discovery radius", async () => {
+  it("discovers only selectable stores within the configurable radius, closest first", async () => {
     const repos = createInMemoryRepos();
     const settingsDeps = {
       store: createSettingsStore({ storeDiscoveryRadiusKm: 12 }),
     };
-
-    const wuseStore = await savePartnerStore(
-      {
-        name: "H-Medix",
-        branchName: "Wuse II",
-        city: "Abuja",
-        area: "Wuse II",
-        countryCode: "NG",
-        formattedAddress: "Ademola Adetokunbo Crescent, Wuse II, Abuja",
-        lat: 9.0765,
-        lng: 7.4828,
-        phone: "+2348011112222",
-        whatsappPhone: "+2348011112222",
-        managerEmail: "wuse@hmedix.example",
-        staffEmails: ["cashier@hmedix.example"],
-        bankDetails: {
-          bankName: "GTBank",
-          accountNumber: "0123456789",
-          accountName: "H-Medix Pharmacy Ltd",
-        },
-        active: true,
-      },
-      { store: repos.partnerStoreRepo, settingsDeps },
-    );
-
-    // Ensure bank account number is encrypted at rest and never stored plaintext
-    const rawDoc = repos.stores.find((s) => s._id?.toHexString() === wuseStore.id)!;
-    expect(rawDoc.bankDetailsEncrypted).not.toContain("0123456789");
-    expect(wuseStore.bankLast4).toBe("6789");
-
-    // Add a farther store in Lokogoma (~16 km from Gwarinpa)
-    await savePartnerStore(
-      {
-        name: "HealthPlus",
-        branchName: "Lokogoma",
-        city: "Abuja",
-        area: "Lokogoma",
-        countryCode: "NG",
-        formattedAddress: "Lokogoma Expressway, Abuja",
-        lat: 8.9721,
-        lng: 7.4567,
-        phone: "+2348033334444",
-        whatsappPhone: "+2348033334444",
-        managerEmail: "lokogoma@healthplus.example",
-        staffEmails: [],
-        bankDetails: {
-          bankName: "Access Bank",
-          accountNumber: "9876543210",
-          accountName: "HealthPlus Ltd",
-        },
-        active: true,
-      },
-      { store: repos.partnerStoreRepo, settingsDeps },
-    );
+    seedActiveStore(repos.partnerStoreRepo, { name: "H-Medix", branchName: "Wuse II", lat: 9.0765, lng: 7.4828 });
+    seedActiveStore(repos.partnerStoreRepo, { name: "HealthPlus", branchName: "Lokogoma", lat: 8.9721, lng: 7.4567 });
+    // Inside the radius, but its subaccount failed: never selectable.
+    seedActiveStore(repos.partnerStoreRepo, {
+      name: "Pending Pharmacy",
+      lat: 9.1,
+      lng: 7.41,
+      subaccountStatus: "failed",
+    });
 
     // From Gwarinpa (9.1086, 7.4052): Wuse II (~9.2 km) is inside 12 km, Lokogoma (~16 km) is outside
     const within12 = await findNearbyPartnerStores(
@@ -304,15 +208,12 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
     expect(within12.stores).toHaveLength(1);
     expect(within12.stores[0]?.displayName).toBe("H-Medix (Wuse II)");
 
-    // Expanding radius to 30 km finds both, sorted closest-first
     const within30 = await findNearbyPartnerStores(
       { lat: 9.1086, lng: 7.4052, maxKm: 30 },
       { store: repos.partnerStoreRepo, settingsDeps },
     );
     expect(within30.stores).toHaveLength(2);
-    expect(within30.stores[0]?.distanceKm).toBeLessThan(
-      within30.stores[1]!.distanceKm,
-    );
+    expect(within30.stores[0]?.distanceKm).toBeLessThan(within30.stores[1]!.distanceKm);
   });
 
   it("consolidates repeated store requests strictly by placeId and marks them onboarded", async () => {
@@ -391,30 +292,13 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
     const categoryId = categories[0]!.id;
 
     // Store with per-store override of 2 slots
-    const storeA = await savePartnerStore(
-      {
-        name: "H-Medix",
-        branchName: "Gwarinpa",
-        city: "Abuja",
-        area: "Gwarinpa",
-        countryCode: "NG",
-        formattedAddress: "1st Avenue, Gwarinpa, Abuja",
-        lat: 9.1086,
-        lng: 7.4052,
-        phone: "+2348011112222",
-        whatsappPhone: "+2348011112222",
-        managerEmail: "gwarinpa@hmedix.example",
-        staffEmails: [],
-        bankDetails: {
-          bankName: "GTBank",
-          accountNumber: "0123456789",
-          accountName: "H-Medix Ltd",
-        },
-        maxProductSlotsOverride: 2,
-        active: true,
-      },
-      { store: repos.partnerStoreRepo, settingsDeps },
-    );
+    const storeA = seedActiveStore(repos.partnerStoreRepo, {
+      name: "H-Medix",
+      branchName: "Gwarinpa",
+      lat: 9.1086,
+      lng: 7.4052,
+      maxProductSlotsOverride: 2,
+    });
 
     expect(
       effectiveStoreSlotLimit(

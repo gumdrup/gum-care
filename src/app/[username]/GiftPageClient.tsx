@@ -286,18 +286,16 @@ export function GiftPageClient({
   const allGifted =
     data.items.length > 0 &&
     data.items.every(
-      (item) => item.state === "gifted" || item.state === "covered_by_rollover",
+      (item) => item.state === "gifted",
     );
 
   const wantsPersonalShopper =
     includePersonalShopper && data.personalShopper.eligible;
-  const displayPersonalShopperFeeKobo = wantsPersonalShopper
-    ? data.personalShopper.feeKobo
-    : 0;
-  const displayTotalKobo =
-    data.cart.itemsSubtotalKobo +
-    data.cart.serviceFeeKobo +
-    displayPersonalShopperFeeKobo;
+  // Display only: the server recomputes every amount at checkout. With delivery the
+  // service charge covers goods + concierge + delivery as one line.
+  const withDelivery = wantsPersonalShopper ? data.cart.withDelivery : null;
+  const displayServiceFeeKobo = withDelivery?.serviceFeeKobo ?? data.cart.serviceFeeKobo;
+  const displayTotalKobo = withDelivery?.totalKobo ?? data.cart.totalKobo;
   const hasCheckoutSelection = cartCount > 0 || wantsPersonalShopper;
 
   return (
@@ -510,11 +508,6 @@ export function GiftPageClient({
                           <span className={styles.giftedBadge}>Gifted</span>
                         )}
 
-                        {item.state === "covered_by_rollover" && (
-                          <span className={styles.giftedBadge}>
-                            Covered from last cycle
-                          </span>
-                        )}
                       </div>
                     </div>
                   </article>
@@ -657,13 +650,14 @@ export function GiftPageClient({
                           </button>
                         </dt>
                         <dd className={styles.feeItems}>
-                          {formatKobo(data.cart.serviceFeeKobo)}
+                          {formatKobo(displayServiceFeeKobo)}
                         </dd>
                       </div>
 
                       {showFeeWhy && (
                         <div className={styles.whyBox}>
-                          100% of your basket total goes into her Care Credits.
+                          The full basket total goes straight to{" "}
+                          {data.store?.name ?? "her store"} as her credit there.
                           This small fee covers payment processing and running
                           Gumdrup.
                         </div>
@@ -688,6 +682,13 @@ export function GiftPageClient({
                         </dd>
                       </div>
                     </>
+                  )}
+
+                  {cartCount === 0 && wantsPersonalShopper && displayServiceFeeKobo > 0 && (
+                    <div className={styles.totalRow}>
+                      <dt className={styles.feeItems}>Service fee</dt>
+                      <dd className={styles.feeItems}>{formatKobo(displayServiceFeeKobo)}</dd>
+                    </div>
                   )}
 
                   <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>

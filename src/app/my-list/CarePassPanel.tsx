@@ -167,10 +167,11 @@ export function CarePassPanel({
             {formatKobo(activeRequest.requestedAmountKobo)}
           </h2>
 
-          {activeRequest.crossStoreNotice && (
+          {activeRequest.counterShortfallKobo > 0 && (
             <p className={styles.crossStoreNotice}>
-              Your care basket wasn&apos;t curated at {activeRequest.storeName} —
-              you can still shop here, though prices may vary.
+              Your till is {formatKobo(activeRequest.tillAmountKobo)}. Your credit
+              covers {formatKobo(activeRequest.requestedAmountKobo)}; pay the other{" "}
+              {formatKobo(activeRequest.counterShortfallKobo)} at the counter.
             </p>
           )}
 
@@ -212,26 +213,15 @@ export function CarePassPanel({
           role="status"
           aria-live="polite"
         >
-          <span className={styles.microLabel}>Split payment option</span>
+          <span className={styles.microLabel}>No credit here</span>
           <h2 className={styles.promptHeading}>
-            Total is slightly above your Care Credits
+            You have no Gumdrup credit at {activeRequest.storeName}
           </h2>
 
-          {activeRequest.crossStoreNotice && (
-            <p className={styles.crossStoreNotice}>
-              Your care basket wasn&apos;t curated at {activeRequest.storeName} —
-              you can still shop here, though prices may vary.
-            </p>
-          )}
-
           <p className={styles.hint} style={{ color: "inherit" }}>
-            This total ({formatKobo(activeRequest.requestedAmountKobo)}) is a
-            little above your available Care Credits (
-            {formatKobo(activeRequest.availableKobo)}). Ask the cashier to apply{" "}
-            <strong>{formatKobo(activeRequest.availableKobo)}</strong> on
-            Gumdrup and cover the remaining{" "}
-            <strong>{formatKobo(activeRequest.shortfallKobo)}</strong> at the
-            counter.
+            Credit is held by the store your gifts were paid to, and can only be
+            spent there. Pay this till ({formatKobo(activeRequest.requestedAmountKobo)})
+            as normal, or use your credit at your own store.
           </p>
 
           <div className={styles.promptFooter}>
@@ -261,7 +251,7 @@ export function CarePassPanel({
             {activeRequest.storeName}
           </h2>
           <p className={styles.hint} style={{ color: "inherit" }}>
-            Your Care Credits have been updated. Enjoy your care run!
+            Your credit at this store has been updated. Enjoy your care run!
           </p>
         </section>
       )}
@@ -283,38 +273,32 @@ export function CarePassPanel({
         </div>
 
         <div className={styles.balancePanel}>
-          <span className={styles.microLabel}>Available Care Credits</span>
+          <span className={styles.microLabel}>Your credit</span>
           <p className={styles.balanceAmount}>
             {formatKobo(pass.availableKobo)}
           </p>
           <p className={styles.hint}>
-            Show this QR or 6-character code at any partner store, then read the
-            4-digit PIN to the cashier.
+            Credit can only be spent at the store that holds it. Show this QR or
+            6-character code there, then read the 4-digit PIN to the cashier.
           </p>
 
           <div className={styles.metricsRow}>
-            <div>
-              <span className={styles.microLabel}>Funded this cycle</span>
-              <span className={styles.metricVal}>
-                {formatKobo(pass.fundedKobo)}
-              </span>
-            </div>
-            <div>
-              <span className={styles.microLabel}>Rolled over</span>
-              <span className={styles.metricVal}>
-                {formatKobo(pass.rolledInKobo)}
-              </span>
-            </div>
-            <div>
-              <span className={styles.microLabel}>Redeemed</span>
-              <span className={styles.metricVal}>
-                {formatKobo(pass.redeemedKobo)}
-              </span>
-            </div>
-            <div>
-              <span className={styles.microLabel}>Status</span>
-              <span className={styles.metricVal}>Ready in-store</span>
-            </div>
+            {pass.credits.length === 0 ? (
+              <div>
+                <span className={styles.microLabel}>Status</span>
+                <span className={styles.metricVal}>No credit yet</span>
+              </div>
+            ) : (
+              pass.credits.map((credit) => (
+                <div key={credit.storeId}>
+                  <span className={styles.microLabel}>Credit at {credit.storeName}</span>
+                  <span className={styles.metricVal}>
+                    {formatKobo(credit.goodsKobo)}
+                    {credit.deliveryKobo > 0 ? ` + ${formatKobo(credit.deliveryKobo)} delivery` : ""}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       </section>
@@ -406,9 +390,9 @@ export function CarePassPanel({
               </button>
             </div>
           </>
-        ) : initialPersonalShopper.reason === "multi_store" ? (
+        ) : initialPersonalShopper.reason === "no_location" ? (
           <p className={styles.hint}>
-            Available only when all basket items are from one partner store.
+            Add your delivery address to see the delivery price.
           </p>
         ) : initialPersonalShopper.reason === "store_no_delivery" ? (
           <p className={styles.hint}>

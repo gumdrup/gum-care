@@ -1,0 +1,239 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import { createInMemoryAuditLogStore } from "@/lib/audit/log";
+import type { StoreSetupEmailPayload } from "@/lib/notifications/channel";
+import { createFakePaymentProvider } from "@/lib/payments/fake";
+import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
+import type { SettingsStore } from "@/lib/settings/service";
+import { createInMemoryPartnerStoreRepository } from "./in-memory";
+import {
+  activateStore,
+  approveBankChange,
+  businessNamesMatch,
+  completeStoreSetup,
+  findNearbyPartnerStores,
+  inviteStore,
+  isStoreSelectable,
+  processStoreSetupReminders,
+  requestBankChange,
+  updateStoreAddress,
+} from "./service";
+
+beforeAll(() => {
+  process.env.FIELD_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
+});
+
+function settingsStore(overrides: Partial<AppSettings> = {}): SettingsStore {
+  const merged = { ...DEFAULT_SETTINGS, ...overrides };
+  return {
+    async readAll() {
+      return Object.entries(merged).map(([key, value]) => ({ key, value }));
+    },
+    async upsertMany() {},
+    async insertAuditLogs() {},
+    async listAuditLogs() {
+      return [];
+    },
+  };
+}
+
+function setup(accountNames: Record<string, string> = {}) {
+  let now = new Date("2026-12-01T09:00:00Z");
+  const repo = createInMemoryPartnerStoreRepository();
+  const audit = createInMemoryAuditLogStore();
+  const provider = createFakePaymentProvider({ accountNames });
+  const emails: StoreSetupEmailPayload[] = [];
+  const deps = {
+    store: repo,
+    audit,
+    provider,
+    settingsDeps: { store: settingsStore() },
+    notifications: { sendStoreSetupEmail: async (p: StoreSetupEmailPayload) => void emails.push(p) },
+    now: () => now,
+    appOrigin: "https://gumdrup.test",
+  };
+  return {
+    repo,
+    audit,
+    provider,
+    emails,
+    deps,
+    advanceDays(days: number) {
+      now = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+    },
+  };
+}
+
+const setupInput = (accountNumber = "0123456789") => ({
+  address: {
+    placeId: "ChIJ-wuse",
+    formattedAddress: "12 Aminu Kano Crescent, Wuse II, Abuja",
+    area: "Wuse II",
+    city: "Abuja",
+    countryCode: "NG",
+    lat: 9.0765,
+    lng: 7.4828,
+  },
+  phone: "+2348011112222",
+  whatsappPhone: "+2348011112222",
+  bank: { bankCode: "058", bankName: "GTBank", accountNumber },
+  confirmedAccountName: true as const,
+});
+
+describe("business name matching", () => {
+  it("ignores case, punctuation and Ltd/Limited", () => {
+    expect(businessNamesMatch("H-Medix Pharmacy", "H MEDIX PHARMACY LTD.")).toBe(true);
+    expect(businessNamesMatch("HealthPlus Limited", "healthplus")).toBe(true);
+    expect(businessNamesMatch("H-Medix", "Medplus")).toBe(false);
+  });
+});
+
+describe("store onboarding and activation", () => {
+  it("admin invites with name + email only; the store sets itself up; Root activates", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "Owner@HMedix.example" }, "admin@gumdrup.com", t.deps);
+    expect(invited.status).toBe("invited");
+    expect(invited.formattedAddress).toBe("");
+    expect(invited.bankLast4).toBe("");
+    expect(t.emails).toEqual([expect.objectContaining({ kind: "invite", recipientEmail: "owner@hmedix.example" })]);
+
+    const pending = await completeStoreSetup(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    expect(pending.status).toBe("pending_activation");
+    expect(pending.resolvedAccountName).toBe("H-MEDIX PHARMACY LTD");
+    expect(pending.nameMatch).toBe(true);
+    expect(pending.selectable).toBe(false);
+    expect(t.repo.stores[0]!.bankDetailsEncrypted).not.toContain("0123456789");
+    expect(t.repo.stores[0]!.placeId).toBe("ChIJ-wuse");
+
+    const { activated, store } = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(activated).toBe(true);
+    expect(store.status).toBe("active");
+    expect(store.subaccountStatus).toBe("verified");
+    expect(store.selectable).toBe(true);
+    expect(t.repo.stores[0]!.subaccountCode).toMatch(/^RS_/);
+
+    const nearby = await findNearbyPartnerStores({ lat: 9.07, lng: 7.48 }, t.deps);
+    expect(nearby.stores.map((s) => s.id)).toEqual([invited.id]);
+  });
+
+  it("a name mismatch blocks verification until Root overrides with a note", async () => {
+    const t = setup({ "0123456789": "SOMEONE ELSE ENTERPRISES" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await completeStoreSetup(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+
+    const blocked = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(blocked.activated).toBe(false);
+    expect(blocked.store.subaccountStatus).toBe("failed");
+    expect(blocked.store.subaccountFailureReason).toContain("does not match");
+    expect(blocked.store.status).toBe("pending_activation");
+    expect(isStoreSelectable(t.repo.stores[0]!)).toBe(false);
+    expect(t.provider.subaccounts).toHaveLength(0);
+
+    const overridden = await activateStore(
+      invited.id,
+      { overrideNote: "Trading name; CAC certificate checked." },
+      "root@gumdrup.com",
+      t.deps,
+    );
+    expect(overridden.activated).toBe(true);
+    expect(overridden.store.nameMatchOverrideNote).toBe("Trading name; CAC certificate checked.");
+    const overrideLog = t.audit.entries.find((e) => e.action === "store.name_mismatch_override");
+    expect(overrideLog?.note).toBe("Trading name; CAC certificate checked.");
+  });
+
+  it("reuses the existing subaccount when the bank account already has one", async () => {
+    const t = setup({ "0123456789": "H-Medix Pharmacy" });
+    const existing = await t.provider.createSubaccount({
+      businessName: "x",
+      bankCode: "058",
+      accountNumber: "0123456789",
+      businessMobile: "0",
+      businessEmail: "x@y.z",
+    });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
+    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    const { activated } = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(activated).toBe(true);
+    expect(t.repo.stores[0]!.subaccountCode).toBe(existing.subaccountCode);
+  });
+
+  it("a bank change keeps the old details active until Root approves", async () => {
+    const t = setup({ "0123456789": "H-Medix Pharmacy", "9999999999": "H-Medix Pharmacy Ltd" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
+    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    const oldCode = t.repo.stores[0]!.subaccountCode;
+
+    const requested = await requestBankChange(
+      invited.id,
+      { bankCode: "044", bankName: "Access Bank", accountNumber: "9999999999", confirmedAccountName: true },
+      "o@h.example",
+      t.deps,
+    );
+    expect(requested.pendingBankChange?.bankLast4).toBe("9999");
+    expect(requested.bankLast4).toBe("6789");
+    expect(t.repo.stores[0]!.subaccountCode).toBe(oldCode);
+    expect(requested.selectable).toBe(true);
+
+    const approved = await approveBankChange(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(approved.pendingBankChange).toBeNull();
+    expect(approved.bankLast4).toBe("9999");
+    expect(t.repo.stores[0]!.subaccountCode).not.toBe(oldCode);
+    expect(t.audit.entries.map((e) => e.action)).toEqual(
+      expect.arrayContaining(["store.bank_change_requested", "store.bank_change_approved"]),
+    );
+  });
+
+  it("address changes apply immediately and are audit-logged", async () => {
+    const t = setup({ "0123456789": "H-Medix Pharmacy" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
+    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    const moved = await updateStoreAddress(
+      invited.id,
+      { ...setupInput().address, placeId: "ChIJ-garki", formattedAddress: "Garki, Abuja", area: "Garki" },
+      { email: "root@gumdrup.com", asRoot: true },
+      t.deps,
+    );
+    expect(moved.area).toBe("Garki");
+    expect(t.audit.entries.at(-1)?.action).toBe("store.address_changed_by_root");
+  });
+});
+
+describe("store setup reminders", () => {
+  it("sends one reminder at each interval, then stops and marks the store stalled", async () => {
+    const t = setup();
+    const invited = await inviteStore({ name: "Slow Store", email: "slow@store.example" }, "admin@gumdrup.com", t.deps);
+    t.emails.length = 0;
+
+    t.advanceDays(2);
+    expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 0, secondSent: 0 });
+
+    t.advanceDays(1); // day 3
+    expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 1, secondSent: 0 });
+    // The hourly schedule runs again: never a second email for the same interval.
+    expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 0, secondSent: 0 });
+
+    t.advanceDays(4); // day 7
+    expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 0, secondSent: 1 });
+
+    t.advanceDays(10);
+    expect(await processStoreSetupReminders(t.deps)).toEqual({ firstSent: 0, secondSent: 0 });
+
+    expect(t.emails.map((e) => e.kind)).toEqual(["first_reminder", "second_reminder"]);
+    expect(t.emails[0]!.signInUrl).toContain("https://gumdrup.test/auth/signin");
+    const [dto] = await (await import("./service")).listPartnerStores(t.deps);
+    expect(dto!.id).toBe(invited.id);
+    expect(dto!.setupStalled).toBe(true);
+  });
+
+  it("stops reminding once the store reaches pending_activation", async () => {
+    const t = setup({ "0123456789": "Quick Store" });
+    const invited = await inviteStore({ name: "Quick Store", email: "q@store.example" }, "admin@gumdrup.com", t.deps);
+    t.emails.length = 0;
+    t.advanceDays(3);
+    await processStoreSetupReminders(t.deps);
+    await completeStoreSetup(invited.id, setupInput(), "q@store.example", t.deps);
+    t.advanceDays(5);
+    await processStoreSetupReminders(t.deps);
+    expect(t.emails.map((e) => e.kind)).toEqual(["first_reminder"]);
+  });
+});

@@ -1,3 +1,4 @@
+import { selectListStore } from "@/lib/lists/store-pin";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
@@ -191,7 +192,11 @@ export interface OnboardingDraftPayload {
 
 export async function runCompleteOnboardingAction(
   draft: OnboardingDraftPayload,
-  deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
+  deps: {
+    auth?: AuthGuardDeps;
+    profile?: ProfileServiceDeps;
+    selectListStore?: typeof selectListStore;
+  } = {},
 ): Promise<OwnerActionResult> {
   try {
     const actor = await requireActor({}, deps.auth);
@@ -230,7 +235,18 @@ export async function runCompleteOnboardingAction(
         ? draft.wishlistItems
         : draft.productIds;
     if (cityResult.status === "open" && initialSelections.length > 0) {
-      await saveWishlistSelection(actor.userId, initialSelections, deps.profile);
+      // Her list is pinned to one store: use the store most of her picks came from,
+      // and keep only that store's items.
+      const counts = new Map<string, number>();
+      for (const item of draft.wishlistItems ?? []) {
+        if (item.storeId) counts.set(item.storeId, (counts.get(item.storeId) ?? 0) + 1);
+      }
+      const pinned = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+      if (pinned) {
+        await (deps.selectListStore ?? selectListStore)(actor.userId, { storeId: pinned, confirmDropUnstocked: true });
+        const sameStore = (draft.wishlistItems ?? []).filter((item) => item.storeId === pinned);
+        await saveWishlistSelection(actor.userId, sameStore, deps.profile);
+      }
     }
 
     await saveBasketFundingPreferences(

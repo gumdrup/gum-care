@@ -1,19 +1,34 @@
-export interface CheckoutRequest {
+import type { FeeBearer } from "@/lib/db/collections";
+
+/**
+ * Every gift payment is a split: `split.storeShareKobo` goes to the store's subaccount
+ * and the remainder (service charge + Gumdrup's concierge share) stays in the main account.
+ * There is deliberately no way to start a payment without a split.
+ */
+export interface PaymentSplit {
+  subaccountCode: string;
+  storeShareKobo: number;
+}
+
+export interface InitializePaymentRequest {
   /** Our unique payment reference. Also the idempotency key for webhooks. */
   reference: string;
   amountKobo: number;
-  currency: "NGN";
   /** Required by the payment provider; the receipt goes here. */
   email: string;
+  split: PaymentSplit;
+  feeBearer: FeeBearer;
   description: string;
-  /** Where the provider sends the giver after paying. */
+  /** Where the provider sends the payer after paying. */
   returnUrl: string;
   metadata: Record<string, string>;
 }
 
-export interface CheckoutSession {
+export interface InitializePaymentResult {
   providerSessionId: string;
   checkoutUrl: string;
+  /** The fee bearer actually applied. Differs from the request when the provider has no such field. */
+  appliedFeeBearer: FeeBearer;
 }
 
 export type PaymentEventType = "payment.succeeded" | "payment.failed";
@@ -24,11 +39,10 @@ export interface PaymentEvent {
   type: PaymentEventType;
   reference: string;
   amountKobo: number;
+  /** The provider's own transaction id (used for refunds and reconciliation). */
   providerPaymentId: string | null;
-  /** Optional processor/gateway fee reported by the payment provider (integer kobo). */
+  /** Processor fee reported by the provider (integer kobo). */
   processorChargeKobo?: number;
-  /** Optional net settlement amount reported by the payment provider (integer kobo). */
-  netSettledKobo?: number;
 }
 
 export type WebhookVerification =
@@ -38,9 +52,8 @@ export type WebhookVerification =
 
 export interface RefundRequest {
   reference: string;
-  providerPaymentId: string | null;
+  providerPaymentId: string;
   amountKobo: number;
-  reason: string;
 }
 
 export interface RefundResult {
@@ -51,18 +64,63 @@ export interface HeaderReader {
   get(name: string): string | null;
 }
 
+export interface BankOption {
+  code: string;
+  name: string;
+}
+
 export interface PaymentProvider {
   readonly name: string;
-  createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
-  /** Must verify the signature against the RAW body before trusting anything in it. */
-  verifyWebhook(rawBody: string, headers: HeaderReader): WebhookVerification;
+  listBanks(): Promise<BankOption[]>;
+  resolveAccount(params: { bankCode: string; accountNumber: string }): Promise<{ accountName: string }>;
+  /**
+   * Creates a settlement subaccount. If the bank account already has one, returns the
+   * existing code with `reused: true` instead of failing.
+   */
+  createSubaccount(params: {
+    businessName: string;
+    bankCode: string;
+    accountNumber: string;
+    businessMobile: string;
+    businessEmail: string;
+  }): Promise<{ subaccountCode: string; reused: boolean }>;
+  initializePayment(request: InitializePaymentRequest): Promise<InitializePaymentResult>;
+  /** Must verify authenticity against the RAW body before trusting anything in it. */
+  verifyWebhook(rawBody: string, headers: HeaderReader): Promise<WebhookVerification>;
   refund(request: RefundRequest): Promise<RefundResult>;
 }
 
-/** Thrown by an adapter whose outside API has not been confirmed. We never guess an API. */
-export class ProviderNotConfirmedError extends Error {
+/** Thrown when a provider is not configured (missing keys). Payments fail closed. */
+export class ProviderNotConfiguredError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "ProviderNotConfirmedError";
+    this.name = "ProviderNotConfiguredError";
+  }
+}
+
+/** A provider API call failed. `message` is safe to log; it never contains secrets. */
+export class ProviderRequestError extends Error {
+  readonly status: number | null;
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = "ProviderRequestError";
+    this.status = status;
+  }
+}
+
+/** Shared guard every adapter runs before talking to its provider. */
+export function assertValidSplitPayment(request: InitializePaymentRequest): void {
+  const { amountKobo, split } = request;
+  if (!Number.isInteger(amountKobo) || amountKobo <= 0) {
+    throw new RangeError("Payment amount must be a positive integer number of kobo.");
+  }
+  if (!split || !split.subaccountCode.trim()) {
+    throw new RangeError("Every payment must carry a store subaccount split.");
+  }
+  if (!Number.isInteger(split.storeShareKobo) || split.storeShareKobo <= 0) {
+    throw new RangeError("Store share must be a positive integer number of kobo.");
+  }
+  if (split.storeShareKobo > amountKobo) {
+    throw new RangeError("Store share cannot exceed the payment amount.");
   }
 }

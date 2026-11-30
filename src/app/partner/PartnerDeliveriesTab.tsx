@@ -358,8 +358,8 @@ export function PartnerDeliveriesTab({
     <div className={styles.stack}>
       <div className={styles.cardTop}>
         <p className={styles.subtitle}>
-          Store-dispatched delivery (your rider / Bolt / inDrive). You receive
-          100% of the delivery allowance — keep any surplus.
+          Store-dispatched delivery (your rider / Bolt / inDrive). The delivery
+          cost and your concierge share were paid to your account with the gift.
         </p>
         <button
           type="button"
@@ -473,11 +473,11 @@ export function PartnerDeliveriesTab({
                   </span>
                 </div>
                 <p className={styles.storeMeta}>
-                  Distance: ~{order.distanceKm.toFixed(1)} km · Concierge{" "}
-                  {formatKobo(order.conciergeFeeKobo)} + Delivery{" "}
-                  {formatKobo(order.deliveryAllowanceKobo)} ={" "}
-                  <strong>{formatKobo(order.storePayoutTotalKobo)}</strong>{" "}
-                  payout (+ 100% till spend)
+                  Distance: ~{order.distanceKm.toFixed(1)} km · Your concierge share{" "}
+                  {formatKobo(order.storeConciergeShareKobo)} + Delivery{" "}
+                  {formatKobo(order.deliveryCostKobo)} ={" "}
+                  <strong>{formatKobo(order.storeShareKobo)}</strong>{" "}
+                  (already paid to your account)
                 </p>
                 <p className={styles.storeMeta}>
                   Claim this order to unlock the customer&apos;s phone, delivery
@@ -526,8 +526,8 @@ export function PartnerDeliveriesTab({
                       <strong>{order.recipientName}</strong> ·{" "}
                       <span>{order.deliveryArea}</span>
                       <div className={styles.storeMeta}>
-                        Claimed by {order.claimedByEmail} · Payout on delivery:{" "}
-                        <strong>{formatKobo(order.storePayoutTotalKobo)}</strong>
+                        Claimed by {order.claimedByEmail} · Already paid to you:{" "}
+                        <strong>{formatKobo(order.storeShareKobo)}</strong>
                       </div>
                     </div>
                     <span className={styles.badgeOk}>
@@ -571,7 +571,7 @@ export function PartnerDeliveriesTab({
                   <div className={styles.deliverySubBox}>
                     <div className={styles.cardTop}>
                       <span className={styles.label}>
-                        Funded basket &amp; Care Credits limit
+                        Her basket &amp; credit at your store
                       </span>
                       <strong>
                         {order.availableCreditsKobo !== null
@@ -614,7 +614,7 @@ export function PartnerDeliveriesTab({
                         <strong>
                           {formatKobo(order.tillAmountKobo ?? 0)}
                         </strong>{" "}
-                        deducted from her Care Credits.
+                        deducted from her credit at your store.
                       </p>
                     ) : !init ? (
                       <div className={styles.priceEditRow}>
@@ -785,8 +785,8 @@ export function PartnerDeliveriesTab({
                     )}
                   </div>
 
-                  {/* Optional rider fare adjustment (only when dispatched & unpaid) */}
-                  {order.status === "out_for_delivery" && !order.payoutId && (
+                  {/* Optional rider fare adjustment (once dispatched) */}
+                  {order.status === "out_for_delivery" && (
                     <div className={styles.deliverySubBox}>
                       {order.riderAdjustment?.status === "pending" ? (
                         <p className={styles.bannerInfo}>
@@ -801,9 +801,9 @@ export function PartnerDeliveriesTab({
                         <>
                           <div className={styles.cardTop}>
                             <span className={styles.storeMeta}>
-                              Delivery allowance:{" "}
+                              Delivery cost paid:{" "}
                               <strong>
-                                {formatKobo(order.deliveryAllowanceKobo)}
+                                {formatKobo(order.deliveryCostKobo)}
                               </strong>
                               {order.riderAdjustment?.status === "rejected"
                                 ? ` · Previous request declined`
@@ -911,14 +911,13 @@ export function PartnerDeliveriesTab({
           {completedOrders.length === 0 ? (
             <p className={styles.subtitle}>
               No completed Personal Shopper deliveries yet. Delivered orders
-              will appear here and queue automatically in Store Payouts.
+              will appear here.
             </p>
           ) : (
             <div className={styles.list}>
               {completedOrders.map((order) => {
                 const isBusy = busyOrderId === order.id || isPending;
                 const canRequestAdj =
-                  !order.payoutId &&
                   order.riderAdjustment?.status !== "pending" &&
                   order.riderAdjustment?.status !== "approved";
                 return (
@@ -945,7 +944,7 @@ export function PartnerDeliveriesTab({
                         </div>
                       </div>
                       <span className={styles.badgeOk}>
-                        +{formatKobo(order.storePayoutTotalKobo)} payout
+                        +{formatKobo(order.storeShareKobo)} earned
                       </span>
                     </div>
 
@@ -984,7 +983,7 @@ export function PartnerDeliveriesTab({
                                 min={1}
                                 step="100"
                                 className={styles.input}
-                                placeholder={`Actual fare (> ${formatKobo(order.deliveryAllowanceKobo)})`}
+                                placeholder={`Actual fare (> ${formatKobo(order.deliveryCostKobo)})`}
                                 value={adjActualFareNaira[order.id] ?? ""}
                                 onChange={(e) =>
                                   setAdjActualFareNaira((prev) => ({

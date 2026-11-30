@@ -138,7 +138,7 @@ export async function dispatchNewDeliveryAlerts(
 
   const storeDisplay = formatStoreDisplayName(store.name, store.branchName);
   const deliveriesUrl = `${resolvePortalOrigin(deps.appOrigin)}/partner/deliveries`;
-  const payoutTotal = formatKobo(order.conciergeFeeKobo + order.deliveryAllowanceKobo);
+  const payoutTotal = formatKobo(order.storeConciergeShareKobo + (order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo));
 
   const channels: string[] = [];
 
@@ -263,7 +263,7 @@ export async function escalateUnclaimedDeliveries(
           templateParams: [
             storeDisplay,
             `${waitingMins} mins unclaimed (${order.deliveryArea})`,
-            formatKobo(order.conciergeFeeKobo + order.deliveryAllowanceKobo),
+            formatKobo(order.storeConciergeShareKobo + (order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo)),
             deliveriesUrl,
           ],
         });

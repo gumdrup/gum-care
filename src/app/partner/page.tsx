@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 const LEGACY_TAB_ROUTES: Record<string, string> = {
   deliveries: "/partner/deliveries",
   products: "/partner/products",
-  payouts: "/partner/payouts",
+  payouts: "/partner/credit",
+  credit: "/partner/credit",
 };
 
 export default async function PartnerPortalPage({

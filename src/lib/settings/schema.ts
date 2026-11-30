@@ -14,17 +14,6 @@ const percentageRate = (label: string) =>
     .min(0, `${label} cannot be below 0%.`)
     .max(100, `${label} cannot exceed 100%.`);
 
-export const serviceFeeTiersSchema = z.object({
-  firstTierLimitKobo: integerKobo("First tier threshold", 50_000_000),
-  firstTierRatePercent: percentageRate("First tier rate"),
-  aboveTierRatePercent: percentageRate("Above-threshold rate"),
-  roundingStepKobo: z
-    .number()
-    .int("Rounding step must be integer kobo.")
-    .min(100, "Rounding step must be at least ₦1 (100 kobo).")
-    .max(100_000, "Rounding step cannot exceed ₦1,000."),
-});
-
 export const holdDurationsSchema = z
   .object({
     initialMinutes: z
@@ -52,22 +41,10 @@ export const defaultAdminCommissionSchema = z.object({
   ),
 });
 
-export const deliveryAllowanceTierSchema = z.object({
-  maxKm: z
-    .number({ invalid_type_error: "Distance tier must be a number." })
-    .finite("Distance tier must be finite.")
-    .min(1, "Distance tier must be at least 1 km.")
-    .max(200, "Distance tier cannot exceed 200 km."),
-  allowanceKobo: integerKobo("Delivery allowance", 10_000_000),
+/** Who bears the payment provider's processing fee. Applied to the provider's fee-bearer field where it has one. */
+export const processingFeePaidBySchema = z.enum(["gumdrup", "giver"], {
+  invalid_type_error: "Choose who pays the processing fee.",
 });
-
-export type DeliveryAllowanceTier = z.infer<typeof deliveryAllowanceTierSchema>;
-
-export const deliveryAllowanceTiersSchema = z
-  .array(deliveryAllowanceTierSchema)
-  .min(1, "At least one delivery allowance tier is required.")
-  .max(10, "Too many delivery allowance tiers.")
-  .transform((tiers) => [...tiers].sort((a, b) => a.maxKm - b.maxKm));
 
 export interface OpenCitySetting {
   name: string;
@@ -137,11 +114,6 @@ export const SETTING_SCHEMAS = {
     .min(0, "Service fee percentage cannot be negative.")
     .max(30, "Service fee percentage cannot exceed 30%."),
   serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
-  personalShopperFeeKobo: integerKobo(
-    "Personal Shopper & Delivery fee",
-    50_000_000,
-  ),
-  storeConciergeFeeKobo: integerKobo("Store concierge fee", 20_000_000),
   personalShopperConciergePercent: z
     .number({ invalid_type_error: "Concierge percentage must be a number." })
     .finite("Concierge percentage must be finite.")
@@ -160,7 +132,24 @@ export const SETTING_SCHEMAS = {
     "Maximum concierge cap",
     50_000_000,
   ),
-  deliveryAllowanceTiers: deliveryAllowanceTiersSchema,
+  deliveryBaseKobo: integerKobo("Delivery base cost", 10_000_000),
+  deliveryPerStepKobo: integerKobo("Delivery cost per distance step", 10_000_000),
+  deliveryStepKm: z
+    .number({ invalid_type_error: "Distance step must be a number." })
+    .finite("Distance step must be finite.")
+    .min(0.5, "Distance step must be at least 0.5 km.")
+    .max(20, "Distance step cannot exceed 20 km."),
+  processingFeePaidBy: processingFeePaidBySchema,
+  storeSetupReminderFirstDays: z
+    .number()
+    .int("First setup reminder must be a whole number of days.")
+    .min(1, "First setup reminder must be at least 1 day.")
+    .max(30, "First setup reminder cannot exceed 30 days."),
+  storeSetupReminderSecondDays: z
+    .number()
+    .int("Second setup reminder must be a whole number of days.")
+    .min(2, "Second setup reminder must be at least 2 days.")
+    .max(60, "Second setup reminder cannot exceed 60 days."),
   riderFareAdjustmentCapKobo: integerKobo(
     "Rider fare adjustment cap",
     5_000_000,
@@ -180,8 +169,6 @@ export const SETTING_SCHEMAS = {
     .int("Gifting cutoff before cycle must be a whole number of days.")
     .min(0, "Gifting cutoff before cycle cannot be negative.")
     .max(14, "Gifting cutoff before cycle cannot exceed 14 days."),
-  serviceFeeTiers: serviceFeeTiersSchema,
-  deliveryFeePerZoneKobo: integerKobo("Delivery fee per zone", 10_000_000),
   itemsPerBasket: z
     .number()
     .int("Items per basket must be a whole number.")
@@ -243,28 +230,20 @@ export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 export const DEFAULT_SETTINGS: AppSettings = {
   serviceFeePercent: 8.5,
   serviceFeeMinKobo: 25_000, // ₦250
-  personalShopperFeeKobo: 2_000_000, // ₦20,000 (legacy fallback)
-  storeConciergeFeeKobo: 500_000, // ₦5,000 (legacy fallback)
-  personalShopperConciergePercent: 20, // 20% of full basket value
-  personalShopperStoreSharePercent: 15, // Store gets 15/20 (75%); Gumdrup keeps 5/20 (25%)
-  personalShopperConciergeMinKobo: 100_000, // ₦2,000 floor
+  personalShopperConciergePercent: 10, // 10% of her list total
+  personalShopperStoreSharePercent: 7.5, // Store gets 7.5/10 (75%); Gumdrup keeps 2.5/10 (25%)
+  personalShopperConciergeMinKobo: 100_000, // ₦1,000 floor
   personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
-  deliveryAllowanceTiers: [
-    { maxKm: 3, allowanceKobo: 250_000 }, // ₦2,000
-    { maxKm: 5, allowanceKobo: 350_000 }, // ₦3,000
-    { maxKm: 10, allowanceKobo: 450_000 }, // ₦4,500
-  ],
+  deliveryBaseKobo: 150_000, // ₦1,500
+  deliveryPerStepKobo: 50_000, // ₦500 per started step
+  deliveryStepKm: 1.5,
+  processingFeePaidBy: "gumdrup",
+  storeSetupReminderFirstDays: 3,
+  storeSetupReminderSecondDays: 7,
   riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
   defaultStoreProductSlots: 50,
-  storeDiscoveryRadiusKm: 8,
+  storeDiscoveryRadiusKm: 5,
   giftingCutoffDaysBeforePeriod: 2,
-  serviceFeeTiers: {
-    firstTierLimitKobo: 500_000, // ₦5,000
-    firstTierRatePercent: 30,
-    aboveTierRatePercent: 25,
-    roundingStepKobo: 5_000, // ₦50
-  },
-  deliveryFeePerZoneKobo: 250_000, // ₦2,500
   itemsPerBasket: 20,
   basketsPerCycle: 1,
   itemsPerList: 50,
@@ -300,45 +279,31 @@ export interface SettingMetadata {
 export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
   serviceFeePercent: {
     key: "serviceFeePercent",
-    label: "Care Credits service charge (%)",
+    label: "Service charge (%)",
     appliesTo: "New contributions",
     description:
-      "Percentage service charge paid by contributors on item gifts (0% taken from partner stores).",
+      "Service charge paid by givers on goods plus delivery lines, kept by Gumdrup. Stores receive their full share.",
   },
   serviceFeeMinKobo: {
     key: "serviceFeeMinKobo",
     label: "Minimum service charge",
     appliesTo: "New contributions",
     description:
-      "Minimum flat floor in naira (stored as integer kobo) so gateway fees never exceed the service charge on small gifts.",
-  },
-  personalShopperFeeKobo: {
-    key: "personalShopperFeeKobo",
-    label: "Personal Shopper & Delivery fee",
-    appliesTo: "New Personal Shopper upgrades",
-    description:
-      "Optional upgrade price in naira (delivery inclusive) for a store rep to shop and deliver her basket.",
-  },
-  storeConciergeFeeKobo: {
-    key: "storeConciergeFeeKobo",
-    label: "Store concierge payout (legacy flat)",
-    appliesTo: "Legacy Personal Shopper orders",
-    description:
-      "Legacy flat store concierge payout (superseded by percentage + floor/cap concierge pricing).",
+      "Minimum service charge per payment, so processing fees never exceed it on small gifts.",
   },
   personalShopperConciergePercent: {
     key: "personalShopperConciergePercent",
     label: "Personal Shopper concierge rate (%)",
     appliesTo: "New Personal Shopper upgrades",
     description:
-      "Percentage of the recipient's full basket value charged for Personal Shopper concierge service (clamped between floor and cap).",
+      "Concierge fee as a percentage of her list total, locked at payment and clamped between floor and cap.",
   },
   personalShopperStoreSharePercent: {
     key: "personalShopperStoreSharePercent",
     label: "Partner store concierge share (%)",
     appliesTo: "New Personal Shopper upgrades",
     description:
-      "Portion of the concierge rate paid to the partner store (e.g. 15% of 20% = 75% to store, 25% to Gumdrup across floor and cap).",
+      "Portion of the concierge rate paid to the store (7.5 of 10 = 75% to the store, 25% to Gumdrup).",
   },
   personalShopperConciergeMinKobo: {
     key: "personalShopperConciergeMinKobo",
@@ -354,19 +319,54 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     description:
       "Maximum concierge fee charged on larger baskets (set to ₦0 for uncapped).",
   },
-  deliveryAllowanceTiers: {
-    key: "deliveryAllowanceTiers",
-    label: "Store delivery allowance tiers",
-    appliesTo: "Completed Personal Shopper deliveries",
+  deliveryBaseKobo: {
+    key: "deliveryBaseKobo",
+    label: "Delivery base cost",
+    appliesTo: "New delivery quotes and dispatches",
     description:
-      "Default road-adjusted (1.5×) rider allowance tiers paid 100% to the partner store unless overridden per store.",
+      "Flat part of the delivery cost (paid 100% to the store). Default ₦1,500.",
+  },
+  deliveryPerStepKobo: {
+    key: "deliveryPerStepKobo",
+    label: "Delivery cost per distance step",
+    appliesTo: "New delivery quotes and dispatches",
+    description:
+      "Added for every started distance step between the store and her address (paid 100% to the store). Default ₦500.",
+  },
+  deliveryStepKm: {
+    key: "deliveryStepKm",
+    label: "Delivery distance step (km)",
+    appliesTo: "New delivery quotes and dispatches",
+    description:
+      "Length of one distance step. Each started step counts in full. Default 1.5 km.",
+  },
+  processingFeePaidBy: {
+    key: "processingFeePaidBy",
+    label: "Processing fee paid by",
+    appliesTo: "New payments",
+    description:
+      "Who bears the payment provider's processing fee. Flutterwave has no per-payment fee-bearer field for split payments, so with Flutterwave the fee always comes out of Gumdrup's share.",
+  },
+  storeSetupReminderFirstDays: {
+    key: "storeSetupReminderFirstDays",
+    label: "First store setup reminder (days)",
+    appliesTo: "Invited stores",
+    description:
+      "Days after the invite when a store that has not finished setup gets its first reminder email.",
+  },
+  storeSetupReminderSecondDays: {
+    key: "storeSetupReminderSecondDays",
+    label: "Second store setup reminder (days)",
+    appliesTo: "Invited stores",
+    description:
+      "Days after the invite for the second and final reminder. After it, the store is marked stalled on the Stores list.",
   },
   riderFareAdjustmentCapKobo: {
     key: "riderFareAdjustmentCapKobo",
     label: "Rider fare adjustment cap",
     appliesTo: "Store rider fare top-up requests",
     description:
-      "Maximum receipt-backed top-up Gumdrup can reimburse when a store's actual Bolt/inDrive fare exceeds the delivery allowance (₦0 disables requests).",
+      "Maximum receipt-backed rider fare top-up a store can request above the delivery cost. Drawn from her delivery credit first, then paid by her (₦0 disables requests).",
   },
   defaultStoreProductSlots: {
     key: "defaultStoreProductSlots",
@@ -388,20 +388,6 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "Cycle schedule calculation",
     description:
       "Days before predicted period start when gifting closes for the current cycle and rolls to the next.",
-  },
-  serviceFeeTiers: {
-    key: "serviceFeeTiers",
-    label: "Service fee tiers",
-    appliesTo: "New checkouts",
-    description:
-      "Tiered service fee charged per item (rounded to the nearest step) and summed into one line at checkout.",
-  },
-  deliveryFeePerZoneKobo: {
-    key: "deliveryFeePerZoneKobo",
-    label: "Default delivery fee per zone",
-    appliesTo: "New checkouts",
-    description:
-      "Default delivery fee in naira (stored as integer kobo). Charged once per package.",
   },
   itemsPerBasket: {
     key: "itemsPerBasket",

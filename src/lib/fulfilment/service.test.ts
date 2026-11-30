@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { ObjectId } from "mongodb";
+import { buildPaidOrder } from "@/lib/gifting/test-fixtures";
 import { describe, expect, it } from "vitest";
 import { handleGetAdminPayables } from "@/app/api/admin/payables/handlers";
 import { handlePostAdminTeam } from "@/app/api/admin/team/handlers";
@@ -171,14 +172,12 @@ function makeFixture() {
   ];
 
   const orders: OrderDocument[] = [
-    {
-      _id: new ObjectId(),
+    buildPaidOrder({
       reference: "ord-abj-1",
       packageId: pkgAbjId.toHexString(),
       ownerUserId: "user-zara",
-      payerType: "giver",
-      status: "paid",
-      holdToken: "tok",
+      goodsKobo: 970_000,
+      serviceChargeKobo: 82_450,
       giver: {
         displayName: "Secret Giver Name",
         anonymous: false,
@@ -186,41 +185,12 @@ function makeFixture() {
         email: "giver@example.com",
       },
       lines: [
-        {
-          productId: prod1Id,
-          name: "Organic Pads",
-          priceKobo: 320_000,
-          serviceFeeKobo: 95_000,
-          status: "gifted",
-          packageId: pkgAbjId.toHexString(),
-        },
-        {
-          productId: prod2Id,
-          name: "Heat Patches",
-          priceKobo: 650_000,
-          serviceFeeKobo: 190_000,
-          status: "gifted",
-          packageId: pkgAbjId.toHexString(),
-        },
+        { productId: prod1Id, name: "Organic Pads", priceKobo: 320_000, status: "gifted", packageId: pkgAbjId.toHexString() },
+        { productId: prod2Id, name: "Heat Patches", priceKobo: 650_000, status: "gifted", packageId: pkgAbjId.toHexString() },
       ],
-      itemsSubtotalKobo: 970_000,
-      serviceFeeKobo: 285_000,
-      deliveryFeeKobo: 250_000,
-      deliveryIncluded: true,
-      totalKobo: 1_505_000,
-      snapshot: {
-        serviceFeeTiers: DEFAULT_SETTINGS.serviceFeeTiers,
-        deliveryFeeKobo: 250_000,
-        itemsPerBasket: 6,
-        holdMinutes: 10,
-        paymentHoldMinutes: 15,
-      },
-      reminderConsent: null,
-      provider: "fake",
-      providerSessionId: "sess-1",
       createdAt: now,
       paidAt: now,
-    },
+    }),
   ];
 
   const assignments: AdminAssignmentDocument[] = [
@@ -709,11 +679,11 @@ describe("Phase 4 fulfilment, vendors, bank protection, and earnings", () => {
     );
     const row = rootEarnings.packages[0]!;
     expect(row.vendorCostKobo).toBe(600_000);
-    expect(row.serviceFeeKobo).toBe(285_000);
-    expect(row.deliveryFeeKobo).toBe(250_000);
+    expect(row.serviceFeeKobo).toBe(82_450);
+    expect(row.deliveryFeeKobo).toBe(0);
     expect(row.commissionKobo).toBe(120_000);
-    // Items (970,000) + Service fee (285,000) + Delivery (250,000) - Vendor (600,000) - Commission (120,000) = 785,000
-    expect(row.netMarginKobo).toBe(785_000);
+    // Items (970,000) + Service charge (82,450) + Delivery (0) - Vendor (600,000) - Commission (120,000) = 332,450
+    expect(row.netMarginKobo).toBe(332_450);
   });
 
   it("gates catalogue items in a city to only items supplied by an active vendor there", async () => {

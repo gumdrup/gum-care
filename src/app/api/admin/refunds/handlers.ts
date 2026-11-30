@@ -7,6 +7,12 @@ import {
 } from "@/lib/auth/guard";
 import type { RefundDueDocument, RefundDueStatus } from "@/lib/db/collections";
 import { createMongoGiftStore, type GiftStore } from "@/lib/gifting/store";
+import {
+  ManualRefundError,
+  recordManualRefund,
+  type ManualRefundDeps,
+} from "@/lib/refunds/manual";
+import { ZodError } from "zod";
 
 export interface AdminRefundsHandlerDeps {
   guard?: AuthGuardDeps;
@@ -68,7 +74,7 @@ export async function handleGetAdminRefunds(
   const url = new URL(request.url);
   const statusParam = url.searchParams.get("status");
   const status =
-    statusParam === "due" || statusParam === "refunded" || statusParam === "rolled"
+    statusParam === "due" || statusParam === "refunded"
       ? statusParam
       : undefined;
 
@@ -122,4 +128,44 @@ export async function handlePatchAdminRefund(
   }
 
   return NextResponse.json({ ok: true }, { status: 200 });
+}
+
+/** Root-only manual refund: records a negative ledger adjustment with a note. */
+export async function handlePostManualRefund(
+  request: Request,
+  deps: AdminRefundsHandlerDeps & { refund?: ManualRefundDeps } = {},
+): Promise<NextResponse> {
+  let actorEmail: string;
+  try {
+    actorEmail = (await requireActor({ allowedRoles: ["root"] }, deps.guard)).email;
+  } catch (error) {
+    if (error instanceof AuthorizationError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    throw error;
+  }
+
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  try {
+    const result = await recordManualRefund(raw, actorEmail, {
+      giftStore: deps.store,
+      now: deps.now,
+      ...deps.refund,
+    });
+    return NextResponse.json({ ok: true, ...result }, { status: 200 });
+  } catch (error) {
+    if (error instanceof ManualRefundError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
+    if (error instanceof ZodError) {
+      return NextResponse.json({ error: error.issues[0]?.message ?? "Check the refund details." }, { status: 400 });
+    }
+    throw error;
+  }
 }

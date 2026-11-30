@@ -781,12 +781,12 @@ export function GuestOnboardingFlow({
               {basketStoreAnalysis.isMultiStore && (
                 <div role="status" className={styles.multiStoreNotice}>
                   <strong>
-                    {basketStoreAnalysis.storeIds.length} partner stores
-                    selected
+                    {basketStoreAnalysis.storeIds.length} stores selected
                   </strong>
                   <span>
-                    Delivery &amp; concierge is disabled — you&apos;ll redeem
-                    in-store at each store.
+                    Your list uses one store. We&apos;ll keep the store most of
+                    your items come from and remove the others; you can change
+                    store later.
                   </span>
                 </div>
               )}

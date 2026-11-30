@@ -37,7 +37,7 @@ export default async function MyListSelfBuyPage() {
         </h2>
         <p className={styles.hint}>
           Add your location, cycle dates, and items on your basket before
-          setting aside Care Credits.
+          setting aside credit.
         </p>
         <Link href="/my-list" className={styles.primaryButton}>
           Go to My Basket

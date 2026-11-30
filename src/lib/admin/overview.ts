@@ -1,35 +1,32 @@
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
-  type CareCreditEntryDocument,
   type OrderDocument,
   type PackageDocument,
-  type PersonalShopperOrderDocument,
+  type StoreCreditEntryDocument,
 } from "@/lib/db/collections";
-import { getApprovedRiderAdjustmentKobo } from "@/lib/personal-shopper/service";
+
+/**
+ * Root financial overview under the store-bound model. Gumdrup never holds gift money:
+ * each payment's store share is split to the store at payment, so Gumdrup's revenue is
+ * exactly `total - storeShare` (service charge + 25% of any concierge fee), and the
+ * processor fee comes out of that side.
+ */
 
 export interface FinancialLedgerRowDto {
   reference: string;
   packageId: string;
   recipientName: string;
+  storeName: string;
   payerType: "giver" | "owner";
   paidAt: string;
-  /** Service fee % snapshotted at checkout time (null on legacy orders). */
-  serviceFeePercentSnapshot: number | null;
-  /** Exact amount confirmed paid by Bachs. */
   paidAmountKobo: number;
-  /** Exact product cost / Care Credits liability at checkout time. */
-  actualProductCostKobo: number;
-  /** Exact service fee captured at checkout time. */
-  serviceFeeKobo: number;
-  /** Exact processor/gateway charge reported by Bachs. */
+  /** Split straight to the store's subaccount. */
+  storeShareKobo: number;
+  serviceChargeKobo: number;
   processorChargeKobo: number;
-  /** Personal Shopper fee paid by customer (0 if none). */
-  personalShopperFeeKobo: number;
-  /** Store concierge + delivery allowance cost for Personal Shopper (0 if none). */
-  personalShopperStoreCostKobo: number;
-  /** Net profit for this checkout: paidAmount - actualProductCost - psStoreCost - processorCharge. */
-  netProfitKobo: number;
+  /** Gumdrup's share minus the processor fee. */
+  netRevenueKobo: number;
 }
 
 export interface AdminFinancialOverviewDto {
@@ -37,22 +34,24 @@ export interface AdminFinancialOverviewDto {
   activeUsers24h: number;
   openBasketsCount: number;
   fundedBasketsCount: number;
-  /** Sum of funded Care Credits currently inside open baskets (kobo). */
+  /** Goods credit issued into open cycles (kobo). */
   openBasketsFundedSumKobo: number;
-  /** Sum of target basket value across open baskets (kobo). */
+  /** Sum of target list value across open baskets (kobo). */
   openBasketsTargetSumKobo: number;
-  /** Total Care Credits funded across all baskets to date (kobo). */
-  allBasketsFundedSumKobo: number;
   paidOrdersCount: number;
   grossPaidKobo: number;
-  actualProductCostKobo: number;
-  serviceFeeCapturedKobo: number;
-  personalShopperFeeCollectedKobo: number;
-  personalShopperStoreCostKobo: number;
+  /** Total split to stores at payment. */
+  storeShareSettledKobo: number;
+  serviceChargeKobo: number;
+  /** Gumdrup's 25% of concierge fees. */
+  conciergeRevenueKobo: number;
+  /** serviceCharge + concierge share. */
+  gumdrupRevenueKobo: number;
   processorChargeKobo: number;
-  netSettledKobo: number;
-  netProfitKobo: number;
-  avgProfitPerBasketKobo: number;
+  netRevenueKobo: number;
+  /** Credit stores still owe customers (all stores, all kinds). */
+  outstandingCreditKobo: number;
+  avgNetRevenuePerBasketKobo: number;
   avgGrossPerBasketKobo: number;
   recentLedgerRows: FinancialLedgerRowDto[];
 }
@@ -62,128 +61,68 @@ export function computeFinancialOverviewSnapshot(input: {
   activeUsers24h: number;
   openPackages: PackageDocument[];
   paidOrders: OrderDocument[];
-  personalShopperOrders: PersonalShopperOrderDocument[];
-  creditEntries?: CareCreditEntryDocument[];
+  creditEntries?: StoreCreditEntryDocument[];
   recipientNamesByUserId?: Map<string, string>;
 }): AdminFinancialOverviewDto {
   const openPackageIds = new Set<string>();
   let openBasketsTargetSumKobo = 0;
-
   for (const pkg of input.openPackages) {
-    if (pkg._id) {
-      openPackageIds.add(pkg._id.toHexString());
-    }
+    if (pkg._id) openPackageIds.add(pkg._id.toHexString());
     openBasketsTargetSumKobo += Math.max(0, pkg.totalValueKobo || 0);
   }
 
-  const psOrderByOrderRef = new Map<string, PersonalShopperOrderDocument>();
-  for (const ps of input.personalShopperOrders) {
-    psOrderByOrderRef.set(ps.paidOrderReference, ps);
-  }
+  const paid = input.paidOrders
+    .filter((o) => o.status === "paid")
+    .sort((a, b) => (b.paidAt ?? b.createdAt).getTime() - (a.paidAt ?? a.createdAt).getTime());
 
   const fundedPackageIds = new Set<string>();
   let grossPaidKobo = 0;
-  let actualProductCostKobo = 0;
-  let serviceFeeCapturedKobo = 0;
-  let personalShopperFeeCollectedKobo = 0;
-  let personalShopperStoreCostKobo = 0;
+  let storeShareSettledKobo = 0;
+  let serviceChargeKobo = 0;
+  let conciergeRevenueKobo = 0;
   let processorChargeKobo = 0;
-  let netSettledKobo = 0;
-  let openBasketsPaidProductSumKobo = 0;
-
-  const sortedOrders = [...input.paidOrders].sort((a, b) => {
-    const aTime = (a.paidAt ?? a.createdAt).getTime();
-    const bTime = (b.paidAt ?? b.createdAt).getTime();
-    return bTime - aTime;
-  });
-
   const ledgerRows: FinancialLedgerRowDto[] = [];
 
-  for (const order of sortedOrders) {
-    if (order.status !== "paid") continue;
-    fundedPackageIds.add(order.packageId);
-
+  for (const order of paid) {
+    if (order.kind === "gift") fundedPackageIds.add(order.packageId);
     const paidAmount = order.paidAmountKobo ?? order.totalKobo;
-    const productCost = order.actualProductCostKobo ?? order.itemsSubtotalKobo;
-    const serviceFee = order.serviceFeeKobo ?? 0;
-    const psFee = order.personalShopperIncluded
-      ? (order.personalShopperFeeKobo ?? 0)
-      : 0;
-    const processorCharge = order.processorChargeKobo ?? 0;
-    const netSettled =
-      order.netSettledKobo ?? Math.max(0, paidAmount - processorCharge);
-
-    const linkedPs = psOrderByOrderRef.get(order.reference);
-    const psStoreCost = linkedPs
-      ? linkedPs.conciergeFeeKobo +
-        linkedPs.deliveryAllowanceKobo +
-        getApprovedRiderAdjustmentKobo(linkedPs)
-      : 0;
-
-    const netProfit = paidAmount - productCost - psStoreCost - processorCharge;
-
+    const processor = order.processorChargeKobo ?? 0;
+    const conciergeShare = order.lineBreakdown.conciergeFeeKobo - order.lineBreakdown.conciergeStoreShareKobo;
     grossPaidKobo += paidAmount;
-    actualProductCostKobo += productCost;
-    serviceFeeCapturedKobo += serviceFee;
-    personalShopperFeeCollectedKobo += psFee;
-    personalShopperStoreCostKobo += psStoreCost;
-    processorChargeKobo += processorCharge;
-    netSettledKobo += netSettled;
-
-    if (openPackageIds.has(order.packageId)) {
-      openBasketsPaidProductSumKobo += productCost;
-    }
+    storeShareSettledKobo += order.storeShareKobo;
+    serviceChargeKobo += order.serviceChargeKobo;
+    conciergeRevenueKobo += conciergeShare;
+    processorChargeKobo += processor;
 
     if (ledgerRows.length < 12) {
       ledgerRows.push({
         reference: order.reference,
         packageId: order.packageId,
-        recipientName:
-          input.recipientNamesByUserId?.get(order.ownerUserId) ?? "Recipient",
-        payerType: order.payerType ?? "giver",
+        recipientName: input.recipientNamesByUserId?.get(order.ownerUserId) ?? "Recipient",
+        storeName: order.storeName,
+        payerType: order.payerType,
         paidAt: (order.paidAt ?? order.createdAt).toISOString(),
-        serviceFeePercentSnapshot:
-          typeof order.snapshot?.serviceFeePercent === "number"
-            ? order.snapshot.serviceFeePercent
-            : null,
         paidAmountKobo: paidAmount,
-        actualProductCostKobo: productCost,
-        serviceFeeKobo: serviceFee,
-        processorChargeKobo: processorCharge,
-        personalShopperFeeKobo: psFee,
-        personalShopperStoreCostKobo: psStoreCost,
-        netProfitKobo: netProfit,
+        storeShareKobo: order.storeShareKobo,
+        serviceChargeKobo: order.serviceChargeKobo,
+        processorChargeKobo: processor,
+        netRevenueKobo: order.totalKobo - order.storeShareKobo - processor,
       });
     }
   }
 
-  // Compute exact open-basket Care Credits sum from ledger entries if available (accounts for redemptions & rollovers),
-  // falling back to paid order product totals on open baskets when no ledger entries exist.
-  let openBasketsFundedSumKobo = openBasketsPaidProductSumKobo;
-  if (input.creditEntries && input.creditEntries.length > 0) {
-    let creditNet = 0;
-    for (const entry of input.creditEntries) {
-      if (!openPackageIds.has(entry.packageId)) continue;
-      if (entry.type === "contribution" || entry.type === "rollover_in") {
-        creditNet += entry.amountKobo;
-      } else {
-        creditNet -= entry.amountKobo;
-      }
+  let openBasketsFundedSumKobo = 0;
+  let outstandingCreditKobo = 0;
+  for (const entry of input.creditEntries ?? []) {
+    outstandingCreditKobo += entry.amountKobo;
+    if (entry.kind === "goods" && entry.type === "credit" && openPackageIds.has(entry.cycleId)) {
+      openBasketsFundedSumKobo += entry.amountKobo;
     }
-    openBasketsFundedSumKobo = Math.max(0, creditNet);
   }
 
-  const netProfitKobo =
-    grossPaidKobo -
-    actualProductCostKobo -
-    personalShopperStoreCostKobo -
-    processorChargeKobo;
-
+  const gumdrupRevenueKobo = serviceChargeKobo + conciergeRevenueKobo;
+  const netRevenueKobo = gumdrupRevenueKobo - processorChargeKobo;
   const fundedBasketsCount = fundedPackageIds.size;
-  const avgProfitPerBasketKobo =
-    fundedBasketsCount > 0 ? Math.round(netProfitKobo / fundedBasketsCount) : 0;
-  const avgGrossPerBasketKobo =
-    fundedBasketsCount > 0 ? Math.round(grossPaidKobo / fundedBasketsCount) : 0;
 
   return {
     totalUsers: input.totalUsers,
@@ -192,18 +131,17 @@ export function computeFinancialOverviewSnapshot(input: {
     fundedBasketsCount,
     openBasketsFundedSumKobo,
     openBasketsTargetSumKobo,
-    allBasketsFundedSumKobo: actualProductCostKobo,
-    paidOrdersCount: sortedOrders.filter((o) => o.status === "paid").length,
+    paidOrdersCount: paid.length,
     grossPaidKobo,
-    actualProductCostKobo,
-    serviceFeeCapturedKobo,
-    personalShopperFeeCollectedKobo,
-    personalShopperStoreCostKobo,
+    storeShareSettledKobo,
+    serviceChargeKobo,
+    conciergeRevenueKobo,
+    gumdrupRevenueKobo,
     processorChargeKobo,
-    netSettledKobo,
-    netProfitKobo,
-    avgProfitPerBasketKobo,
-    avgGrossPerBasketKobo,
+    netRevenueKobo,
+    outstandingCreditKobo,
+    avgNetRevenuePerBasketKobo: fundedBasketsCount > 0 ? Math.round(netRevenueKobo / fundedBasketsCount) : 0,
+    avgGrossPerBasketKobo: fundedBasketsCount > 0 ? Math.round(grossPaidKobo / fundedBasketsCount) : 0,
     recentLedgerRows: ledgerRows,
   };
 }
@@ -217,8 +155,7 @@ export async function getAdminFinancialOverview(options: {
     users,
     packages,
     orders,
-    personalShopperOrders,
-    careCreditEntries,
+    storeCreditEntries,
     recipientProfiles,
   } = getCollections(db);
 
@@ -230,7 +167,6 @@ export async function getAdminFinancialOverview(options: {
     activeUsers24h,
     openPackages,
     paidOrders,
-    psOrders,
     creditEntries,
   ] = await Promise.all([
     users.countDocuments({}),
@@ -246,13 +182,10 @@ export async function getAdminFinancialOverview(options: {
     packages.find({ status: "open" }).toArray(),
     options.includeFinancials
       ? orders.find({ status: "paid" }).sort({ paidAt: -1, createdAt: -1 }).toArray()
-      : Promise.resolve([]),
+      : Promise.resolve([] as OrderDocument[]),
     options.includeFinancials
-      ? personalShopperOrders.find({}).toArray()
-      : Promise.resolve([]),
-    options.includeFinancials
-      ? careCreditEntries.find({}).toArray()
-      : Promise.resolve([]),
+      ? storeCreditEntries.find({}).toArray()
+      : Promise.resolve([] as StoreCreditEntryDocument[]),
   ]);
 
   const ownerIds = Array.from(
@@ -274,7 +207,6 @@ export async function getAdminFinancialOverview(options: {
     activeUsers24h,
     openPackages,
     paidOrders,
-    personalShopperOrders: psOrders,
     creditEntries,
     recipientNamesByUserId,
   });

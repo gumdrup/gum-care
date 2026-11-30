@@ -6,11 +6,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
-import { analyzeBasketStores } from "@/lib/stores/basket";
+import { formatKobo } from "@/lib/money";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
 import { StoreBasketBrowser } from "./StoreBasketBrowser";
-import { saveBasketFundingAction, saveWishlistAction } from "./actions";
+import { saveBasketFundingAction, saveWishlistAction, selectListStoreAction } from "./actions";
 import styles from "./my-list.module.css";
 
 interface BasketSectionClientProps {
@@ -80,6 +80,46 @@ export function BasketSectionClient({
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [storeDraftId, setStoreDraftId] = useState<string>(initialProfile.listStoreId ?? "");
+  const [pendingDrop, setPendingDrop] = useState<{ storeId: string; storeName: string; droppedNames: string[] } | null>(null);
+
+  // Her list is pinned to one store: only that store's products can go on it.
+  const listStoreId = profile.listStoreId;
+  const pinnedStoreProducts = useMemo(
+    () => initialStoreProducts.filter((p) => p.storeId === listStoreId),
+    [initialStoreProducts, listStoreId],
+  );
+  const pinnedStores = useMemo(
+    () => initialNearbyStores.filter((st) => st.id === listStoreId),
+    [initialNearbyStores, listStoreId],
+  );
+
+  function chooseStore(storeId: string, confirmDropUnstocked = false) {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    startTransition(async () => {
+      const res = await selectListStoreAction({ storeId, confirmDropUnstocked });
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        setStoreDraftId(profile.listStoreId ?? "");
+        return;
+      }
+      if (res.result.status === "confirm_drop") {
+        setPendingDrop(res.result);
+        return;
+      }
+      setPendingDrop(null);
+      setProfile(res.profile);
+      setSelectedMap(buildSelectedMapFromProfile(res.profile));
+      setQuantityMap(buildQuantityMapFromProfile(res.profile));
+      setSuccessMessage(
+        res.result.droppedNames.length > 0
+          ? `Your list now uses ${res.result.storeName}. Removed: ${res.result.droppedNames.join(", ")}.`
+          : `Your list now uses ${res.result.storeName}.`,
+      );
+      router.refresh();
+    });
+  }
 
   useEffect(() => {
     if (!addModalOpen) return;
@@ -147,15 +187,6 @@ export function BasketSectionClient({
     }
     return items;
   }, [allKnownItemsById, selectedIds]);
-
-  const basketStoreAnalysis = useMemo(() => {
-    const entries = selectedIds.map((productId) => {
-      const known = allKnownItemsById.get(productId);
-      const saved = savedStoreMetaByProduct.get(productId);
-      return { storeId: known?.storeId ?? saved?.storeId ?? null };
-    });
-    return analyzeBasketStores(entries);
-  }, [allKnownItemsById, savedStoreMetaByProduct, selectedIds]);
 
   function buildSelectionsPayload(
     map: Record<string, string | null>,
@@ -375,52 +406,106 @@ export function BasketSectionClient({
         )}
       </section>
 
-      {profile.careCredits &&
-        (profile.careCredits.availableKobo > 0 ||
-          profile.careCredits.rolledInKobo > 0) && (
-          <section className={styles.creditsStrip} aria-label="Your Care Credits">
-            <div className={styles.creditsMetrics}>
-              <div>
-                <span className={styles.metaLabel}>Available Care Credits</span>
-                <strong className={styles.creditsAmount}>
-                  ₦
-                  {Math.round(
-                    profile.careCredits.availableKobo / 100,
-                  ).toLocaleString("en-NG")}
-                </strong>
+      {profile.storeCredits.length > 0 && (
+        <section className={styles.creditsStrip} aria-label="Your credit">
+          <div className={styles.creditsMetrics}>
+            {profile.storeCredits.map((credit) => (
+              <div key={credit.storeId}>
+                <span className={styles.metaLabel}>Credit at {credit.storeName}</span>
+                <strong className={styles.creditsAmount}>{formatKobo(credit.goodsKobo)}</strong>
+                {credit.deliveryKobo > 0 && (
+                  <span className={styles.metaLabel}>+ {formatKobo(credit.deliveryKobo)} for delivery</span>
+                )}
               </div>
-              {profile.careCredits.rolledInKobo > 0 && (
-                <div>
-                  <span className={styles.metaLabel}>
-                    Rolled from last cycle
-                  </span>
-                  <strong>
-                    ₦
-                    {Math.round(
-                      profile.careCredits.rolledInKobo / 100,
-                    ).toLocaleString("en-NG")}
-                  </strong>
-                </div>
-              )}
-            </div>
+            ))}
+          </div>
+          <div className={styles.rowActions}>
+            <Link href="/my-list/care-pass" className={styles.primaryButton}>
+              Open Care Pass
+            </Link>
+            <Link href="/my-list/history" className={styles.secondaryButton}>
+              View notes &amp; past baskets
+            </Link>
+            {profile.readyForSelfBuy && (
+              <Link href="/my-list/self-buy" className={styles.secondaryButton}>
+                Set aside more
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
+
+      {profile.city && !profile.waitlistedCity && (
+        <section className={styles.card} aria-labelledby="list-store-heading">
+          <h2 id="list-store-heading" className={styles.cardTitle}>
+            Your store
+          </h2>
+          <p className={styles.hint}>
+            {profile.listStoreName
+              ? `Gifts for your list are paid to ${profile.listStoreName}, and you redeem them there. You can change store until someone pays for a gift this cycle.`
+              : "Pick the store your list comes from. Friends' gifts are paid to that store, and you redeem them there."}
+          </p>
+          {initialNearbyStores.length === 0 ? (
+            <p className={styles.hint}>
+              No Gumdrup stores are live near {profile.location?.area ?? profile.city} yet.{" "}
+              <Link href="/my-list/location">Request your favourite store</Link>.
+            </p>
+          ) : (
             <div className={styles.rowActions}>
-              <Link href="/my-list/care-pass" className={styles.primaryButton}>
-                Open Care Pass
-              </Link>
-              <Link href="/my-list/history" className={styles.secondaryButton}>
-                View notes &amp; past baskets
-              </Link>
-              {profile.readyForSelfBuy && (
-                <Link
-                  href="/my-list/self-buy"
-                  className={styles.secondaryButton}
-                >
-                  Set aside more
-                </Link>
-              )}
+              <select
+                className={styles.input}
+                aria-label="Choose your store"
+                value={storeDraftId}
+                disabled={isPending}
+                onChange={(e) => setStoreDraftId(e.target.value)}
+              >
+                <option value="">Choose a store</option>
+                {initialNearbyStores.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.displayName} · {st.distanceKm.toFixed(1)} km
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className={styles.primaryButton}
+                disabled={isPending || !storeDraftId || storeDraftId === profile.listStoreId}
+                onClick={() => chooseStore(storeDraftId)}
+              >
+                {profile.listStoreId ? "Change store" : "Use this store"}
+              </button>
             </div>
-          </section>
-        )}
+          )}
+          {pendingDrop && (
+            <div role="alert" className={styles.bannerWarning}>
+              <p>
+                {pendingDrop.storeName} does not stock: {pendingDrop.droppedNames.join(", ")}. These
+                will be removed from your list.
+              </p>
+              <div className={styles.rowActions}>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={isPending}
+                  onClick={() => chooseStore(pendingDrop.storeId, true)}
+                >
+                  Switch and remove them
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => {
+                    setPendingDrop(null);
+                    setStoreDraftId(profile.listStoreId ?? "");
+                  }}
+                >
+                  Keep my store
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {profile.waitlistedCity ? (
         <section className={styles.waitlistCard} aria-label="City waitlist">
@@ -457,31 +542,21 @@ export function BasketSectionClient({
               </h2>
               <p className={styles.hint}>
                 {currentBasketItems.length > 0
-                  ? "Every item currently in your basket across stores. Tap an item to remove it or adjust quantity."
-                  : `Your basket is empty — add items from partner stores near ${profile.location?.area ?? profile.city}.`}
+                  ? `Every item in your basket at ${profile.listStoreName ?? "your store"}. Tap an item to remove it or adjust quantity.`
+                  : profile.listStoreId
+                    ? `Your basket is empty. Add items from ${profile.listStoreName ?? "your store"}.`
+                    : "Pick your store above, then add items from it."}
               </p>
             </div>
             <button
               type="button"
               className={styles.primaryButton}
-              disabled={isPending}
+              disabled={isPending || !listStoreId}
               onClick={openAddItemsModal}
             >
               Add items
             </button>
           </div>
-
-          {basketStoreAnalysis.isMultiStore && (
-            <div role="status" className={styles.multiStoreNotice}>
-              <strong>
-                {basketStoreAnalysis.storeIds.length} partner stores selected
-              </strong>
-              <span>
-                Delivery &amp; concierge is disabled — you&apos;ll redeem
-                in-store at each store.
-              </span>
-            </div>
-          )}
 
           {currentBasketItems.length > 0 ? (
             <BasketItemGrid
@@ -490,7 +565,6 @@ export function BasketSectionClient({
               selectedMap={selectedMap}
               quantityMap={quantityMap}
               lockedPaidIds={profile.lockedPaidProductIds}
-              rolloverCoveredIds={profile.rolloverCoveredProductIds}
               maxItems={itemsPerListCap}
               onChange={(nextMap) => {
                 const nextQty: Record<string, number> = {};
@@ -521,16 +595,16 @@ export function BasketSectionClient({
           ) : (
             <div className={styles.basketEmptyState}>
               <p className={styles.hint}>
-                No items in your basket yet. Browse nearby stores and pick the
+                No items in your basket yet. Browse your store and pick the
                 care items you want for this cycle.
               </p>
               <button
                 type="button"
                 className={styles.secondaryButton}
-                disabled={isPending}
+                disabled={isPending || !listStoreId}
                 onClick={openAddItemsModal}
               >
-                Browse stores &amp; add items
+                Browse your store
               </button>
             </div>
           )}
@@ -558,9 +632,7 @@ export function BasketSectionClient({
                   </h2>
                   <span className={styles.basketModalMeta}>
                     {draftSelectedIds.length} / {itemsPerListCap} selected
-                    {initialStoreProducts.length > 0
-                      ? ` · Partner stores near ${profile.location?.area ?? profile.city}`
-                      : ` · ${profile.city}`}
+                    {` · ${profile.listStoreName ?? profile.city}`}
                   </span>
                 </div>
                 <button
@@ -585,15 +657,14 @@ export function BasketSectionClient({
 
                 <div className={styles.card}>
                   <StoreBasketBrowser
-                    storeProducts={initialStoreProducts}
-                    fallbackCatalogue={initialCityCatalogue}
-                    nearbyStores={initialNearbyStores}
+                    storeProducts={pinnedStoreProducts}
+                    nearbyStores={pinnedStores}
+                    initialStoreId={listStoreId}
                     cityName={profile.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}
                     savedStoreByProduct={savedStoreByProduct}
                     lockedPaidIds={profile.lockedPaidProductIds}
-                    rolloverCoveredIds={profile.rolloverCoveredProductIds}
                     maxItems={itemsPerListCap}
                     toastAboveFooter
                     onChange={(nextMap) => {
@@ -617,8 +688,8 @@ export function BasketSectionClient({
                     onLimitError={(msg) => setModalError(msg)}
                     emptyState={
                       <p className={styles.hint}>
-                        No partner store products are live near{" "}
-                        {profile.location?.area ?? profile.city} yet. Visit{" "}
+                        {profile.listStoreName ?? "Your store"} has no live
+                        products yet. Visit{" "}
                         <Link
                           href="/my-list/location"
                           onClick={closeAddItemsModal}

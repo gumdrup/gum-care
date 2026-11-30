@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { getCycleCreditSummary, type CareCreditsDeps } from "@/lib/credits/ledger";
+import { getBalanceKobo, type StoreCreditDeps } from "@/lib/credits/ledger";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -32,7 +32,7 @@ export interface RecipientReadyDeps {
   repo?: RecipientReadyRepo;
   emailSender?: DeliveryAlertEmailSender;
   whatsapp?: WhatsAppSender;
-  creditsDeps?: CareCreditsDeps;
+  creditsDeps?: StoreCreditDeps;
   appOrigin?: string;
   now?: () => Date;
 }
@@ -115,9 +115,12 @@ export async function notifyRecipientCycleReady(
     repo.findProfileByUserId(claimedPkg.userId),
     repo.findUserEmailById(claimedPkg.userId),
     repo.findPersonalShopperByPackageId(packageId),
-    getCycleCreditSummary(claimedPkg.userId, packageId, deps.creditsDeps).catch(
-      () => null,
-    ),
+    claimedPkg.storeId
+      ? getBalanceKobo(
+          { recipientId: claimedPkg.userId, storeId: claimedPkg.storeId, kind: "goods" },
+          deps.creditsDeps,
+        ).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   if (!profile) {
@@ -127,9 +130,8 @@ export async function notifyRecipientCycleReady(
   const hasShopper = Boolean(psOrder && psOrder.status === "awaiting_recipient");
   const firstName = profile.name.trim().split(/\s+/)[0] || "there";
   const actionsUrl = `${resolveOrigin(deps.appOrigin)}/my-list/actions`;
-  const balanceLabel = creditSummary
-    ? formatKobo(creditSummary.availableKobo)
-    : "your Care Credits";
+  const balanceLabel =
+    creditSummary !== null ? formatKobo(creditSummary) : "your credit";
 
   const subject = hasShopper
     ? "Your Gumdrup basket is ready — confirm when to deliver"
@@ -148,9 +150,9 @@ export async function notifyRecipientCycleReady(
     : [
         `Hi ${firstName},`,
         "",
-        `Your Gumdrup care basket is ready with ${balanceLabel} in Care Credits.`,
+        `Your Gumdrup care basket is ready: ${balanceLabel} of credit at your store.`,
         "",
-        "Walk into your partner store anytime and show your Care Pass QR code + 4-digit PIN at the counter to redeem.",
+        "Walk into your store anytime and show your Care Pass QR code + 4-digit PIN at the counter to redeem.",
         "",
         `Open your Care Pass & Actions: ${actionsUrl}`,
       ].join("\n");

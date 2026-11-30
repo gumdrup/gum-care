@@ -4,7 +4,7 @@ import {
   type AuthGuardDeps,
   type AuthenticatedActor,
 } from "@/lib/auth/guard";
-import type { PartnerStoreDocument } from "@/lib/db/collections";
+import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collections";
 import {
   createMongoPartnerStoreRepository,
   formatStoreDisplayName,
@@ -24,6 +24,7 @@ export interface AuthorizedPartnerStore {
   bankLast4: string;
   maxProductSlotsOverride: number | null;
   role: PartnerStoreRole;
+  status: PartnerStoreStatus;
 }
 
 export interface PartnerStaffContext {
@@ -61,7 +62,40 @@ function serializeAuthorizedStore(
     bankLast4: doc.bankLast4,
     maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
     role: resolveStoreRole(doc, actor),
+    status: doc.status,
   };
+}
+
+export interface PartnerSetupContext {
+  actor: AuthenticatedActor;
+  store: PartnerStoreDocument;
+}
+
+/**
+ * Authorises the store's manager to complete setup or change bank/address details,
+ * in any status except `disabled`. Root can act on any store for support.
+ */
+export async function requirePartnerStoreSetupAccess(
+  requestedStoreId?: string | null,
+  deps: { auth?: AuthGuardDeps; storeRepo?: PartnerStoreRepository } = {},
+): Promise<PartnerSetupContext> {
+  const actor = await requireActor({}, deps.auth);
+  const repo = deps.storeRepo ?? createMongoPartnerStoreRepository();
+  const docs =
+    actor.role === "root"
+      ? (await repo.listAll()).filter((s) => s.status !== "disabled")
+      : await repo.findManagedByEmail(actor.email.trim().toLowerCase());
+  const store = requestedStoreId
+    ? docs.find((d) => d._id?.toHexString() === requestedStoreId)
+    : docs[0];
+  if (!store) {
+    throw new AuthorizationError(
+      403,
+      "FORBIDDEN",
+      "This account does not manage a Gumdrup partner store.",
+    );
+  }
+  return { actor, store };
 }
 
 /**

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import styles from "@/components/public-pages.module.css";
 import { formatKobo } from "@/lib/money";
-import { computePersonalShopperPricing } from "@/lib/pricing/fees";
+import { computeConciergeFee, conciergeRuleFromSettings } from "@/lib/pricing/fees";
 import { getSettings } from "@/lib/settings/service";
 import { PartnerApplyForm } from "./PartnerApplyForm";
 
@@ -12,29 +12,16 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Partner With Us · Gumdrup for Stores & Pharmacies",
   description:
-    "Join Gumdrup's Partner Store network with 0% commission. Keep 100% of your retail shelf price on pre-funded monthly period care baskets.",
+    "Join Gumdrup's Partner Store network with 0% commission. Receive the full shelf price of every gift the moment it is paid.",
 };
 
 export default async function PartnerWithUsPage() {
   const settings = await getSettings();
-  const minStoreConcierge = computePersonalShopperPricing({
-    basketTotalKobo: 0,
-    conciergePercent: settings.personalShopperConciergePercent,
-    storeSharePercent: settings.personalShopperStoreSharePercent,
-    minConciergeKobo: settings.personalShopperConciergeMinKobo,
-    maxConciergeKobo: settings.personalShopperConciergeMaxKobo,
-    deliveryFeeKobo: 0,
-  }).storeConciergeShareKobo;
+  const conciergeRule = conciergeRuleFromSettings(settings);
+  const minStoreConcierge = computeConciergeFee(0, conciergeRule).storeShareKobo;
   const maxStoreConcierge =
     settings.personalShopperConciergeMaxKobo > 0
-      ? computePersonalShopperPricing({
-          basketTotalKobo: 100_000_000,
-          conciergePercent: settings.personalShopperConciergePercent,
-          storeSharePercent: settings.personalShopperStoreSharePercent,
-          minConciergeKobo: settings.personalShopperConciergeMinKobo,
-          maxConciergeKobo: settings.personalShopperConciergeMaxKobo,
-          deliveryFeeKobo: 0,
-        }).storeConciergeShareKobo
+      ? computeConciergeFee(100_000_000, conciergeRule).storeShareKobo
       : null;
 
   return (
@@ -55,8 +42,9 @@ export default async function PartnerWithUsPage() {
           <h2 className={styles.valueTitle}>Commission — keep 100% of sales</h2>
           <p className={styles.proseMuted}>
             You set and update your own retail shelf prices. Zero listing fees,
-            zero forced discounts, and 100% of verified Care Pass till spend
-            paid directly to your store bank account.
+            zero forced discounts. The full price of every gift is paid straight
+            to your bank account the moment a friend pays, before she even
+            visits.
           </p>
         </article>
 
@@ -72,17 +60,19 @@ export default async function PartnerWithUsPage() {
 
         <article className={styles.valueTile}>
           <span className={styles.valueStat}>
-            +{settings.personalShopperStoreSharePercent}%
+            {settings.personalShopperConciergePercent > 0
+              ? Math.round((settings.personalShopperStoreSharePercent / settings.personalShopperConciergePercent) * 100)
+              : 0}
+            %
           </span>
           <h2 className={styles.valueTitle}>
             Extra Personal Shopper concierge earnings
           </h2>
           <p className={styles.proseMuted}>
-            When a customer upgrades to doorstep delivery, your store earns 100%
-            of till spend plus {settings.personalShopperStoreSharePercent}%
-            basket concierge earnings ({formatKobo(minStoreConcierge)}
+            When a friend adds doorstep delivery, your store also receives 75%
+            of the concierge fee ({formatKobo(minStoreConcierge)}
             {maxStoreConcierge ? `–${formatKobo(maxStoreConcierge)}` : "+"}) and
-            100% of the distance-tiered delivery allowance.
+            100% of the delivery cost, paid with the gift.
           </p>
         </article>
       </section>

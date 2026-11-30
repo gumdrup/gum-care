@@ -7,7 +7,7 @@ import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import type { ResolvedPlace } from "@/lib/location/places";
 import { formatKobo } from "@/lib/money";
 import type {
-  DropoffQuoteDto,
+  DispatchQuoteDto,
   RecipientActionsOverviewDto,
 } from "@/lib/personal-shopper/service";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
@@ -43,14 +43,14 @@ export function ActionsSectionClient({
 
   const [useDifferentLocation, setUseDifferentLocation] = useState(false);
   const [customPlace, setCustomPlace] = useState<ResolvedPlace | null>(null);
-  const [quote, setQuote] = useState<DropoffQuoteDto | null>(null);
+  const [quote, setQuote] = useState<DispatchQuoteDto | null>(null);
   const [quoting, setQuoting] = useState(false);
   const [closeEarlyConfirmed, setCloseEarlyConfirmed] = useState(false);
   const [dispatching, setDispatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(
     topUpPaidNotice
-      ? "Delivery top-up received! Your order is being sent to the store."
+      ? "Payment received. Your delivery is being sent to the store."
       : null,
   );
 
@@ -83,7 +83,7 @@ export function ActionsSectionClient({
         setError(data.error ?? "Could not calculate delivery price.");
         return;
       }
-      setQuote(data.quote as DropoffQuoteDto);
+      setQuote(data.quote as DispatchQuoteDto);
     } catch {
       setError("Network error calculating delivery price.");
     } finally {
@@ -171,10 +171,32 @@ export function ActionsSectionClient({
     }
   }
 
+  async function handlePayRiderTopUp(orderId: string) {
+    setError(null);
+    setDispatching(true);
+    try {
+      const res = await fetch("/api/me/personal-shopper/rider-topup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = await res.json();
+      if (!res.ok || typeof data.checkoutUrl !== "string") {
+        setError(data.error ?? "Could not start the payment.");
+        return;
+      }
+      window.location.assign(data.checkoutUrl);
+    } catch {
+      setError("Network error starting the payment.");
+    } finally {
+      setDispatching(false);
+    }
+  }
+
   const readyToTapDispatch =
     overview.cycleReady || (overview.canCloseEarlyAndDeliver && closeEarlyConfirmed);
   const needsTopUp = Boolean(
-    useDifferentLocation && quote && quote.inRange && quote.deltaKobo > 0,
+    useDifferentLocation && quote && quote.inRange && quote.shortfallKobo > 0,
   );
   const customOutOfRange = Boolean(useDifferentLocation && quote && !quote.inRange);
 
@@ -217,7 +239,8 @@ export function ActionsSectionClient({
               </h2>
               <p className={styles.hint}>
                 {psOrder.storeName} ·{" "}
-                {formatKobo(overview.availableCreditsKobo)} Care Credits loaded
+                {formatKobo(overview.availableCreditsKobo)} credit ·{" "}
+                {formatKobo(overview.deliveryCreditKobo)} delivery credit
               </p>
             </div>
             <span
@@ -243,8 +266,8 @@ export function ActionsSectionClient({
                   <strong>Saved delivery address:</strong>{" "}
                   {psOrder.deliveryAddress ||
                     `${psOrder.deliveryArea}, ${psOrder.deliveryCity}`}{" "}
-                  (pre-paid allowance:{" "}
-                  {formatKobo(psOrder.deliveryAllowanceKobo)})
+                  (delivery quoted at {formatKobo(psOrder.quotedDeliveryCostKobo)}; the
+                  final cost is worked out from the real distance when you send it)
                 </span>
               </div>
 
@@ -293,23 +316,23 @@ export function ActionsSectionClient({
                     </div>
                   )}
 
-                  {quote && quote.inRange && quote.deltaKobo === 0 && (
+                  {quote && quote.inRange && quote.shortfallKobo === 0 && (
                     <div role="status" className={styles.bannerSuccess}>
-                      Covered by your pre-paid delivery allowance — ₦0 extra.
+                      Covered by your delivery credit: ₦0 extra.
                     </div>
                   )}
 
-                  {quote && quote.inRange && quote.deltaKobo > 0 && (
+                  {quote && quote.inRange && quote.shortfallKobo > 0 && (
                     <div role="status" className={styles.multiStoreNotice}>
                       <strong>
-                        Extra delivery fee: +{formatKobo(quote.deltaKobo)}
+                        Extra delivery fee: +{formatKobo(quote.shortfallKobo)}
                       </strong>
                       <span>
-                        This drop-off ({quote.roadDistanceKm.toFixed(1)} km road
-                        est.) costs {formatKobo(quote.newAllowanceKobo)} vs your{" "}
-                        {formatKobo(quote.currentAllowanceKobo)} pre-paid
-                        allowance. Top up the difference or send to your
-                        original address at no extra cost.
+                        This drop-off ({quote.distanceKm.toFixed(1)} km) costs{" "}
+                        {formatKobo(quote.deliveryCostKobo)} for delivery plus your{" "}
+                        {formatKobo(psOrder.conciergeFeeKobo)} concierge fee, and your
+                        delivery credit is {formatKobo(quote.deliveryCreditKobo)}. Pay
+                        the difference or send to your saved address.
                       </span>
                     </div>
                   )}
@@ -361,7 +384,7 @@ export function ActionsSectionClient({
                     >
                       {dispatching
                         ? "Starting checkout…"
-                        : `Pay +${formatKobo(quote?.deltaKobo ?? 0)} & deliver here`}
+                        : `Pay +${formatKobo(quote?.shortfallKobo ?? 0)} & deliver here`}
                     </button>
                     <button
                       type="button"
@@ -374,7 +397,7 @@ export function ActionsSectionClient({
                         void handleDispatch(true);
                       }}
                     >
-                      Deliver to original address (₦0 extra)
+                      Deliver to my saved address
                     </button>
                   </>
                 ) : (
@@ -407,7 +430,26 @@ export function ActionsSectionClient({
                   {psOrder.customLocationUsed ? " (one-off address)" : ""}
                 </span>
               </div>
+              {psOrder.riderTopUpDueKobo > 0 && (
+                <div role="status" className={styles.multiStoreNotice}>
+                  <strong>Rider fare top-up: {formatKobo(psOrder.riderTopUpDueKobo)}</strong>
+                  <span>
+                    The rider fare came to more than the delivery cost. Your delivery
+                    credit covered part of it; this is the rest, paid to {psOrder.storeName}.
+                  </span>
+                </div>
+              )}
               <div className={styles.rowActions}>
+                {psOrder.riderTopUpDueKobo > 0 && (
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    disabled={dispatching}
+                    onClick={() => void handlePayRiderTopUp(psOrder.id)}
+                  >
+                    Pay {formatKobo(psOrder.riderTopUpDueKobo)}
+                  </button>
+                )}
                 <Link href="/my-list/care-pass" className={styles.secondaryButton}>
                   Open Care Pass (for till PIN)
                 </Link>
@@ -427,8 +469,8 @@ export function ActionsSectionClient({
               </h2>
               <p className={styles.hint}>
                 You have{" "}
-                <strong>{formatKobo(overview.availableCreditsKobo)}</strong> in
-                Care Credits ready to redeem at any partner store.
+                <strong>{formatKobo(overview.availableCreditsKobo)}</strong> of
+                credit ready to redeem at your store.
               </p>
             </div>
             {overview.cycleReady && (

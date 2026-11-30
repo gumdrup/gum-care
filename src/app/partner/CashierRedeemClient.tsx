@@ -267,6 +267,11 @@ export function CashierRedeemClient({
             Approved for <strong>{receipt.recipientFirstName}</strong> ·{" "}
             {formatDateTime(receipt.completedAt)}
           </p>
+          {receipt.counterShortfallKobo > 0 && (
+            <p style={{ margin: 0 }}>
+              Collect <strong>{formatKobo(receipt.counterShortfallKobo)}</strong> from her at the counter.
+            </p>
+          )}
           <div className={styles.actions} style={{ marginTop: "8px" }}>
             <button
               type="button"
@@ -379,7 +384,7 @@ export function CashierRedeemClient({
           ) : initiation.status === "insufficient_credits" ? (
             <>
               <div className={styles.cardTop}>
-                <h2 className={styles.cardTitle}>Split or adjust amount</h2>
+                <h2 className={styles.cardTitle}>No Gumdrup credit here</h2>
                 <span className={styles.badgeWarn}>
                   {formatKobo(initiation.requestedAmountKobo)}
                 </span>
@@ -416,6 +421,13 @@ export function CashierRedeemClient({
                   {formatKobo(initiation.requestedAmountKobo)}
                 </span>
               </div>
+              {initiation.counterShortfallKobo > 0 && (
+                <p className={styles.bannerInfo}>
+                  Gumdrup credit covers {formatKobo(initiation.requestedAmountKobo)} of the{" "}
+                  {formatKobo(initiation.tillAmountKobo)} till. Collect{" "}
+                  <strong>{formatKobo(initiation.counterShortfallKobo)}</strong> at the counter.
+                </p>
+              )}
               <p className={styles.subtitle}>
                 Ask <strong>{initiation.recipientFirstName}</strong> for the
                 4-digit PIN on her Care Pass.

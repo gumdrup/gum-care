@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { formatKobo } from "@/lib/money";
-import { computeCareCheckoutTotals } from "@/lib/pricing/fees";
+import { computePaymentBreakdown } from "@/lib/pricing/fees";
 import type { SelfBuyCheckoutView } from "@/lib/records/service";
 import styles from "@/app/my-list/history/history.module.css";
 
@@ -87,18 +87,15 @@ export function SelfBuyClient({
   }
 
   const totals = useMemo(() => {
-    const selected = view.unpaidItems
+    // Display only: the server recomputes every amount from the store's current prices.
+    const goodsKobo = view.unpaidItems
       .filter((item) => selectedIds.includes(item.productId))
-      .map((item) => ({
-        productId: item.productId,
-        name: item.name,
-        priceKobo: item.priceKobo,
-      }));
-    return computeCareCheckoutTotals({
-      items: selected,
-      serviceFeePercent: view.serviceFeePercent,
-      serviceFeeMinKobo: view.serviceFeeMinKobo,
+      .reduce((sum, item) => sum + item.priceKobo, 0);
+    const b = computePaymentBreakdown({
+      goodsKobo,
+      rule: { serviceFeePercent: view.serviceFeePercent, serviceFeeMinKobo: view.serviceFeeMinKobo },
     });
+    return { itemsSubtotalKobo: b.goodsKobo, serviceFeeKobo: b.serviceChargeKobo, totalKobo: b.totalKobo };
   }, [selectedIds, view]);
 
   async function handlePay() {
@@ -138,7 +135,7 @@ export function SelfBuyClient({
         <header className={styles.header}>
           <h1 className={styles.title}>Set aside for myself</h1>
           <p className={styles.subtitle}>
-            Got extra cash or a stipend? Pre-fund items into your Care Credits
+            Got extra cash or a stipend? Pre-fund items as credit at your store
             ahead of your cycle ({view.city} · {view.zone}) so they&apos;re safely
             waiting when you head to the store. Nothing is ever charged
             automatically — untick anything you&apos;d rather skip.
@@ -149,7 +146,7 @@ export function SelfBuyClient({
       {view.nextPackageNotice && (
         <p className={styles.bannerWarn}>
           This cycle&apos;s gifting window has closed — anything you set aside
-          now will go straight into your next cycle&apos;s Care Credits.
+          now becomes credit for your next cycle at your store.
         </p>
       )}
 
@@ -158,7 +155,7 @@ export function SelfBuyClient({
           <h2 className={styles.sectionTitle}>Your care basket is all covered</h2>
           <p className={styles.muted}>
             Every item in your basket for this cycle is already covered by loved
-            ones, your own Care Credits, or rollover from last cycle.
+            ones or by you.
           </p>
           {onGoToHistory ? (
             <button
@@ -213,7 +210,7 @@ export function SelfBuyClient({
 
           <dl className={styles.totals}>
             <div className={styles.totalRow}>
-              <dt>Care Credits funded (100%)</dt>
+              <dt>Credit at your store</dt>
               <dd>{formatKobo(totals.itemsSubtotalKobo)}</dd>
             </div>
             <div className={styles.totalRow}>
@@ -232,10 +229,9 @@ export function SelfBuyClient({
             </div>
             {showWhy && (
               <div className={styles.whyBox}>
-                100% of your item subtotal goes straight into your Care Credits
-                (0% commission from partner stores, ₦0 delivery or packaging
-                fees). This small service charge covers payment processing and
-                running Gumdrup.
+                The full item amount goes straight to your store and becomes your
+                credit there. This small service charge covers payment processing
+                and running Gumdrup.
               </div>
             )}
             <div className={`${styles.totalRow} ${styles.grandTotal}`}>

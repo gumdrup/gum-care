@@ -1,7 +1,12 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { getOrCreateCarePass, type CarePassDeps } from "@/lib/care-pass/service";
-import { getCycleCreditSummary, type CareCreditsDeps } from "@/lib/credits/ledger";
+import {
+  InsufficientCreditError,
+  getBalanceKobo,
+  recordDebit,
+  type StoreCreditDeps,
+} from "@/lib/credits/ledger";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -11,6 +16,7 @@ import {
   type PartnerStoreDocument,
   type PersonalShopperOrderDocument,
   type PersonalShopperOrderStatus,
+  type PersonalShopperPendingShortfall,
   type RecipientProfileDocument,
   type RiderAdjustmentStatus,
   type RiderFareAdjustmentRecord,
@@ -25,19 +31,30 @@ import {
 } from "@/lib/profile/service";
 import { buildWhatsAppChatLink } from "@/lib/notifications/whatsapp";
 import {
-  computeDeliveryAllowanceKobo,
-  computeEstimatedRoadDistanceKm,
-  computePersonalShopperPricing,
-  type PersonalShopperPricingBreakdown,
+  computeConciergeFee,
+  computeDeliveryCostKobo,
+  conciergeRuleFromSettings,
+  deliveryRuleFromSettings,
 } from "@/lib/pricing/fees";
-import type { AppSettings, DeliveryAllowanceTier } from "@/lib/settings/schema";
+import type { AppSettings } from "@/lib/settings/schema";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
-import { analyzeBasketStores } from "@/lib/stores/basket";
 import { formatStoreDisplayName } from "@/lib/stores/service";
-import {
-  dispatchNewDeliveryAlerts,
-  type DeliveryAlertDeps,
-} from "./alerts";
+import { dispatchNewDeliveryAlerts, type DeliveryAlertDeps } from "./alerts";
+
+/**
+ * Personal Shopper & Delivery.
+ *
+ * Two charges, both quoted up front and payable in the same checkout as the goods:
+ * - concierge fee: 10% of her list total, clamped ₦1,000–₦5,000, 75% store / 25% Gumdrup,
+ *   LOCKED at payment and never recomputed;
+ * - delivery cost: ₦1,500 + ₦500 per started 1.5 km store→address, 100% to the store,
+ *   quoted at payment and RECOMPUTED at dispatch from the real distance.
+ *
+ * Both become `delivery` credit at the store. At dispatch, the concierge fee plus the
+ * recomputed delivery cost are spent from delivery credit first; any shortfall is paid by
+ * her through a normal split checkout (100% to the store). A surplus stays as delivery
+ * credit and rolls over at the same store. Nothing here ever creates a payout.
+ */
 
 export class PersonalShopperError extends Error {
   readonly status: number;
@@ -53,8 +70,8 @@ export class PersonalShopperError extends Error {
 
 export type PersonalShopperEligibilityReason =
   | "eligible"
-  | "multi_store"
   | "no_store"
+  | "no_location"
   | "store_no_delivery"
   | "out_of_delivery_range"
   | "already_covered";
@@ -63,6 +80,9 @@ export interface RiderFareAdjustmentDto {
   actualFareKobo: number;
   requestedTopUpKobo: number;
   approvedTopUpKobo: number | null;
+  creditSpentKobo: number;
+  outstandingKobo: number;
+  outstandingPaid: boolean;
   receiptPhotoUrl: string;
   note: string | null;
   status: RiderAdjustmentStatus;
@@ -80,7 +100,7 @@ export interface AdminPendingRiderAdjustmentDto {
   deliveryArea: string;
   deliveryCity: string;
   distanceKm: number;
-  deliveryAllowanceKobo: number;
+  deliveryCostKobo: number;
   conciergeFeeKobo: number;
   orderStatus: PersonalShopperOrderStatus;
   adjustment: RiderFareAdjustmentDto;
@@ -90,25 +110,21 @@ export function getApprovedRiderAdjustmentKobo(
   doc: Pick<PersonalShopperOrderDocument, "riderAdjustment">,
 ): number {
   const adj = doc.riderAdjustment;
-  if (
-    adj &&
-    adj.status === "approved" &&
-    typeof adj.approvedTopUpKobo === "number" &&
-    adj.approvedTopUpKobo > 0
-  ) {
+  if (adj && adj.status === "approved" && typeof adj.approvedTopUpKobo === "number" && adj.approvedTopUpKobo > 0) {
     return adj.approvedTopUpKobo;
   }
   return 0;
 }
 
-function serializeRiderAdjustment(
-  adj?: RiderFareAdjustmentRecord | null,
-): RiderFareAdjustmentDto | null {
+function serializeRiderAdjustment(adj?: RiderFareAdjustmentRecord | null): RiderFareAdjustmentDto | null {
   if (!adj) return null;
   return {
     actualFareKobo: adj.actualFareKobo,
     requestedTopUpKobo: adj.requestedTopUpKobo,
     approvedTopUpKobo: adj.approvedTopUpKobo ?? null,
+    creditSpentKobo: adj.creditSpentKobo ?? 0,
+    outstandingKobo: adj.outstandingKobo ?? 0,
+    outstandingPaid: Boolean(adj.outstandingPaidAt),
     receiptPhotoUrl: adj.receiptPhotoUrl,
     note: adj.note ?? null,
     status: adj.status,
@@ -126,11 +142,11 @@ export interface PersonalShopperSummaryDto {
   alreadyCovered: boolean;
   orderId: string | null;
   orderStatus: PersonalShopperOrderStatus | null;
-  /** Customer-facing concierge line (percentage of full basket, clamped min–max). */
+  /** Concierge fee line (10% of her list, clamped). */
   conciergeFeeKobo: number;
-  /** Customer-facing distance-based doorstep delivery line (100% pass-through to store). */
+  /** Delivery cost line quoted now (recomputed at dispatch). */
   deliveryFeeKobo: number;
-  /** Combined customer total: conciergeFeeKobo + deliveryFeeKobo. */
+  /** conciergeFeeKobo + deliveryFeeKobo. */
   feeKobo: number;
   storeId: string | null;
   storeName: string | null;
@@ -157,11 +173,13 @@ export interface PartnerDeliveryOrderDto {
   deliveryCity: string;
   distanceKm: number;
   conciergeFeeKobo: number;
-  deliveryAllowanceKobo: number;
+  storeConciergeShareKobo: number;
+  /** Dispatch delivery cost once dispatched, otherwise the quote from payment. */
+  deliveryCostKobo: number;
   approvedRiderAdjustmentKobo: number;
   riderAdjustment: RiderFareAdjustmentDto | null;
-  storePayoutTotalKobo: number;
-  payoutId: string | null;
+  /** What this delivery earns the store: 75% concierge + delivery cost + approved rider top-up. */
+  storeShareKobo: number;
   claimedByEmail: string | null;
   claimedAt: string | null;
   shoppingStartedAt: string | null;
@@ -176,6 +194,7 @@ export interface PartnerDeliveryOrderDto {
   recipientWhatsappUrl: string | null;
   deliveryAddress: string | null;
   passCode: string | null;
+  /** Her goods credit at this store (only once claimed). */
   availableCreditsKobo: number | null;
   basketItems: DeliveryBasketItemDto[];
   redemptionId: string | null;
@@ -192,7 +211,7 @@ export interface PartnerAlertPollDto {
     deliveryCity: string;
     createdAt: string;
     waitingMinutes: number;
-    storePayoutTotalKobo: number;
+    storeShareKobo: number;
   }>;
   latestUnclaimedAt: string | null;
 }
@@ -205,12 +224,7 @@ export interface PersonalShopperRepository {
   ): Promise<{ inserted: PersonalShopperOrderDocument | null; duplicate: boolean }>;
   listByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
   listUnclaimedByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
-  claimAtomically(
-    id: string,
-    storeId: string,
-    staffEmail: string,
-    now: Date,
-  ): Promise<PersonalShopperOrderDocument | null>;
+  claimAtomically(id: string, storeId: string, staffEmail: string, now: Date): Promise<PersonalShopperOrderDocument | null>;
   updateStatus(params: {
     id: string;
     storeId: string;
@@ -227,39 +241,42 @@ export interface PersonalShopperRepository {
     tillReceiptPhotoUrl?: string | null;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  saveRiderAdjustment?(params: {
+  /** Saves a new pending request unless one was already approved. */
+  saveRiderAdjustment(params: {
     id: string;
     storeId: string;
     adjustment: RiderFareAdjustmentRecord;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  reviewRiderAdjustment?(params: {
+  /** Atomic pending -> approved/rejected. */
+  reviewRiderAdjustment(params: {
     id: string;
     decision: "approved" | "rejected";
     approvedTopUpKobo: number | null;
+    creditSpentKobo: number;
+    outstandingKobo: number;
     rejectionReason: string | null;
     reviewerEmail: string;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  listPendingRiderAdjustments?(): Promise<PersonalShopperOrderDocument[]>;
-  dispatchToStoreAtomically?(params: {
+  listPendingRiderAdjustments(): Promise<PersonalShopperOrderDocument[]>;
+  setRiderOutstandingReference(id: string, reference: string, now: Date): Promise<void>;
+  /** Marks the rider outstanding paid for this reference. Returns false if already paid. */
+  markRiderOutstandingPaid(id: string, reference: string, now: Date): Promise<boolean>;
+  /** awaiting_recipient -> open, applying `patch` and clearing any pending shortfall. */
+  dispatchToStoreAtomically(params: {
     id: string;
     ownerUserId: string;
     patch: Partial<PersonalShopperOrderDocument>;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  savePendingTopUp?(params: {
+  savePendingShortfall(params: {
     id: string;
     ownerUserId: string;
-    pendingTopUp: NonNullable<PersonalShopperOrderDocument["pendingTopUp"]>;
+    pendingShortfall: PersonalShopperPendingShortfall;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  completeTopUpAndDispatch?(params: {
-    id: string;
-    reference: string;
-    now: Date;
-  }): Promise<PersonalShopperOrderDocument | null>;
-  markPackageClosedIfCollecting?(packageId: string, now: Date): Promise<void>;
+  markPackageClosedIfCollecting(packageId: string, now: Date): Promise<void>;
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   findWishlistByUserId(userId: string): Promise<WishlistDocument | null>;
   findActivePackageByUserId(userId: string): Promise<PackageDocument | null>;
@@ -271,7 +288,7 @@ export interface PersonalShopperRepository {
 export interface PersonalShopperDeps {
   repo?: PersonalShopperRepository;
   settingsDeps?: SettingsServiceDeps;
-  creditsDeps?: CareCreditsDeps;
+  creditsDeps?: StoreCreditDeps;
   carePassDeps?: CarePassDeps;
   alertDeps?: DeliveryAlertDeps;
   now?: () => Date;
@@ -287,38 +304,29 @@ function isDuplicateKeyError(error: unknown): boolean {
 }
 
 export function createMongoPersonalShopperRepository(): PersonalShopperRepository {
+  const orders = async () => getCollections(await getDb()).personalShopperOrders;
   return {
     async findByPackageId(packageId) {
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOne({ packageId });
+      return (await orders()).findOne({ packageId });
     },
 
     async findById(id) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOne({ _id: new ObjectId(id) });
+      return (await orders()).findOne({ _id: new ObjectId(id) });
     },
 
     async insertOrder(doc) {
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
       try {
-        const { insertedId } = await personalShopperOrders.insertOne(doc);
+        const { insertedId } = await (await orders()).insertOne(doc);
         return { inserted: { ...doc, _id: insertedId }, duplicate: false };
       } catch (error) {
-        if (isDuplicateKeyError(error)) {
-          return { inserted: null, duplicate: true };
-        }
+        if (isDuplicateKeyError(error)) return { inserted: null, duplicate: true };
         throw error;
       }
     },
 
     async listByStoreId(storeId) {
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders
+      return (await orders())
         .find({ storeId, status: { $ne: "awaiting_recipient" } })
         .sort({ dispatchedAt: -1, createdAt: -1 })
         .limit(100)
@@ -326,78 +334,36 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
     },
 
     async listUnclaimedByStoreId(storeId) {
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders
-        .find({ storeId, status: "open" })
-        .sort({ createdAt: 1 })
-        .limit(50)
-        .toArray();
+      return (await orders()).find({ storeId, status: "open" }).sort({ createdAt: 1 }).limit(50).toArray();
     },
 
     async claimAtomically(id, storeId, staffEmail, now) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
+      return (await orders()).findOneAndUpdate(
         { _id: new ObjectId(id), storeId, status: "open" },
-        {
-          $set: {
-            status: "claimed",
-            claimedByEmail: staffEmail.trim().toLowerCase(),
-            claimedAt: now,
-            updatedAt: now,
-          },
-        },
+        { $set: { status: "claimed", claimedByEmail: staffEmail.trim().toLowerCase(), claimedAt: now, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
 
     async updateStatus({ id, storeId, expectedStatuses, nextStatus, patch, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          storeId,
-          status: { $in: expectedStatuses },
-        },
-        {
-          $set: {
-            ...patch,
-            status: nextStatus,
-            updatedAt: now,
-          },
-        },
+      return (await orders()).findOneAndUpdate(
+        { _id: new ObjectId(id), storeId, status: { $in: expectedStatuses } },
+        { $set: { ...patch, status: nextStatus, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
 
-    async attachRedemption({
-      id,
-      storeId,
-      redemptionId,
-      tillAmountKobo,
-      tillReceiptPhotoUrl,
-      now,
-    }) {
+    async attachRedemption({ id, storeId, redemptionId, tillAmountKobo, tillReceiptPhotoUrl, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          storeId,
-          status: { $in: ["claimed", "shopping", "out_for_delivery"] },
-        },
+      return (await orders()).findOneAndUpdate(
+        { _id: new ObjectId(id), storeId, status: { $in: ["claimed", "shopping", "out_for_delivery"] } },
         {
           $set: {
             redemptionId,
             tillAmountKobo,
-            ...(tillReceiptPhotoUrl !== undefined
-              ? { tillReceiptPhotoUrl }
-              : {}),
+            ...(tillReceiptPhotoUrl !== undefined ? { tillReceiptPhotoUrl } : {}),
             updatedAt: now,
           },
         },
@@ -407,49 +373,31 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
 
     async saveRiderAdjustment({ id, storeId, adjustment, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
+      return (await orders()).findOneAndUpdate(
         {
           _id: new ObjectId(id),
           storeId,
           status: { $in: ["out_for_delivery", "delivered"] },
-          payoutId: null,
+          "riderAdjustment.status": { $ne: "approved" },
         },
-        {
-          $set: {
-            riderAdjustment: adjustment,
-            updatedAt: now,
-          },
-        },
+        { $set: { riderAdjustment: adjustment, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
 
-    async reviewRiderAdjustment({
-      id,
-      decision,
-      approvedTopUpKobo,
-      rejectionReason,
-      reviewerEmail,
-      now,
-    }) {
+    async reviewRiderAdjustment({ id, decision, approvedTopUpKobo, creditSpentKobo, outstandingKobo, rejectionReason, reviewerEmail, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          payoutId: null,
-          "riderAdjustment.status": "pending",
-        },
+      return (await orders()).findOneAndUpdate(
+        { _id: new ObjectId(id), "riderAdjustment.status": "pending" },
         {
           $set: {
             "riderAdjustment.status": decision,
-            "riderAdjustment.approvedTopUpKobo":
-              decision === "approved" ? approvedTopUpKobo : null,
-            "riderAdjustment.rejectionReason":
-              decision === "rejected" ? rejectionReason : null,
+            "riderAdjustment.approvedTopUpKobo": decision === "approved" ? approvedTopUpKobo : null,
+            "riderAdjustment.creditSpentKobo": creditSpentKobo,
+            "riderAdjustment.outstandingKobo": outstandingKobo,
+            "riderAdjustment.outstandingReference": null,
+            "riderAdjustment.outstandingPaidAt": null,
+            "riderAdjustment.rejectionReason": decision === "rejected" ? rejectionReason : null,
             "riderAdjustment.reviewedByEmail": reviewerEmail,
             "riderAdjustment.reviewedAt": now,
             updatedAt: now,
@@ -460,93 +408,48 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
     },
 
     async listPendingRiderAdjustments() {
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders
-        .find({
-          payoutId: null,
-          "riderAdjustment.status": "pending",
-        })
+      return (await orders())
+        .find({ "riderAdjustment.status": "pending" })
         .sort({ "riderAdjustment.requestedAt": -1 })
         .limit(100)
         .toArray();
     },
 
+    async setRiderOutstandingReference(id, reference, now) {
+      if (!ObjectId.isValid(id)) return;
+      await (await orders()).updateOne(
+        { _id: new ObjectId(id), "riderAdjustment.status": "approved", "riderAdjustment.outstandingPaidAt": null },
+        { $set: { "riderAdjustment.outstandingReference": reference, updatedAt: now } },
+      );
+    },
+
+    async markRiderOutstandingPaid(id, reference, now) {
+      if (!ObjectId.isValid(id)) return false;
+      const result = await (await orders()).updateOne(
+        {
+          _id: new ObjectId(id),
+          "riderAdjustment.outstandingReference": reference,
+          "riderAdjustment.outstandingPaidAt": null,
+        },
+        { $set: { "riderAdjustment.outstandingPaidAt": now, updatedAt: now } },
+      );
+      return result.modifiedCount > 0;
+    },
+
     async dispatchToStoreAtomically({ id, ownerUserId, patch, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          ownerUserId,
-          status: "awaiting_recipient",
-        },
-        {
-          $set: {
-            ...patch,
-            status: "open",
-            dispatchedAt: now,
-            pendingTopUp: null,
-            updatedAt: now,
-          },
-        },
+      return (await orders()).findOneAndUpdate(
+        { _id: new ObjectId(id), ownerUserId, status: "awaiting_recipient" },
+        { $set: { ...patch, status: "open", dispatchedAt: now, pendingShortfall: null, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
 
-    async savePendingTopUp({ id, ownerUserId, pendingTopUp, now }) {
+    async savePendingShortfall({ id, ownerUserId, pendingShortfall, now }) {
       if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          ownerUserId,
-          status: "awaiting_recipient",
-        },
-        {
-          $set: {
-            pendingTopUp,
-            updatedAt: now,
-          },
-        },
-        { returnDocument: "after" },
-      );
-    },
-
-    async completeTopUpAndDispatch({ id, reference, now }) {
-      if (!ObjectId.isValid(id)) return null;
-      const db = await getDb();
-      const { personalShopperOrders } = getCollections(db);
-      const existing = await personalShopperOrders.findOne({
-        _id: new ObjectId(id),
-        status: "awaiting_recipient",
-        "pendingTopUp.reference": reference,
-      });
-      if (!existing?.pendingTopUp) return null;
-      const topUp = existing.pendingTopUp;
-      return personalShopperOrders.findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          status: "awaiting_recipient",
-          "pendingTopUp.reference": reference,
-        },
-        {
-          $set: {
-            status: "open",
-            deliveryAddress: topUp.deliveryAddress,
-            deliveryArea: topUp.deliveryArea,
-            deliveryCity: topUp.deliveryCity,
-            distanceKm: topUp.distanceKm,
-            deliveryAllowanceKobo: topUp.newDeliveryAllowanceKobo,
-            feePaidKobo: existing.feePaidKobo + topUp.deltaKobo,
-            customLocationUsed: true,
-            dispatchedAt: now,
-            pendingTopUp: null,
-            updatedAt: now,
-          },
-        },
+      return (await orders()).findOneAndUpdate(
+        { _id: new ObjectId(id), ownerUserId, status: "awaiting_recipient" },
+        { $set: { pendingShortfall, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
@@ -554,275 +457,181 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
     async markPackageClosedIfCollecting(packageId, now) {
       if (!ObjectId.isValid(packageId)) return;
       const db = await getDb();
-      const { packages } = getCollections(db);
-      await packages.updateOne(
+      await getCollections(db).packages.updateOne(
         {
           _id: new ObjectId(packageId),
-          $or: [
-            { fulfilmentStatus: "collecting" },
-            { fulfilmentStatus: { $exists: false } },
-          ],
+          $or: [{ fulfilmentStatus: "collecting" }, { fulfilmentStatus: { $exists: false } }],
         },
-        {
-          $set: {
-            fulfilmentStatus: "open",
-            status: "locked",
-            openedAt: now,
-            updatedAt: now,
-          },
-        },
+        { $set: { fulfilmentStatus: "open", status: "locked", openedAt: now, updatedAt: now } },
       );
     },
 
     async findProfileByUserId(userId) {
       const db = await getDb();
-      const { recipientProfiles } = getCollections(db);
-      return recipientProfiles.findOne({ userId });
+      return getCollections(db).recipientProfiles.findOne({ userId });
     },
 
     async findWishlistByUserId(userId) {
       const db = await getDb();
-      const { wishlists } = getCollections(db);
-      return wishlists.findOne({ userId });
+      return getCollections(db).wishlists.findOne({ userId });
     },
 
     async findActivePackageByUserId(userId) {
       const db = await getDb();
-      const { packages } = getCollections(db);
-      return packages.findOne({ userId }, { sort: { cycleStartDate: -1 } });
+      return getCollections(db).packages.findOne({ userId }, { sort: { cycleStartDate: -1 } });
     },
 
     async findPartnerStoreById(storeId) {
       if (!ObjectId.isValid(storeId)) return null;
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      return partnerStores.findOne({ _id: new ObjectId(storeId) });
+      return getCollections(db).partnerStores.findOne({ _id: new ObjectId(storeId) });
     },
 
     async listGiftItemsForPackage(packageId) {
       const db = await getDb();
-      const { giftItems } = getCollections(db);
-      return giftItems.find({ packageId }).toArray();
+      return getCollections(db).giftItems.find({ packageId }).toArray();
     },
 
     async listStoreProductsByIds(ids) {
-      const objectIds = ids
-        .filter((id) => ObjectId.isValid(id))
-        .map((id) => new ObjectId(id));
+      const objectIds = ids.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
       if (objectIds.length === 0) return [];
       const db = await getDb();
-      const { storeProducts } = getCollections(db);
-      return storeProducts.find({ _id: { $in: objectIds } }).toArray();
+      return getCollections(db).storeProducts.find({ _id: { $in: objectIds } }).toArray();
     },
   };
 }
 
-/**
- * Computes private straight-line distance, road-adjusted distance (× 1.5), and
- * the 2-line Personal Shopper pricing breakdown (clamped % concierge with
- * proportional store/Gumdrup split + road-distance-tiered delivery pass-through).
- * Uses store-specific delivery tiers when configured, falling back to global settings.
- * Note: `distanceKm` is strictly internal/partner-side and must never be leaked to public givers.
- */
-export function resolvePersonalShopperPricing(params: {
-  settings: AppSettings;
-  basketTotalKobo: number;
-  recipientLocation?: { lat: number; lng: number } | null;
-  storeLocation?: { lat: number; lng: number } | null;
-  storeDeliveryTiers?: ReadonlyArray<DeliveryAllowanceTier> | null;
-}): {
-  distanceKm: number;
-  roadDistanceKm: number;
-  breakdown: PersonalShopperPricingBreakdown;
-} {
-  const hasCoords =
-    params.recipientLocation != null &&
-    params.storeLocation != null &&
-    Number.isFinite(params.recipientLocation.lat) &&
-    Number.isFinite(params.recipientLocation.lng) &&
-    Number.isFinite(params.storeLocation.lat) &&
-    Number.isFinite(params.storeLocation.lng);
+// ---------------------------------------------------------------------------
+// Pricing
+// ---------------------------------------------------------------------------
 
-  const distanceKm = hasCoords
-    ? Math.round(
-        haversineDistanceKm(
-          params.recipientLocation!.lat,
-          params.recipientLocation!.lng,
-          params.storeLocation!.lat,
-          params.storeLocation!.lng,
-        ) * 10,
-      ) / 10
-    : 0;
-
-  const roadDistanceKm = computeEstimatedRoadDistanceKm(distanceKm);
-  const effectiveTiers =
-    params.storeDeliveryTiers && params.storeDeliveryTiers.length > 0
-      ? params.storeDeliveryTiers
-      : params.settings.deliveryAllowanceTiers;
-
-  const deliveryFeeKobo = computeDeliveryAllowanceKobo(
-    roadDistanceKm,
-    effectiveTiers,
-  );
-
-  const breakdown = computePersonalShopperPricing({
-    basketTotalKobo: params.basketTotalKobo,
-    conciergePercent: params.settings.personalShopperConciergePercent,
-    storeSharePercent: params.settings.personalShopperStoreSharePercent,
-    minConciergeKobo: params.settings.personalShopperConciergeMinKobo,
-    maxConciergeKobo: params.settings.personalShopperConciergeMaxKobo,
-    deliveryFeeKobo,
-  });
-
-  return { distanceKm, roadDistanceKm, breakdown };
+function effectiveRadiusKm(store: PartnerStoreDocument, settings: AppSettings): number {
+  return typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
+    ? store.maxDeliveryRadiusKm
+    : settings.storeDiscoveryRadiusKm;
 }
 
-/**
- * Pure eligibility rule: Personal Shopper & Delivery is enabled ONLY when
- * all items in the recipient's basket come from 1 partner store that offers
- * delivery and is within its effective delivery radius.
- */
-export function evaluatePersonalShopperEligibility(params: {
-  wishlistItems: Array<{ storeId?: string | null; storeName?: string | null }>;
-  existingOrder?: PersonalShopperOrderDocument | null;
-  personalShopperCoveredByOrderId?: string | null;
-  storeOffersDelivery?: boolean;
-  distanceKm?: number | null;
-  maxDeliveryRadiusKm?: number | null;
-  conciergeFeeKobo?: number;
-  deliveryFeeKobo?: number;
-  feeKobo: number;
-}): PersonalShopperSummaryDto {
-  const {
-    wishlistItems,
-    existingOrder,
-    personalShopperCoveredByOrderId,
-    storeOffersDelivery = true,
+/** Straight-line distance store → point, in km (rounded to 0.1 km). Private: never shown to givers. */
+export function storeDistanceKm(store: PartnerStoreDocument, point: { lat: number; lng: number }): number | null {
+  if (!store.location || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return null;
+  return haversineDistanceKm(point.lat, point.lng, store.location.coordinates[1], store.location.coordinates[0]);
+}
+
+export interface DeliveryQuote {
+  eligible: boolean;
+  reason: PersonalShopperEligibilityReason;
+  distanceKm: number | null;
+  conciergeFeeKobo: number;
+  conciergeStoreShareKobo: number;
+  deliveryCostKobo: number;
+}
+
+/** The up-front quote shown on her list and charged in checkout. */
+export function quoteListDelivery(params: {
+  settings: AppSettings;
+  store: PartnerStoreDocument | null;
+  recipientLocation: { lat: number; lng: number } | null | undefined;
+  listTotalKobo: number;
+}): DeliveryQuote {
+  const none = (reason: PersonalShopperEligibilityReason, distanceKm: number | null = null): DeliveryQuote => ({
+    eligible: false,
+    reason,
     distanceKm,
-    maxDeliveryRadiusKm,
-    feeKobo,
-  } = params;
-  const deliveryFeeKobo = params.deliveryFeeKobo ?? 0;
-  const conciergeFeeKobo =
-    params.conciergeFeeKobo ?? Math.max(0, feeKobo - deliveryFeeKobo);
+    conciergeFeeKobo: 0,
+    conciergeStoreShareKobo: 0,
+    deliveryCostKobo: 0,
+  });
+  const { settings, store } = params;
+  if (!store) return none("no_store");
+  if (store.offersDelivery === false) return none("store_no_delivery");
+  if (!params.recipientLocation) return none("no_location");
+  const distanceKm = storeDistanceKm(store, params.recipientLocation);
+  if (distanceKm === null) return none("no_location");
+  if (distanceKm > effectiveRadiusKm(store, settings)) return none("out_of_delivery_range", distanceKm);
 
-  if (existingOrder) {
-    const paidDelivery = existingOrder.deliveryAllowanceKobo;
-    const paidConcierge = Math.max(0, existingOrder.feePaidKobo - paidDelivery);
+  const concierge = computeConciergeFee(params.listTotalKobo, conciergeRuleFromSettings(settings));
+  return {
+    eligible: true,
+    reason: "eligible",
+    distanceKm,
+    conciergeFeeKobo: concierge.conciergeFeeKobo,
+    conciergeStoreShareKobo: concierge.storeShareKobo,
+    deliveryCostKobo: computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)),
+  };
+}
+
+function summaryFromQuote(
+  quote: DeliveryQuote,
+  store: PartnerStoreDocument | null,
+  existing: PersonalShopperOrderDocument | null,
+  coveredByOrderId: string | null,
+): PersonalShopperSummaryDto {
+  const storeId = store?._id ? store._id.toHexString() : null;
+  const storeName = store ? formatStoreDisplayName(store.name, store.branchName) : null;
+  if (existing) {
     return {
       eligible: false,
       reason: "already_covered",
       alreadyCovered: true,
-      orderId: existingOrder._id ? existingOrder._id.toHexString() : null,
-      orderStatus: existingOrder.status,
-      conciergeFeeKobo: paidConcierge,
-      deliveryFeeKobo: paidDelivery,
-      feeKobo: existingOrder.feePaidKobo,
-      storeId: existingOrder.storeId,
-      storeName: existingOrder.storeName,
+      orderId: existing._id ? existing._id.toHexString() : null,
+      orderStatus: existing.status,
+      conciergeFeeKobo: existing.conciergeFeeKobo,
+      deliveryFeeKobo: existing.quotedDeliveryCostKobo,
+      feeKobo: existing.feePaidKobo,
+      storeId: existing.storeId,
+      storeName: existing.storeName,
     };
   }
-
-  if (personalShopperCoveredByOrderId) {
+  if (coveredByOrderId) {
     return {
       eligible: false,
       reason: "already_covered",
       alreadyCovered: true,
       orderId: null,
-      orderStatus: "open",
-      conciergeFeeKobo,
-      deliveryFeeKobo,
-      feeKobo,
-      storeId: null,
-      storeName: null,
-    };
-  }
-
-  const analysis = analyzeBasketStores(wishlistItems);
-  if (analysis.personalShopperEligible && analysis.singleStoreId) {
-    const matchedItem = wishlistItems.find(
-      (i) => i.storeId?.trim() === analysis.singleStoreId,
-    );
-    const storeName = matchedItem?.storeName?.trim() || "Partner store";
-
-    if (!storeOffersDelivery) {
-      return {
-        eligible: false,
-        reason: "store_no_delivery",
-        alreadyCovered: false,
-        orderId: null,
-        orderStatus: null,
-        conciergeFeeKobo: 0,
-        deliveryFeeKobo: 0,
-        feeKobo: 0,
-        storeId: analysis.singleStoreId,
-        storeName,
-      };
-    }
-
-    if (
-      typeof distanceKm === "number" &&
-      Number.isFinite(distanceKm) &&
-      typeof maxDeliveryRadiusKm === "number" &&
-      Number.isFinite(maxDeliveryRadiusKm) &&
-      maxDeliveryRadiusKm > 0 &&
-      distanceKm > maxDeliveryRadiusKm
-    ) {
-      return {
-        eligible: false,
-        reason: "out_of_delivery_range",
-        alreadyCovered: false,
-        orderId: null,
-        orderStatus: null,
-        conciergeFeeKobo: 0,
-        deliveryFeeKobo: 0,
-        feeKobo: 0,
-        storeId: analysis.singleStoreId,
-        storeName,
-      };
-    }
-
-    return {
-      eligible: true,
-      reason: "eligible",
-      alreadyCovered: false,
-      orderId: null,
-      orderStatus: null,
-      conciergeFeeKobo,
-      deliveryFeeKobo,
-      feeKobo,
-      storeId: analysis.singleStoreId,
-      storeName,
-    };
-  }
-
-  if (analysis.isMultiStore) {
-    return {
-      eligible: false,
-      reason: "multi_store",
-      alreadyCovered: false,
-      orderId: null,
-      orderStatus: null,
+      orderStatus: "awaiting_recipient",
       conciergeFeeKobo: 0,
       deliveryFeeKobo: 0,
       feeKobo: 0,
-      storeId: null,
-      storeName: null,
+      storeId,
+      storeName,
     };
   }
-
   return {
-    eligible: false,
-    reason: "no_store",
+    eligible: quote.eligible,
+    reason: quote.reason,
     alreadyCovered: false,
     orderId: null,
     orderStatus: null,
-    conciergeFeeKobo: 0,
-    deliveryFeeKobo: 0,
-    feeKobo: 0,
-    storeId: null,
-    storeName: null,
+    conciergeFeeKobo: quote.conciergeFeeKobo,
+    deliveryFeeKobo: quote.deliveryCostKobo,
+    feeKobo: quote.conciergeFeeKobo + quote.deliveryCostKobo,
+    storeId,
+    storeName,
   };
+}
+
+/** Builds the gift-page / list summary for a known store, package and list total. */
+export function buildPersonalShopperSummary(params: {
+  settings: AppSettings;
+  store: PartnerStoreDocument | null;
+  recipientLocation: { lat: number; lng: number } | null | undefined;
+  listTotalKobo: number;
+  existingOrder?: PersonalShopperOrderDocument | null;
+  personalShopperCoveredByOrderId?: string | null;
+}): { summary: PersonalShopperSummaryDto; quote: DeliveryQuote } {
+  const quote = quoteListDelivery(params);
+  return {
+    quote,
+    summary: summaryFromQuote(quote, params.store, params.existingOrder ?? null, params.personalShopperCoveredByOrderId ?? null),
+  };
+}
+
+async function listTotalForWishlist(wishlist: WishlistDocument | null, repo: PersonalShopperRepository): Promise<number> {
+  const items = wishlist?.items ?? [];
+  if (items.length === 0) return 0;
+  const products = await repo.listStoreProductsByIds(items.map((i) => i.productId));
+  const priceById = new Map(products.filter((p) => p._id).map((p) => [p._id!.toHexString(), p.priceKobo]));
+  return items.reduce((sum, item) => sum + (priceById.get(item.productId) ?? 0) * normalizeItemQuantity(item.quantity), 0);
 }
 
 export async function getRecipientPersonalShopperSummary(
@@ -836,88 +645,31 @@ export async function getRecipientPersonalShopperSummary(
     repo.findActivePackageByUserId(ownerUserId),
     repo.findProfileByUserId(ownerUserId),
   ]);
-
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
-  const existingOrder = packageId
-    ? await repo.findByPackageId(packageId)
-    : null;
-
-  const wishlistItems = wishlist?.items ?? [];
-  const analysis = analyzeBasketStores(wishlistItems);
-
-  let conciergeFeeKobo = 0;
-  let deliveryFeeKobo = 0;
-  let feeKobo = 0;
-  let storeOffersDelivery = true;
-  let distanceKm: number | null = null;
-  let maxDeliveryRadiusKm: number | null = null;
-
-  if (
-    !existingOrder &&
-    !pkg?.personalShopperCoveredByOrderId &&
-    analysis.personalShopperEligible &&
-    analysis.singleStoreId
-  ) {
-    const productIds = wishlistItems.map((i) => i.productId);
-    const [store, products] = await Promise.all([
-      repo.findPartnerStoreById(analysis.singleStoreId),
-      repo.listStoreProductsByIds(productIds),
-    ]);
-    const priceById = new Map(
-      products
-        .filter((p) => p._id)
-        .map((p) => [p._id!.toHexString(), p.priceKobo]),
-    );
-    const basketTotalKobo = wishlistItems.reduce((sum, item) => {
-      const unitPrice = priceById.get(item.productId) ?? 0;
-      return sum + unitPrice * normalizeItemQuantity(item.quantity);
-    }, 0);
-
-    storeOffersDelivery = store ? store.offersDelivery !== false : true;
-    maxDeliveryRadiusKm =
-      store &&
-      typeof store.maxDeliveryRadiusKm === "number" &&
-      store.maxDeliveryRadiusKm > 0
-        ? store.maxDeliveryRadiusKm
-        : settings.storeDiscoveryRadiusKm;
-
-    const priced = resolvePersonalShopperPricing({
-      settings,
-      basketTotalKobo,
-      recipientLocation: profile?.location ?? null,
-      storeLocation: store
-        ? {
-            lat: store.location.coordinates[1],
-            lng: store.location.coordinates[0],
-          }
-        : null,
-      storeDeliveryTiers: store?.deliveryTiersOverride ?? null,
-    });
-    if (profile?.location && store) {
-      distanceKm = priced.distanceKm;
-    }
-    conciergeFeeKobo = priced.breakdown.conciergeFeeKobo;
-    deliveryFeeKobo = priced.breakdown.deliveryFeeKobo;
-    feeKobo = priced.breakdown.totalFeeKobo;
-  }
-
-  return evaluatePersonalShopperEligibility({
-    wishlistItems,
+  const storeId = pkg?.storeLockedAt ? pkg.storeId : wishlist?.storeId;
+  const [existingOrder, store, listTotalKobo] = await Promise.all([
+    packageId ? repo.findByPackageId(packageId) : Promise.resolve(null),
+    storeId ? repo.findPartnerStoreById(storeId) : Promise.resolve(null),
+    listTotalForWishlist(wishlist, repo),
+  ]);
+  return buildPersonalShopperSummary({
+    settings,
+    store,
+    recipientLocation: profile?.location ?? null,
+    listTotalKobo,
     existingOrder,
     personalShopperCoveredByOrderId: pkg?.personalShopperCoveredByOrderId ?? null,
-    storeOffersDelivery,
-    distanceKm,
-    maxDeliveryRadiusKm,
-    conciergeFeeKobo,
-    deliveryFeeKobo,
-    feeKobo,
-  });
+  }).summary;
 }
 
+// ---------------------------------------------------------------------------
+// Settlement: create the delivery order once delivery was paid
+// ---------------------------------------------------------------------------
+
 /**
- * Called during `settlePaidOrder` when a paid order includes the Personal Shopper
- * upgrade and atomically won `claimPersonalShopper` on the cycle's package.
- * Creates the store concierge order and fires Layer 1 Meta WhatsApp + Email alerts.
+ * Called from payment settlement when a paid gift included the delivery lines and won
+ * the once-per-cycle claim. Snapshots the locked concierge fee and the quoted delivery
+ * cost. The store is NOT alerted until she confirms and dispatches.
  */
 export async function createPersonalShopperOrderOnSettlement(
   params: {
@@ -927,70 +679,24 @@ export async function createPersonalShopperOrderOnSettlement(
     storeId: string;
     paidOrderReference: string;
     payerType: OrderPayerType;
-    feePaidKobo: number;
-    /** Snapshotted store share of the concierge fee (e.g. 75% of clamped 20%). */
-    storeConciergeFeeKobo?: number;
-    /** Snapshotted distance-tiered delivery allowance passed 100% to the store. */
-    deliveryAllowanceKobo?: number;
+    conciergeFeeKobo: number;
+    storeConciergeShareKobo: number;
+    quotedDeliveryCostKobo: number;
   },
   deps: PersonalShopperDeps = {},
-): Promise<{
-  created: boolean;
-  order: PersonalShopperOrderDocument | null;
-  alertChannels: string[];
-}> {
+): Promise<{ created: boolean; order: PersonalShopperOrderDocument | null }> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
-  const [settings, profile, store] = await Promise.all([
-    getSettings(deps.settingsDeps),
+  const [profile, store] = await Promise.all([
     repo.findProfileByUserId(params.ownerUserId),
     repo.findPartnerStoreById(params.storeId),
   ]);
-
-  if (!profile || !store) {
-    return { created: false, order: null, alertChannels: [] };
-  }
-
-  let basketTotalKobo = 0;
-  if (params.storeConciergeFeeKobo === undefined) {
-    const wishlist = await repo.findWishlistByUserId(params.ownerUserId);
-    const items = wishlist?.items ?? [];
-    const products = await repo.listStoreProductsByIds(
-      items.map((i) => i.productId),
-    );
-    const priceById = new Map(
-      products
-        .filter((p) => p._id)
-        .map((p) => [p._id!.toHexString(), p.priceKobo]),
-    );
-    basketTotalKobo = items.reduce((sum, item) => {
-      const unitPrice = priceById.get(item.productId) ?? 0;
-      return sum + unitPrice * normalizeItemQuantity(item.quantity);
-    }, 0);
-  }
-
-  const { distanceKm, breakdown } = resolvePersonalShopperPricing({
-    settings,
-    basketTotalKobo,
-    recipientLocation: profile.location ?? null,
-    storeLocation: {
-      lat: store.location.coordinates[1],
-      lng: store.location.coordinates[0],
-    },
-    storeDeliveryTiers: store.deliveryTiersOverride ?? null,
-  });
-
-  const storeConciergeFeeKobo =
-    params.storeConciergeFeeKobo ?? breakdown.storeConciergeShareKobo;
-  const deliveryAllowanceKobo =
-    params.deliveryAllowanceKobo ?? breakdown.deliveryFeeKobo;
-  const storeDisplay = formatStoreDisplayName(store.name, store.branchName);
+  if (!profile || !store) return { created: false, order: null };
 
   const deliveryAddress =
     profile.location?.formattedAddress?.trim() ||
-    [profile.address?.street, profile.address?.area, profile.city]
-      .filter(Boolean)
-      .join(", ");
+    [profile.address?.street, profile.address?.area, profile.city].filter(Boolean).join(", ");
+  const distanceKm = profile.location ? (storeDistanceKm(store, profile.location) ?? 0) : 0;
 
   const doc: PersonalShopperOrderDocument = {
     packageId: params.packageId,
@@ -1003,14 +709,18 @@ export async function createPersonalShopperOrderOnSettlement(
     deliveryArea: profile.location?.area ?? profile.zone ?? profile.city ?? "",
     deliveryCity: profile.location?.city ?? profile.city ?? "",
     storeId: params.storeId,
-    storeName: storeDisplay,
+    storeName: formatStoreDisplayName(store.name, store.branchName),
     distanceKm,
     paidOrderReference: params.paidOrderReference,
     payerType: params.payerType,
-    feePaidKobo: params.feePaidKobo,
-    conciergeFeeKobo: storeConciergeFeeKobo,
-    deliveryAllowanceKobo,
-    pendingTopUp: null,
+    feePaidKobo: params.conciergeFeeKobo + params.quotedDeliveryCostKobo,
+    conciergeFeeKobo: params.conciergeFeeKobo,
+    storeConciergeShareKobo: params.storeConciergeShareKobo,
+    quotedDeliveryCostKobo: params.quotedDeliveryCostKobo,
+    dispatchDeliveryCostKobo: null,
+    deliveryCreditSpentKobo: 0,
+    riderAdjustment: null,
+    pendingShortfall: null,
     customLocationUsed: false,
     dispatchedAt: null,
     status: "awaiting_recipient",
@@ -1022,7 +732,6 @@ export async function createPersonalShopperOrderOnSettlement(
     tillReceiptPhotoUrl: null,
     outForDeliveryAt: null,
     deliveredAt: null,
-    payoutId: null,
     alertSentAt: null,
     alertChannels: [],
     escalatedAt: null,
@@ -1032,13 +741,21 @@ export async function createPersonalShopperOrderOnSettlement(
 
   const { inserted, duplicate } = await repo.insertOrder(doc);
   if (duplicate || !inserted) {
-    const existing = await repo.findByPackageId(params.packageId);
-    return { created: false, order: existing, alertChannels: existing?.alertChannels ?? [] };
+    return { created: false, order: await repo.findByPackageId(params.packageId) };
   }
+  return { created: true, order: inserted };
+}
 
-  // Do NOT alert the partner store yet — the order stays in `awaiting_recipient`
-  // until the recipient confirms availability & drop-off location in /my-list/actions.
-  return { created: true, order: inserted, alertChannels: [] };
+// ---------------------------------------------------------------------------
+// Partner side
+// ---------------------------------------------------------------------------
+
+function storeShareOf(doc: PersonalShopperOrderDocument): number {
+  return (
+    doc.storeConciergeShareKobo +
+    (doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo) +
+    getApprovedRiderAdjustmentKobo(doc)
+  );
 }
 
 async function hydratePartnerDeliveryOrder(
@@ -1049,66 +766,44 @@ async function hydratePartnerDeliveryOrder(
 ): Promise<PartnerDeliveryOrderDto> {
   const unlocked = doc.status !== "open" && doc.status !== "awaiting_recipient";
   const waitingOrigin = doc.dispatchedAt ?? doc.createdAt;
-  const waitingMinutes = Math.max(
-    0,
-    Math.round((now.getTime() - waitingOrigin.getTime()) / 60_000),
-  );
+  const waitingMinutes = Math.max(0, Math.round((now.getTime() - waitingOrigin.getTime()) / 60_000));
 
   let passCode: string | null = null;
   let availableCreditsKobo: number | null = null;
   let basketItems: DeliveryBasketItemDto[] = [];
 
   if (unlocked) {
-    const [wishlist, giftItems, creditSummary, pass] = await Promise.all([
+    const [wishlist, giftItems, goodsKobo, pass] = await Promise.all([
       repo.findWishlistByUserId(doc.ownerUserId),
       repo.listGiftItemsForPackage(doc.packageId),
-      getCycleCreditSummary(doc.ownerUserId, doc.packageId, deps.creditsDeps),
+      getBalanceKobo({ recipientId: doc.ownerUserId, storeId: doc.storeId, kind: "goods" }, deps.creditsDeps),
       getOrCreateCarePass(doc.ownerUserId, deps.carePassDeps),
     ]);
-
     passCode = pass.code;
-    availableCreditsKobo = creditSummary.availableKobo;
+    availableCreditsKobo = goodsKobo;
 
-    const paidIds = new Set(
-      giftItems.filter((g) => g.status === "gifted").map((g) => g.productId),
-    );
+    const paidIds = new Set(giftItems.filter((g) => g.status === "gifted").map((g) => g.productId));
     const wishlistItems = wishlist?.items ?? [];
-    const productIds = wishlistItems.map((item) => item.productId);
-    const qtyByProductId = new Map(
-      wishlistItems.map((item) => [
-        item.productId,
-        normalizeItemQuantity(item.quantity),
-      ]),
-    );
-    const products = await repo.listStoreProductsByIds(productIds);
-    const prodById = new Map(
-      products
-        .filter((p) => p._id)
-        .map((p) => [p._id!.toHexString(), p]),
-    );
-
-    basketItems = productIds.flatMap((pid) => {
-      const p = prodById.get(pid);
+    const qtyById = new Map(wishlistItems.map((item) => [item.productId, normalizeItemQuantity(item.quantity)]));
+    const products = await repo.listStoreProductsByIds(wishlistItems.map((i) => i.productId));
+    const prodById = new Map(products.filter((p) => p._id).map((p) => [p._id!.toHexString(), p]));
+    basketItems = wishlistItems.flatMap((item) => {
+      const p = prodById.get(item.productId);
       if (!p) return [];
-      const qty = qtyByProductId.get(pid) ?? 1;
-      return [
-        {
-          productId: pid,
-          name: p.name,
-          brandName: p.brandName ?? null,
-          quantity: qty,
-          priceKobo: p.priceKobo * qty,
-          photoUrl: p.photoUrl,
-          paid: paidIds.has(pid),
-        },
-      ];
+      const qty = qtyById.get(item.productId) ?? 1;
+      return [{
+        productId: item.productId,
+        name: p.name,
+        brandName: p.brandName ?? null,
+        quantity: qty,
+        priceKobo: p.priceKobo * qty,
+        photoUrl: p.photoUrl,
+        paid: paidIds.has(item.productId),
+      }];
     });
   }
 
-  const whatsappTargetPhone =
-    doc.recipientWhatsappPhone !== undefined
-      ? doc.recipientWhatsappPhone
-      : doc.recipientPhone;
+  const whatsappTargetPhone = doc.recipientWhatsappPhone !== undefined ? doc.recipientWhatsappPhone : doc.recipientPhone;
   const recipientWhatsappUrl =
     unlocked && whatsappTargetPhone
       ? buildWhatsAppChatLink(
@@ -1116,8 +811,6 @@ async function hydratePartnerDeliveryOrder(
           `Hi ${doc.recipientName.split(/\s+/)[0] || "there"}, this is ${doc.storeName} regarding your Gumdrup Personal Shopper delivery. Could we confirm your drop-off address and any item preferences?`,
         )
       : null;
-
-  const approvedRiderAdjustmentKobo = getApprovedRiderAdjustmentKobo(doc);
 
   return {
     id: doc._id ? doc._id.toHexString() : "",
@@ -1130,22 +823,15 @@ async function hydratePartnerDeliveryOrder(
     deliveryCity: doc.deliveryCity,
     distanceKm: doc.distanceKm,
     conciergeFeeKobo: doc.conciergeFeeKobo,
-    deliveryAllowanceKobo: doc.deliveryAllowanceKobo,
-    approvedRiderAdjustmentKobo,
+    storeConciergeShareKobo: doc.storeConciergeShareKobo,
+    deliveryCostKobo: doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo,
+    approvedRiderAdjustmentKobo: getApprovedRiderAdjustmentKobo(doc),
     riderAdjustment: serializeRiderAdjustment(doc.riderAdjustment),
-    storePayoutTotalKobo:
-      doc.conciergeFeeKobo +
-      doc.deliveryAllowanceKobo +
-      approvedRiderAdjustmentKobo,
-    payoutId: doc.payoutId ?? null,
+    storeShareKobo: storeShareOf(doc),
     claimedByEmail: doc.claimedByEmail,
     claimedAt: doc.claimedAt ? doc.claimedAt.toISOString() : null,
-    shoppingStartedAt: doc.shoppingStartedAt
-      ? doc.shoppingStartedAt.toISOString()
-      : null,
-    outForDeliveryAt: doc.outForDeliveryAt
-      ? doc.outForDeliveryAt.toISOString()
-      : null,
+    shoppingStartedAt: doc.shoppingStartedAt ? doc.shoppingStartedAt.toISOString() : null,
+    outForDeliveryAt: doc.outForDeliveryAt ? doc.outForDeliveryAt.toISOString() : null,
     deliveredAt: doc.deliveredAt ? doc.deliveredAt.toISOString() : null,
     createdAt: doc.createdAt.toISOString(),
     waitingMinutes,
@@ -1170,9 +856,7 @@ export async function listPartnerDeliveriesForStore(
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
   const docs = await repo.listByStoreId(storeId);
-  return Promise.all(
-    docs.map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps)),
-  );
+  return Promise.all(docs.map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps)));
 }
 
 export async function getPartnerDeliveryAlerts(
@@ -1182,29 +866,19 @@ export async function getPartnerDeliveryAlerts(
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
   const unclaimed = await repo.listUnclaimedByStoreId(storeId);
-
   const items = unclaimed.map((doc) => ({
     id: doc._id ? doc._id.toHexString() : "",
     deliveryArea: doc.deliveryArea,
     deliveryCity: doc.deliveryCity,
     createdAt: doc.createdAt.toISOString(),
-    waitingMinutes: Math.max(
-      0,
-      Math.round((now.getTime() - doc.createdAt.getTime()) / 60_000),
-    ),
-    storePayoutTotalKobo: doc.conciergeFeeKobo + doc.deliveryAllowanceKobo,
+    waitingMinutes: Math.max(0, Math.round((now.getTime() - doc.createdAt.getTime()) / 60_000)),
+    storeShareKobo: storeShareOf(doc),
   }));
-
-  const latest =
-    unclaimed.length > 0
-      ? unclaimed[unclaimed.length - 1]!.createdAt.toISOString()
-      : null;
-
   return {
     storeId,
     unclaimedCount: items.length,
     unclaimedOrders: items,
-    latestUnclaimedAt: latest,
+    latestUnclaimedAt: unclaimed.length > 0 ? unclaimed[unclaimed.length - 1]!.createdAt.toISOString() : null,
   };
 }
 
@@ -1218,11 +892,7 @@ export async function claimPersonalShopperOrder(
   const now = (deps.now ?? (() => new Date()))();
   const claimed = await repo.claimAtomically(orderId, storeId, staffEmail, now);
   if (!claimed) {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_CLAIMED",
-      "This delivery order was already claimed by another team member.",
-    );
+    throw new PersonalShopperError(409, "ALREADY_CLAIMED", "This delivery order was already claimed by another team member.");
   }
   return hydratePartnerDeliveryOrder(claimed, repo, now, deps);
 }
@@ -1244,38 +914,22 @@ export async function advancePersonalShopperOrderStatus(
 
   let expectedStatuses: PersonalShopperOrderStatus[];
   const patch: Partial<PersonalShopperOrderDocument> = {};
-
   if (parsed.nextStatus === "shopping") {
     expectedStatuses = ["claimed"];
     patch.shoppingStartedAt = now;
   } else if (parsed.nextStatus === "out_for_delivery") {
     expectedStatuses = ["claimed", "shopping"];
     patch.outForDeliveryAt = now;
-    if (parsed.tillReceiptPhotoUrl) {
-      patch.tillReceiptPhotoUrl = parsed.tillReceiptPhotoUrl;
-    }
+    if (parsed.tillReceiptPhotoUrl) patch.tillReceiptPhotoUrl = parsed.tillReceiptPhotoUrl;
   } else {
     expectedStatuses = ["out_for_delivery"];
     patch.deliveredAt = now;
   }
 
-  const updated = await repo.updateStatus({
-    id: parsed.orderId,
-    storeId,
-    expectedStatuses,
-    nextStatus: parsed.nextStatus,
-    patch,
-    now,
-  });
-
+  const updated = await repo.updateStatus({ id: parsed.orderId, storeId, expectedStatuses, nextStatus: parsed.nextStatus, patch, now });
   if (!updated) {
-    throw new PersonalShopperError(
-      409,
-      "INVALID_STATUS_TRANSITION",
-      "This delivery cannot move to that status right now.",
-    );
+    throw new PersonalShopperError(409, "INVALID_STATUS_TRANSITION", "This delivery cannot move to that status right now.");
   }
-
   return hydratePartnerDeliveryOrder(updated, repo, now, deps);
 }
 
@@ -1294,7 +948,6 @@ export async function attachTillRedemptionToDelivery(
   const parsed = attachRedemptionSchema.parse(rawInput);
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
-
   const updated = await repo.attachRedemption({
     id: parsed.orderId,
     storeId,
@@ -1303,36 +956,26 @@ export async function attachTillRedemptionToDelivery(
     tillReceiptPhotoUrl: parsed.tillReceiptPhotoUrl,
     now,
   });
-
   if (!updated) {
-    throw new PersonalShopperError(
-      404,
-      "ORDER_NOT_FOUND",
-      "Could not link that till verification to this delivery order.",
-    );
+    throw new PersonalShopperError(404, "ORDER_NOT_FOUND", "Could not link that till verification to this delivery order.");
   }
-
   return hydratePartnerDeliveryOrder(updated, repo, now, deps);
 }
 
+// ---------------------------------------------------------------------------
+// Rider fare adjustments: delivery credit first, then her, 100% to the store
+// ---------------------------------------------------------------------------
+
 const requestRiderAdjustmentSchema = z.object({
   orderId: z.string().trim().min(1),
-  actualFareKobo: z
-    .number()
-    .int("Actual rider fare must be whole kobo.")
-    .positive("Enter the actual rider fare paid."),
-  receiptPhotoUrl: z
-    .string()
-    .trim()
-    .url("Upload the Bolt/inDrive or rider receipt screenshot first.")
-    .max(500),
+  actualFareKobo: z.number().int("Actual rider fare must be whole kobo.").positive("Enter the actual rider fare paid."),
+  receiptPhotoUrl: z.string().trim().url("Upload the Bolt/inDrive or rider receipt screenshot first.").max(500),
   note: z.string().trim().max(240).optional().nullable(),
 });
 
 /**
- * Store staff submits a receipt-backed rider fare top-up request when an actual
- * Bolt/inDrive/dispatch ride exceeded the order's delivery allowance.
- * Capped automatically by `settings.riderFareAdjustmentCapKobo`.
+ * Store staff ask for a receipt-backed top-up when the actual rider fare exceeded the
+ * delivery cost spent at dispatch. Capped by `settings.riderFareAdjustmentCapKobo`.
  */
 export async function requestRiderFareAdjustment(
   rawInput: unknown,
@@ -1343,67 +986,24 @@ export async function requestRiderFareAdjustment(
   const parsed = requestRiderAdjustmentSchema.parse(rawInput);
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
-  const [settings, order] = await Promise.all([
-    getSettings(deps.settingsDeps),
-    repo.findById(parsed.orderId),
-  ]);
+  const [settings, order] = await Promise.all([getSettings(deps.settingsDeps), repo.findById(parsed.orderId)]);
 
   if (!order || order.storeId !== storeId) {
-    throw new PersonalShopperError(
-      404,
-      "ORDER_NOT_FOUND",
-      "Delivery order was not found for this store.",
-    );
-  }
-  if (order.payoutId) {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_SETTLED",
-      "This delivery has already been settled in a payout batch.",
-    );
+    throw new PersonalShopperError(404, "ORDER_NOT_FOUND", "Delivery order was not found for this store.");
   }
   if (order.status !== "out_for_delivery" && order.status !== "delivered") {
-    throw new PersonalShopperError(
-      409,
-      "ORDER_NOT_DISPATCHED",
-      "Mark the order out for delivery or delivered before requesting a rider adjustment.",
-    );
+    throw new PersonalShopperError(409, "ORDER_NOT_DISPATCHED", "Mark the order out for delivery or delivered before requesting a rider adjustment.");
   }
   if (order.riderAdjustment?.status === "approved") {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_APPROVED",
-      "A rider fare adjustment has already been approved for this delivery.",
-    );
+    throw new PersonalShopperError(409, "ALREADY_APPROVED", "A rider fare adjustment has already been approved for this delivery.");
   }
   if (settings.riderFareAdjustmentCapKobo <= 0) {
-    throw new PersonalShopperError(
-      400,
-      "ADJUSTMENTS_DISABLED",
-      "Rider fare adjustments are currently disabled.",
-    );
+    throw new PersonalShopperError(400, "ADJUSTMENTS_DISABLED", "Rider fare adjustments are currently disabled.");
   }
-
-  const shortfallKobo = parsed.actualFareKobo - order.deliveryAllowanceKobo;
+  const deliveryCostKobo = order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo;
+  const shortfallKobo = parsed.actualFareKobo - deliveryCostKobo;
   if (shortfallKobo <= 0) {
-    throw new PersonalShopperError(
-      400,
-      "FARE_WITHIN_ALLOWANCE",
-      "Actual rider fare is within the delivery allowance already paid — no top-up needed.",
-    );
-  }
-
-  const requestedTopUpKobo = Math.min(
-    shortfallKobo,
-    settings.riderFareAdjustmentCapKobo,
-  );
-
-  if (!repo.saveRiderAdjustment) {
-    throw new PersonalShopperError(
-      500,
-      "NOT_SUPPORTED",
-      "Rider fare adjustment storage is unavailable.",
-    );
+    throw new PersonalShopperError(400, "FARE_WITHIN_ALLOWANCE", "The rider fare is within the delivery cost already paid, so no top-up is needed.");
   }
 
   const updated = await repo.saveRiderAdjustment({
@@ -1411,7 +1011,7 @@ export async function requestRiderFareAdjustment(
     storeId,
     adjustment: {
       actualFareKobo: parsed.actualFareKobo,
-      requestedTopUpKobo,
+      requestedTopUpKobo: Math.min(shortfallKobo, settings.riderFareAdjustmentCapKobo),
       approvedTopUpKobo: null,
       receiptPhotoUrl: parsed.receiptPhotoUrl,
       note: parsed.note?.trim() || null,
@@ -1424,15 +1024,9 @@ export async function requestRiderFareAdjustment(
     },
     now,
   });
-
   if (!updated) {
-    throw new PersonalShopperError(
-      409,
-      "ADJUSTMENT_CONFLICT",
-      "Could not save rider fare adjustment for this order.",
-    );
+    throw new PersonalShopperError(409, "ADJUSTMENT_CONFLICT", "Could not save rider fare adjustment for this order.");
   }
-
   return hydratePartnerDeliveryOrder(updated, repo, now, deps);
 }
 
@@ -1444,8 +1038,9 @@ const reviewRiderAdjustmentSchema = z.object({
 });
 
 /**
- * Root Admin approves (adding capped top-up to store payout) or rejects a
- * store's pending rider fare adjustment request.
+ * Root approves or rejects a rider top-up. On approval the top-up is drawn from her
+ * delivery credit at this store first; whatever is left she owes and pays through a
+ * split checkout (100% to the store). The store already holds the credited money.
  */
 export async function reviewRiderFareAdjustment(
   rawInput: unknown,
@@ -1456,72 +1051,61 @@ export async function reviewRiderFareAdjustment(
   storeName: string;
   status: RiderAdjustmentStatus;
   approvedTopUpKobo: number | null;
+  creditSpentKobo: number;
+  outstandingKobo: number;
 }> {
   const parsed = reviewRiderAdjustmentSchema.parse(rawInput);
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
-  const [settings, order] = await Promise.all([
-    getSettings(deps.settingsDeps),
-    repo.findById(parsed.orderId),
-  ]);
+  const [settings, order] = await Promise.all([getSettings(deps.settingsDeps), repo.findById(parsed.orderId)]);
 
-  if (!order || !order.riderAdjustment) {
-    throw new PersonalShopperError(
-      404,
-      "ADJUSTMENT_NOT_FOUND",
-      "No rider fare adjustment request found for this delivery.",
-    );
+  if (!order || !order._id || !order.riderAdjustment) {
+    throw new PersonalShopperError(404, "ADJUSTMENT_NOT_FOUND", "No rider fare adjustment request found for this delivery.");
   }
   if (order.riderAdjustment.status !== "pending") {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_REVIEWED",
-      "This rider fare adjustment has already been reviewed.",
-    );
-  }
-  if (order.payoutId) {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_SETTLED",
-      "This delivery has already been settled in a payout batch.",
-    );
-  }
-  if (!repo.reviewRiderAdjustment) {
-    throw new PersonalShopperError(
-      500,
-      "NOT_SUPPORTED",
-      "Rider fare review storage is unavailable.",
-    );
+    throw new PersonalShopperError(409, "ALREADY_REVIEWED", "This rider fare adjustment has already been reviewed.");
   }
 
-  const maxAllowed = Math.min(
-    order.riderAdjustment.requestedTopUpKobo,
-    settings.riderFareAdjustmentCapKobo > 0
-      ? settings.riderFareAdjustmentCapKobo
-      : order.riderAdjustment.requestedTopUpKobo,
-  );
-  const approvedTopUpKobo =
-    parsed.decision === "approved"
-      ? Math.min(parsed.approvedTopUpKobo ?? maxAllowed, maxAllowed)
-      : null;
+  const cap = settings.riderFareAdjustmentCapKobo > 0 ? settings.riderFareAdjustmentCapKobo : order.riderAdjustment.requestedTopUpKobo;
+  const maxAllowed = Math.min(order.riderAdjustment.requestedTopUpKobo, cap);
+  const approvedTopUpKobo = parsed.decision === "approved" ? Math.min(parsed.approvedTopUpKobo ?? maxAllowed, maxAllowed) : null;
+
+  let creditSpentKobo = 0;
+  if (approvedTopUpKobo) {
+    const balance = await getBalanceKobo(
+      { recipientId: order.ownerUserId, storeId: order.storeId, kind: "delivery" },
+      deps.creditsDeps,
+    );
+    creditSpentKobo = Math.min(Math.max(0, balance), approvedTopUpKobo);
+  }
+  const outstandingKobo = (approvedTopUpKobo ?? 0) - creditSpentKobo;
 
   const updated = await repo.reviewRiderAdjustment({
     id: parsed.orderId,
     decision: parsed.decision,
     approvedTopUpKobo,
-    rejectionReason:
-      parsed.decision === "rejected"
-        ? parsed.rejectionReason?.trim() || "Declined by finance review."
-        : null,
+    creditSpentKobo,
+    outstandingKobo,
+    rejectionReason: parsed.decision === "rejected" ? parsed.rejectionReason?.trim() || "Declined by finance review." : null,
     reviewerEmail: reviewerEmail.trim().toLowerCase(),
     now,
   });
-
   if (!updated) {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_REVIEWED",
-      "This rider fare adjustment was already reviewed.",
+    throw new PersonalShopperError(409, "ALREADY_REVIEWED", "This rider fare adjustment was already reviewed.");
+  }
+
+  if (creditSpentKobo > 0) {
+    await recordDebit(
+      {
+        idempotencyKey: `rider:${parsed.orderId}`,
+        recipientId: order.ownerUserId,
+        storeId: order.storeId,
+        cycleId: order.packageId,
+        kind: "delivery",
+        amountKobo: creditSpentKobo,
+        note: "Rider fare top-up (receipt-backed)",
+      },
+      deps.creditsDeps,
     );
   }
 
@@ -1530,6 +1114,8 @@ export async function reviewRiderFareAdjustment(
     storeName: updated.storeName,
     status: parsed.decision,
     approvedTopUpKobo,
+    creditSpentKobo,
+    outstandingKobo,
   };
 }
 
@@ -1537,27 +1123,57 @@ export async function listPendingRiderAdjustmentsForAdmin(
   deps: PersonalShopperDeps = {},
 ): Promise<AdminPendingRiderAdjustmentDto[]> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  if (!repo.listPendingRiderAdjustments) return [];
   const docs = await repo.listPendingRiderAdjustments();
   return docs.flatMap((doc) => {
     const adjustment = serializeRiderAdjustment(doc.riderAdjustment);
     if (!adjustment || !doc._id) return [];
-    return [
-      {
-        orderId: doc._id.toHexString(),
-        storeId: doc.storeId,
-        storeName: doc.storeName,
-        deliveryArea: doc.deliveryArea,
-        deliveryCity: doc.deliveryCity,
-        distanceKm: doc.distanceKm,
-        deliveryAllowanceKobo: doc.deliveryAllowanceKobo,
-        conciergeFeeKobo: doc.conciergeFeeKobo,
-        orderStatus: doc.status,
-        adjustment,
-      },
-    ];
+    return [{
+      orderId: doc._id.toHexString(),
+      storeId: doc.storeId,
+      storeName: doc.storeName,
+      deliveryArea: doc.deliveryArea,
+      deliveryCity: doc.deliveryCity,
+      distanceKm: doc.distanceKm,
+      deliveryCostKobo: doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo,
+      conciergeFeeKobo: doc.conciergeFeeKobo,
+      orderStatus: doc.status,
+      adjustment,
+    }];
   });
 }
+
+/**
+ * Settlement of the rider top-up checkout: the paid amount was credited as delivery
+ * credit; spend it on the outstanding rider fare. Idempotent per order.
+ */
+export async function settleRiderTopUp(
+  psOrderId: string,
+  reference: string,
+  deps: PersonalShopperDeps = {},
+): Promise<boolean> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const order = await repo.findById(psOrderId);
+  const outstanding = order?.riderAdjustment?.outstandingKobo ?? 0;
+  if (!order || outstanding <= 0) return false;
+  await recordDebit(
+    {
+      idempotencyKey: `rider_paid:${psOrderId}:${reference}`,
+      recipientId: order.ownerUserId,
+      storeId: order.storeId,
+      cycleId: order.packageId,
+      kind: "delivery",
+      amountKobo: outstanding,
+      note: "Rider fare top-up paid by recipient",
+    },
+    deps.creditsDeps,
+  );
+  return repo.markRiderOutstandingPaid(psOrderId, reference, now);
+}
+
+// ---------------------------------------------------------------------------
+// Her side: actions, dispatch, shortfall
+// ---------------------------------------------------------------------------
 
 export interface RecipientActionsOrderDto {
   id: string;
@@ -1569,19 +1185,22 @@ export interface RecipientActionsOrderDto {
   deliveryArea: string;
   deliveryCity: string;
   distanceKm: number;
-  deliveryAllowanceKobo: number;
   conciergeFeeKobo: number;
+  quotedDeliveryCostKobo: number;
+  dispatchDeliveryCostKobo: number | null;
   feePaidKobo: number;
   customLocationUsed: boolean;
   dispatchedAt: string | null;
   deliveredAt: string | null;
-  pendingTopUp: {
+  pendingShortfall: {
     reference: string;
-    deltaKobo: number;
+    amountKobo: number;
+    deliveryCostKobo: number;
     deliveryAddress: string;
     deliveryArea: string;
-    newDeliveryAllowanceKobo: number;
   } | null;
+  /** Approved rider top-up she still owes (0 when none or already paid). */
+  riderTopUpDueKobo: number;
 }
 
 export interface RecipientActionsOverviewDto {
@@ -1593,7 +1212,10 @@ export interface RecipientActionsOverviewDto {
   giftingCutoffDate: string | null;
   listedItemCount: number;
   giftedItemCount: number;
+  /** Goods credit at her current store. */
   availableCreditsKobo: number;
+  /** Delivery credit at her current store. */
+  deliveryCreditKobo: number;
   personalShopperOrder: RecipientActionsOrderDto | null;
   canInitiateDelivery: boolean;
   canCloseEarlyAndDeliver: boolean;
@@ -1601,14 +1223,17 @@ export interface RecipientActionsOverviewDto {
   pendingActionCount: number;
 }
 
-export interface DropoffQuoteDto {
+export interface DispatchQuoteDto {
   inRange: boolean;
   maxDeliveryRadiusKm: number;
   distanceKm: number;
-  roadDistanceKm: number;
-  currentAllowanceKobo: number;
-  newAllowanceKobo: number;
-  deltaKobo: number;
+  /** Delivery cost recomputed for this address. */
+  deliveryCostKobo: number;
+  /** Concierge fee (locked) + deliveryCostKobo. */
+  dueKobo: number;
+  deliveryCreditKobo: number;
+  /** What she pays before the store is alerted (0 when credit covers it). */
+  shortfallKobo: number;
 }
 
 export async function getRecipientActionsOverview(
@@ -1623,30 +1248,31 @@ export async function getRecipientActionsOverview(
   ]);
 
   const whatsappConfirmed = profile ? isWhatsAppConfirmed(profile) : false;
-  const whatsappVerified = Boolean(profile?.whatsappVerified);
-  const noWhatsappConfirmed = Boolean(profile?.noWhatsappConfirmed);
-
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
-  const [giftItems, creditSummary, psOrder] = packageId
+  const [giftItems, psOrder] = packageId
+    ? await Promise.all([repo.listGiftItemsForPackage(packageId), repo.findByPackageId(packageId)])
+    : [[] as GiftItemDocument[], null];
+
+  const storeId = psOrder?.storeId ?? (pkg?.storeLockedAt ? pkg.storeId : wishlist?.storeId) ?? null;
+  const [availableCreditsKobo, deliveryCreditKobo] = storeId
     ? await Promise.all([
-        repo.listGiftItemsForPackage(packageId),
-        getCycleCreditSummary(ownerUserId, packageId, deps.creditsDeps).catch(
-          () => null,
-        ),
-        repo.findByPackageId(packageId),
+        getBalanceKobo({ recipientId: ownerUserId, storeId, kind: "goods" }, deps.creditsDeps),
+        getBalanceKobo({ recipientId: ownerUserId, storeId, kind: "delivery" }, deps.creditsDeps),
       ])
-    : [[], null, null];
+    : [0, 0];
 
   const listedItemCount = wishlist?.items.length ?? 0;
   const giftedItemCount = giftItems.filter((g) => g.status === "gifted").length;
-  const availableCreditsKobo = creditSummary?.availableKobo ?? 0;
-
   const cycleReady = Boolean(
     pkg &&
       (pkg.fulfilmentStatus === "open" ||
         pkg.status === "locked" ||
         (listedItemCount > 0 && giftedItemCount >= listedItemCount)),
   );
+
+  const rider = psOrder?.riderAdjustment;
+  const riderTopUpDueKobo =
+    rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0;
 
   const orderDto: RecipientActionsOrderDto | null =
     psOrder && psOrder._id
@@ -1660,56 +1286,48 @@ export async function getRecipientActionsOverview(
           deliveryArea: psOrder.deliveryArea,
           deliveryCity: psOrder.deliveryCity,
           distanceKm: psOrder.distanceKm,
-          deliveryAllowanceKobo: psOrder.deliveryAllowanceKobo,
           conciergeFeeKobo: psOrder.conciergeFeeKobo,
+          quotedDeliveryCostKobo: psOrder.quotedDeliveryCostKobo,
+          dispatchDeliveryCostKobo: psOrder.dispatchDeliveryCostKobo,
           feePaidKobo: psOrder.feePaidKobo,
           customLocationUsed: Boolean(psOrder.customLocationUsed),
-          dispatchedAt: psOrder.dispatchedAt
-            ? psOrder.dispatchedAt.toISOString()
-            : null,
-          deliveredAt: psOrder.deliveredAt
-            ? psOrder.deliveredAt.toISOString()
-            : null,
-          pendingTopUp: psOrder.pendingTopUp
+          dispatchedAt: psOrder.dispatchedAt ? psOrder.dispatchedAt.toISOString() : null,
+          deliveredAt: psOrder.deliveredAt ? psOrder.deliveredAt.toISOString() : null,
+          pendingShortfall: psOrder.pendingShortfall
             ? {
-                reference: psOrder.pendingTopUp.reference,
-                deltaKobo: psOrder.pendingTopUp.deltaKobo,
-                deliveryAddress: psOrder.pendingTopUp.deliveryAddress,
-                deliveryArea: psOrder.pendingTopUp.deliveryArea,
-                newDeliveryAllowanceKobo:
-                  psOrder.pendingTopUp.newDeliveryAllowanceKobo,
+                reference: psOrder.pendingShortfall.reference,
+                amountKobo: psOrder.pendingShortfall.amountKobo,
+                deliveryCostKobo: psOrder.pendingShortfall.deliveryCostKobo,
+                deliveryAddress: psOrder.pendingShortfall.deliveryAddress,
+                deliveryArea: psOrder.pendingShortfall.deliveryArea,
               }
             : null,
+          riderTopUpDueKobo,
         }
       : null;
 
   const isAwaitingRecipient = orderDto?.status === "awaiting_recipient";
   const canInitiateDelivery = Boolean(isAwaitingRecipient && cycleReady);
-  const canCloseEarlyAndDeliver = Boolean(
-    isAwaitingRecipient && !cycleReady && availableCreditsKobo > 0,
-  );
-  const canWalkInRedeem = Boolean(
-    availableCreditsKobo > 0 && (!orderDto || isAwaitingRecipient),
-  );
+  const canCloseEarlyAndDeliver = Boolean(isAwaitingRecipient && !cycleReady && availableCreditsKobo > 0);
+  const canWalkInRedeem = Boolean(availableCreditsKobo > 0 && (!orderDto || isAwaitingRecipient));
 
   let pendingActionCount = 0;
   if (profile && !whatsappConfirmed) pendingActionCount += 1;
-  if (canInitiateDelivery) {
-    pendingActionCount += 1;
-  } else if (cycleReady && availableCreditsKobo > 0 && !orderDto) {
-    pendingActionCount += 1;
-  }
+  if (canInitiateDelivery) pendingActionCount += 1;
+  else if (cycleReady && availableCreditsKobo > 0 && !orderDto) pendingActionCount += 1;
+  if (riderTopUpDueKobo > 0) pendingActionCount += 1;
 
   return {
     whatsappConfirmed,
-    whatsappVerified,
-    noWhatsappConfirmed,
+    whatsappVerified: Boolean(profile?.whatsappVerified),
+    noWhatsappConfirmed: Boolean(profile?.noWhatsappConfirmed),
     hasActiveCycle: Boolean(pkg),
     cycleReady,
     giftingCutoffDate: pkg?.giftingCutoffDate ?? null,
     listedItemCount,
     giftedItemCount,
     availableCreditsKobo,
+    deliveryCreditKobo,
     personalShopperOrder: orderDto,
     canInitiateDelivery,
     canCloseEarlyAndDeliver,
@@ -1726,275 +1344,270 @@ const dropoffLocationSchema = z.object({
   lng: z.number().finite().min(-180).max(180),
 });
 
-const quoteDropoffSchema = z.object({
-  orderId: z.string().trim().min(1),
-  location: dropoffLocationSchema,
-});
-
-/**
- * Computes a live delivery quote for a one-off drop-off location (e.g. work)
- * without altering the recipient's saved home address.
- */
-export async function quotePersonalShopperDropoff(
-  ownerUserId: string,
-  rawInput: unknown,
-  deps: PersonalShopperDeps = {},
-): Promise<DropoffQuoteDto> {
-  const parsed = quoteDropoffSchema.parse(rawInput);
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const [settings, order] = await Promise.all([
-    getSettings(deps.settingsDeps),
-    repo.findById(parsed.orderId),
-  ]);
-
-  if (!order || order.ownerUserId !== ownerUserId) {
-    throw new PersonalShopperError(
-      404,
-      "ORDER_NOT_FOUND",
-      "Delivery order was not found.",
-    );
-  }
-  if (order.status !== "awaiting_recipient") {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_DISPATCHED",
-      "This delivery has already been sent to the store.",
-    );
-  }
-
-  const store = await repo.findPartnerStoreById(order.storeId);
-  if (!store) {
-    throw new PersonalShopperError(
-      404,
-      "STORE_NOT_FOUND",
-      "Partner store was not found.",
-    );
-  }
-
-  const distanceKm =
-    Math.round(
-      haversineDistanceKm(
-        parsed.location.lat,
-        parsed.location.lng,
-        store.location.coordinates[1],
-        store.location.coordinates[0],
-      ) * 10,
-    ) / 10;
-
-  const roadDistanceKm = computeEstimatedRoadDistanceKm(distanceKm);
-  const maxDeliveryRadiusKm =
-    typeof store.maxDeliveryRadiusKm === "number" &&
-    store.maxDeliveryRadiusKm > 0
-      ? store.maxDeliveryRadiusKm
-      : settings.storeDiscoveryRadiusKm;
-
-  if (distanceKm > maxDeliveryRadiusKm) {
-    return {
-      inRange: false,
-      maxDeliveryRadiusKm,
-      distanceKm,
-      roadDistanceKm,
-      currentAllowanceKobo: order.deliveryAllowanceKobo,
-      newAllowanceKobo: 0,
-      deltaKobo: 0,
-    };
-  }
-
-  const tiers =
-    store.deliveryTiersOverride && store.deliveryTiersOverride.length > 0
-      ? store.deliveryTiersOverride
-      : settings.deliveryAllowanceTiers;
-  const newAllowanceKobo = computeDeliveryAllowanceKobo(roadDistanceKm, tiers);
-  const deltaKobo = Math.max(0, newAllowanceKobo - order.deliveryAllowanceKobo);
-
-  return {
-    inRange: true,
-    maxDeliveryRadiusKm,
-    distanceKm,
-    roadDistanceKm,
-    currentAllowanceKobo: order.deliveryAllowanceKobo,
-    newAllowanceKobo,
-    deltaKobo,
-  };
-}
-
-const initiateDispatchSchema = z.object({
+export const dispatchInputSchema = z.object({
   orderId: z.string().trim().min(1),
   closeCycleEarly: z.boolean().optional().default(false),
+  /** One-off drop-off; when absent her saved address is used. */
   customLocation: dropoffLocationSchema.nullable().optional(),
 });
 
+export type DispatchInput = z.infer<typeof dispatchInputSchema>;
+
+interface ResolvedDispatch {
+  order: PersonalShopperOrderDocument & { _id: ObjectId };
+  quote: DispatchQuoteDto;
+  address: { deliveryAddress: string; deliveryArea: string; deliveryCity: string; customLocationUsed: boolean };
+}
+
+async function resolveDispatch(
+  ownerUserId: string,
+  input: DispatchInput,
+  deps: PersonalShopperDeps,
+): Promise<ResolvedDispatch> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const [settings, order, profile] = await Promise.all([
+    getSettings(deps.settingsDeps),
+    repo.findById(input.orderId),
+    repo.findProfileByUserId(ownerUserId),
+  ]);
+  if (!order || !order._id || order.ownerUserId !== ownerUserId) {
+    throw new PersonalShopperError(404, "ORDER_NOT_FOUND", "Delivery order was not found.");
+  }
+  if (order.status !== "awaiting_recipient") {
+    throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
+  }
+  const store = await repo.findPartnerStoreById(order.storeId);
+  if (!store) throw new PersonalShopperError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+
+  const point = input.customLocation ?? profile?.location ?? null;
+  if (!point) {
+    throw new PersonalShopperError(400, "NO_ADDRESS", "Add your delivery address before sending this to the store.");
+  }
+  const distanceKm = storeDistanceKm(store, point);
+  if (distanceKm === null) throw new PersonalShopperError(400, "NO_ADDRESS", "We could not place that address.");
+  const maxDeliveryRadiusKm = effectiveRadiusKm(store, settings);
+  const inRange = distanceKm <= maxDeliveryRadiusKm;
+
+  // Concierge fee was locked at payment. Only the trip is recomputed, from the real distance.
+  const deliveryCostKobo = inRange ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)) : 0;
+  const dueKobo = order.conciergeFeeKobo + deliveryCostKobo;
+  const deliveryCreditKobo = await getBalanceKobo(
+    { recipientId: ownerUserId, storeId: order.storeId, kind: "delivery" },
+    deps.creditsDeps,
+  );
+
+  return {
+    order: order as PersonalShopperOrderDocument & { _id: ObjectId },
+    quote: {
+      inRange,
+      maxDeliveryRadiusKm,
+      distanceKm,
+      deliveryCostKobo,
+      dueKobo,
+      deliveryCreditKobo,
+      shortfallKobo: inRange ? Math.max(0, dueKobo - deliveryCreditKobo) : 0,
+    },
+    address: input.customLocation
+      ? {
+          deliveryAddress: input.customLocation.formattedAddress,
+          deliveryArea: input.customLocation.area,
+          deliveryCity: input.customLocation.city,
+          customLocationUsed: true,
+        }
+      : {
+          deliveryAddress: order.deliveryAddress,
+          deliveryArea: order.deliveryArea,
+          deliveryCity: order.deliveryCity,
+          customLocationUsed: false,
+        },
+  };
+}
+
+/** Live dispatch quote for her saved address or a one-off drop-off. Changes nothing. */
+export async function quotePersonalShopperDispatch(
+  ownerUserId: string,
+  rawInput: unknown,
+  deps: PersonalShopperDeps = {},
+): Promise<DispatchQuoteDto> {
+  const input = dispatchInputSchema.parse(rawInput);
+  return (await resolveDispatch(ownerUserId, input, deps)).quote;
+}
+
+async function finishDispatch(
+  resolved: { order: PersonalShopperOrderDocument & { _id: ObjectId }; dueKobo: number; deliveryCostKobo: number; distanceKm: number; address: ResolvedDispatch["address"]; closeCycleEarly: boolean },
+  deps: PersonalShopperDeps,
+): Promise<PersonalShopperOrderDocument | null> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const orderId = resolved.order._id.toHexString();
+
+  // Spend delivery credit (concierge + recomputed trip). Idempotent per order.
+  if (resolved.dueKobo > 0) {
+    await recordDebit(
+      {
+        idempotencyKey: `dispatch:${orderId}`,
+        recipientId: resolved.order.ownerUserId,
+        storeId: resolved.order.storeId,
+        cycleId: resolved.order.packageId,
+        kind: "delivery",
+        amountKobo: resolved.dueKobo,
+        note: "Personal Shopper concierge + delivery at dispatch",
+      },
+      deps.creditsDeps,
+    );
+  }
+  if (resolved.closeCycleEarly) await repo.markPackageClosedIfCollecting(resolved.order.packageId, now);
+
+  const updated = await repo.dispatchToStoreAtomically({
+    id: orderId,
+    ownerUserId: resolved.order.ownerUserId,
+    patch: {
+      ...resolved.address,
+      distanceKm: resolved.distanceKm,
+      dispatchDeliveryCostKobo: resolved.deliveryCostKobo,
+      deliveryCreditSpentKobo: resolved.dueKobo,
+    },
+    now,
+  });
+  if (!updated) return null;
+
+  const store = await repo.findPartnerStoreById(updated.storeId);
+  if (store) {
+    try {
+      await dispatchNewDeliveryAlerts(updated, store, { ...deps.alertDeps, now: deps.now });
+    } catch {
+      // Never fail dispatch on transient alert errors.
+    }
+  }
+  return updated;
+}
+
+export type DispatchResult =
+  | { status: "dispatched"; order: PersonalShopperOrderDocument }
+  | { status: "shortfall"; quote: DispatchQuoteDto };
+
 /**
- * Transitions a Personal Shopper order from `awaiting_recipient` -> `open`
- * when no extra top-up is required, optionally closing the cycle early and
- * applying a one-off drop-off location, then fires Layer 1 store alerts.
+ * She sends her delivery to the store. Delivery credit pays first. If it does not
+ * cover concierge + the recomputed delivery cost, nothing is dispatched and she is
+ * asked to pay the shortfall (see the shortfall checkout in the gifting service).
  */
 export async function initiatePersonalShopperDispatch(
   ownerUserId: string,
   rawInput: unknown,
   deps: PersonalShopperDeps = {},
-): Promise<{
-  dispatched: boolean;
-  order: PersonalShopperOrderDocument;
-  alertChannels: string[];
-}> {
-  const parsed = initiateDispatchSchema.parse(rawInput);
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-
-  const [order, overview] = await Promise.all([
-    repo.findById(parsed.orderId),
-    getRecipientActionsOverview(ownerUserId, deps),
-  ]);
-
-  if (!order || order.ownerUserId !== ownerUserId) {
-    throw new PersonalShopperError(
-      404,
-      "ORDER_NOT_FOUND",
-      "Delivery order was not found.",
-    );
-  }
-  if (order.status !== "awaiting_recipient") {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_DISPATCHED",
-      "This delivery has already been sent to the store.",
-    );
-  }
-
-  if (!overview.cycleReady && !parsed.closeCycleEarly) {
-    throw new PersonalShopperError(
-      409,
-      "CYCLE_NOT_READY",
-      "Your cycle is still open for gifting. Choose 'Close cycle early' if you want delivery now.",
-    );
+): Promise<DispatchResult> {
+  const input = dispatchInputSchema.parse(rawInput);
+  const overview = await getRecipientActionsOverview(ownerUserId, deps);
+  if (!overview.cycleReady && !input.closeCycleEarly) {
+    throw new PersonalShopperError(409, "CYCLE_NOT_READY", "Your cycle is still open for gifting. Choose 'Close cycle early' if you want delivery now.");
   }
   if (overview.availableCreditsKobo <= 0) {
+    throw new PersonalShopperError(409, "NO_CREDITS", "Wait until at least one gift is paid for before sending a delivery.");
+  }
+  const resolved = await resolveDispatch(ownerUserId, input, deps);
+  if (!resolved.quote.inRange) {
     throw new PersonalShopperError(
-      409,
-      "NO_CREDITS",
-      "Wait until at least one item in your basket is funded before initiating delivery.",
+      400,
+      "OUT_OF_RANGE",
+      `That address is outside this store's ${resolved.quote.maxDeliveryRadiusKm} km delivery radius. Pick a nearer spot or use your saved address.`,
     );
   }
+  if (resolved.quote.shortfallKobo > 0) return { status: "shortfall", quote: resolved.quote };
 
-  const patch: Partial<PersonalShopperOrderDocument> = {};
-  if (parsed.customLocation) {
-    const quote = await quotePersonalShopperDropoff(
-      ownerUserId,
-      { orderId: parsed.orderId, location: parsed.customLocation },
+  try {
+    const updated = await finishDispatch(
+      {
+        order: resolved.order,
+        dueKobo: resolved.quote.dueKobo,
+        deliveryCostKobo: resolved.quote.deliveryCostKobo,
+        distanceKm: resolved.quote.distanceKm,
+        address: resolved.address,
+        closeCycleEarly: input.closeCycleEarly,
+      },
       deps,
     );
-    if (!quote.inRange) {
-      throw new PersonalShopperError(
-        400,
-        "OUT_OF_RANGE",
-        `That drop-off spot is outside this store's ${quote.maxDeliveryRadiusKm} km delivery radius. Pick another nearby spot or use your original address.`,
-      );
+    if (!updated) throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
+    return { status: "dispatched", order: updated };
+  } catch (error) {
+    if (error instanceof InsufficientCreditError) {
+      return { status: "shortfall", quote: { ...resolved.quote, deliveryCreditKobo: error.availableKobo, shortfallKobo: resolved.quote.dueKobo - error.availableKobo } };
     }
-    if (quote.deltaKobo > 0) {
-      throw new PersonalShopperError(
-        402,
-        "TOPUP_REQUIRED",
-        "This drop-off address costs more than your pre-paid delivery allowance. Pay the top-up or use your original address.",
-      );
-    }
-    patch.deliveryAddress = parsed.customLocation.formattedAddress;
-    patch.deliveryArea = parsed.customLocation.area;
-    patch.deliveryCity = parsed.customLocation.city;
-    patch.distanceKm = quote.distanceKm;
-    patch.customLocationUsed = true;
+    throw error;
   }
+}
 
-  if (!repo.dispatchToStoreAtomically) {
-    throw new PersonalShopperError(
-      500,
-      "NOT_SUPPORTED",
-      "Dispatch storage is unavailable.",
-    );
+/** Saves the pending shortfall before her split checkout starts. Returns the fresh quote. */
+export async function prepareDeliveryShortfall(
+  ownerUserId: string,
+  rawInput: unknown,
+  reference: string,
+  deps: PersonalShopperDeps = {},
+): Promise<{ order: PersonalShopperOrderDocument; quote: DispatchQuoteDto }> {
+  const input = dispatchInputSchema.parse(rawInput);
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const resolved = await resolveDispatch(ownerUserId, input, deps);
+  if (!resolved.quote.inRange) {
+    throw new PersonalShopperError(400, "OUT_OF_RANGE", `That address is outside this store's ${resolved.quote.maxDeliveryRadiusKm} km delivery radius.`);
   }
-
-  if (parsed.closeCycleEarly && repo.markPackageClosedIfCollecting) {
-    await repo.markPackageClosedIfCollecting(order.packageId, now);
+  if (resolved.quote.shortfallKobo <= 0) {
+    throw new PersonalShopperError(400, "NO_SHORTFALL", "Your delivery credit already covers this delivery.");
   }
-
-  const updated = await repo.dispatchToStoreAtomically({
-    id: parsed.orderId,
+  const saved = await repo.savePendingShortfall({
+    id: input.orderId,
     ownerUserId,
-    patch,
+    pendingShortfall: {
+      reference,
+      amountKobo: resolved.quote.shortfallKobo,
+      deliveryCostKobo: resolved.quote.deliveryCostKobo,
+      ...resolved.address,
+      distanceKm: resolved.quote.distanceKm,
+      closeCycleEarly: input.closeCycleEarly,
+      createdAt: now,
+    },
     now,
   });
-  if (!updated) {
-    throw new PersonalShopperError(
-      409,
-      "ALREADY_DISPATCHED",
-      "This delivery has already been sent to the store.",
-    );
-  }
-
-  const store = await repo.findPartnerStoreById(updated.storeId);
-  let alertChannels: string[] = [];
-  if (store) {
-    try {
-      const alertRes = await dispatchNewDeliveryAlerts(updated, store, {
-        ...deps.alertDeps,
-        now: deps.now,
-      });
-      alertChannels = alertRes.channels;
-    } catch {
-      // Never fail dispatch on transient alert errors.
-    }
-  }
-
-  return { dispatched: true, order: updated, alertChannels };
+  if (!saved) throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
+  return { order: saved, quote: resolved.quote };
 }
 
 /**
- * Called during payment webhook settlement when a one-off delivery address
- * delta top-up finishes paying. Applies the new address & allowance, closes
- * the cycle package if still collecting, moves the order to `open`, and
- * fires Layer 1 store alerts.
+ * Settlement of the shortfall checkout. The paid amount is already delivery credit;
+ * spend concierge + the recomputed delivery cost and alert the store.
  */
-export async function completeDeliveryTopUpAndDispatch(
-  orderId: string,
+export async function completeDeliveryShortfallAndDispatch(
+  psOrderId: string,
   reference: string,
   deps: PersonalShopperDeps = {},
-): Promise<{
-  dispatched: boolean;
-  order: PersonalShopperOrderDocument | null;
-  alertChannels: string[];
-}> {
+): Promise<{ dispatched: boolean; order: PersonalShopperOrderDocument | null }> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  if (!repo.completeTopUpAndDispatch) {
-    return { dispatched: false, order: null, alertChannels: [] };
+  const order = await repo.findById(psOrderId);
+  const pending = order?.pendingShortfall;
+  if (!order || !order._id || order.status !== "awaiting_recipient" || !pending || pending.reference !== reference) {
+    return { dispatched: false, order: order ?? null };
   }
-
-  const updated = await repo.completeTopUpAndDispatch({
-    id: orderId,
-    reference,
-    now,
-  });
-  if (!updated) {
-    return { dispatched: false, order: null, alertChannels: [] };
+  try {
+    const updated = await finishDispatch(
+      {
+        order: order as PersonalShopperOrderDocument & { _id: ObjectId },
+        dueKobo: order.conciergeFeeKobo + pending.deliveryCostKobo,
+        deliveryCostKobo: pending.deliveryCostKobo,
+        distanceKm: pending.distanceKm,
+        address: {
+          deliveryAddress: pending.deliveryAddress,
+          deliveryArea: pending.deliveryArea,
+          deliveryCity: pending.deliveryCity,
+          customLocationUsed: pending.customLocationUsed,
+        },
+        closeCycleEarly: pending.closeCycleEarly,
+      },
+      deps,
+    );
+    return { dispatched: Boolean(updated), order: updated };
+  } catch (error) {
+    // Credit moved between quote and payment: the paid amount stays as delivery credit
+    // and she can dispatch again from her actions screen.
+    if (error instanceof InsufficientCreditError) return { dispatched: false, order };
+    throw error;
   }
-
-  if (repo.markPackageClosedIfCollecting) {
-    await repo.markPackageClosedIfCollecting(updated.packageId, now);
-  }
-
-  const store = await repo.findPartnerStoreById(updated.storeId);
-  let alertChannels: string[] = [];
-  if (store) {
-    try {
-      const alertRes = await dispatchNewDeliveryAlerts(updated, store, {
-        ...deps.alertDeps,
-        now: deps.now,
-      });
-      alertChannels = alertRes.channels;
-    } catch {
-      // Never fail webhook settlement on transient alert errors.
-    }
-  }
-
-  return { dispatched: true, order: updated, alertChannels };
 }

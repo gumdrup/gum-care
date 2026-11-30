@@ -2,9 +2,14 @@ import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import type { RefundDueDocument, RefundDueStatus } from "@/lib/db/collections";
 import type { GiftStore } from "@/lib/gifting/store";
+import { createInMemoryAuditLogStore } from "@/lib/audit/log";
+import { createInMemoryStoreCreditStore, recordPaymentCredit } from "@/lib/credits/ledger";
+import { createMemoryGiftStore } from "@/lib/gifting/in-memory";
+import { buildPaidOrder } from "@/lib/gifting/test-fixtures";
 import {
   handleGetAdminRefunds,
   handlePatchAdminRefund,
+  handlePostManualRefund,
   type AdminRefundsHandlerDeps,
 } from "./handlers";
 
@@ -64,9 +69,9 @@ describe("admin refunds API", () => {
     _id: dueId,
     orderId: "order-1",
     reference: "ord_ref_1",
-    productId: "prod-1",
-    productName: "Organic Cotton Pads",
-    kind: "item_unavailable",
+    productId: "",
+    productName: "Payment amount mismatch",
+    kind: "amount_mismatch",
     amountKobo: 415_000,
     giverEmail: "giver@example.com",
     status: "due",
@@ -138,5 +143,36 @@ describe("admin refunds API", () => {
       deps,
     );
     expect(repeatRes.status).toBe(404);
+  });
+
+  it("root records a manual refund as a negative ledger adjustment with a note, never below zero", async () => {
+    const order = buildPaidOrder({ reference: "ord_refund", ownerUserId: "her", storeId: "store1", packageId: "cycle1" });
+    const { store } = createMemoryGiftStore({ orders: [order] });
+    const ledger = createInMemoryStoreCreditStore();
+    const audit = createInMemoryAuditLogStore();
+    await recordPaymentCredit(
+      { recipientId: "her", storeId: "store1", cycleId: "cycle1", kind: "goods", amountKobo: 1_000_000, orderId: "o1" },
+      { store: ledger },
+    );
+    const post = (role: "root" | "user", body: unknown) =>
+      handlePostManualRefund(
+        new Request("http://localhost:3000/api/admin/refunds", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        { ...makeDeps(role, store), refund: { creditsDeps: { store: ledger }, audit } },
+      );
+
+    expect((await post("user", { orderReference: "ord_refund", kind: "goods", amountKobo: 1, note: "nope" })).status).toBe(403);
+
+    const res = await post("root", { orderReference: "ord_refund", kind: "goods", amountKobo: 400_000, note: "Item faulty, store refunded cash" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ balanceAfterKobo: 600_000 });
+    expect(ledger.entries.at(-1)).toMatchObject({ type: "adjustment", amountKobo: -400_000, note: "Item faulty, store refunded cash" });
+    expect(audit.entries.at(-1)).toMatchObject({ action: "credit.manual_refund", note: "Item faulty, store refunded cash" });
+
+    const over = await post("root", { orderReference: "ord_refund", kind: "goods", amountKobo: 700_000, note: "Too much" });
+    expect(over.status).toBe(409);
   });
 });

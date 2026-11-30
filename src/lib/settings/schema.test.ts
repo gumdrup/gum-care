@@ -11,20 +11,15 @@ describe("settings validation schema", () => {
     expect(DEFAULT_SETTINGS.reminderLeadTimeDays).toBe(5);
   });
 
-  it("rejects service fee rates over 100% or below 0%", () => {
-    expect(() =>
-      validateSettingValue("serviceFeeTiers", {
-        ...DEFAULT_SETTINGS.serviceFeeTiers,
-        firstTierRatePercent: 101,
-      }),
-    ).toThrow();
+  it("rejects service fee percentages outside 0–30%", () => {
+    expect(() => validateSettingValue("serviceFeePercent", 31)).toThrow();
+    expect(() => validateSettingValue("serviceFeePercent", -1)).toThrow();
+  });
 
-    expect(() =>
-      validateSettingValue("serviceFeeTiers", {
-        ...DEFAULT_SETTINGS.serviceFeeTiers,
-        aboveTierRatePercent: -1,
-      }),
-    ).toThrow();
+  it("only accepts Gumdrup or Giver as processing fee bearer", () => {
+    expect(validateSettingValue("processingFeePaidBy", "giver")).toBe("giver");
+    expect(() => validateSettingValue("processingFeePaidBy", "store")).toThrow();
+    expect(DEFAULT_SETTINGS.processingFeePaidBy).toBe("gumdrup");
   });
 
   it("rejects basket size or list cap under 1 or non-integer", () => {
@@ -36,10 +31,8 @@ describe("settings validation schema", () => {
   });
 
   it("rejects non-integer or negative kobo fees", () => {
-    expect(() => validateSettingValue("deliveryFeePerZoneKobo", -100)).toThrow();
-    expect(() =>
-      validateSettingValue("deliveryFeePerZoneKobo", 2500.5),
-    ).toThrow();
+    expect(() => validateSettingValue("deliveryBaseKobo", -100)).toThrow();
+    expect(() => validateSettingValue("deliveryBaseKobo", 2500.5)).toThrow();
   });
 
   it("rejects hold extension shorter than initial hold", () => {
@@ -77,11 +70,9 @@ describe("settings validation schema", () => {
     ]);
   });
 
-  it("validates Care Credits, partner store discovery radius, slot caps, and 2-day cycle cutoff", () => {
+  it("validates service charge, delivery pricing, partner store discovery radius, slot caps, and 2-day cycle cutoff", () => {
     expect(DEFAULT_SETTINGS.serviceFeePercent).toBeGreaterThanOrEqual(0);
     expect(DEFAULT_SETTINGS.serviceFeeMinKobo).toBeGreaterThanOrEqual(0);
-    expect(DEFAULT_SETTINGS.personalShopperFeeKobo).toBeGreaterThan(0);
-    expect(DEFAULT_SETTINGS.storeConciergeFeeKobo).toBeGreaterThan(0);
     expect(DEFAULT_SETTINGS.personalShopperConciergePercent).toBeGreaterThan(0);
     expect(DEFAULT_SETTINGS.personalShopperStoreSharePercent).toBeLessThanOrEqual(
       DEFAULT_SETTINGS.personalShopperConciergePercent,
@@ -95,12 +86,14 @@ describe("settings validation schema", () => {
     expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBeGreaterThan(0);
     expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBeGreaterThanOrEqual(0);
 
-    // Sorts delivery allowance tiers ascending by maxKm automatically.
-    const sorted = validateSettingValue("deliveryAllowanceTiers", [
-      { maxKm: 10, allowanceKobo: 450_000 },
-      { maxKm: 3, allowanceKobo: 200_000 },
-    ]);
-    expect(sorted.map((t) => t.maxKm)).toEqual([3, 10]);
+    // Brief defaults: ₦1,500 base + ₦500 per started 1.5 km; concierge 10% clamped ₦1,000–₦5,000, 75% to store.
+    expect(DEFAULT_SETTINGS.deliveryBaseKobo).toBe(150_000);
+    expect(DEFAULT_SETTINGS.deliveryPerStepKobo).toBe(50_000);
+    expect(DEFAULT_SETTINGS.deliveryStepKm).toBe(1.5);
+    expect(
+      DEFAULT_SETTINGS.personalShopperStoreSharePercent /
+        DEFAULT_SETTINGS.personalShopperConciergePercent,
+    ).toBe(0.75);
 
     // Rejects out-of-range values.
     expect(() => validateSettingValue("serviceFeePercent", -1)).toThrow();
@@ -111,6 +104,6 @@ describe("settings validation schema", () => {
     expect(() =>
       validateSettingValue("giftingCutoffDaysBeforePeriod", -1),
     ).toThrow();
-    expect(() => validateSettingValue("deliveryAllowanceTiers", [])).toThrow();
+    expect(() => validateSettingValue("deliveryStepKm", 0)).toThrow();
   });
 });

@@ -1,27 +1,18 @@
 import { ObjectId } from "mongodb";
 import { beforeAll, describe, expect, it } from "vitest";
-import { encryptBankDetails } from "@/lib/crypto/field-encryption";
 import type {
-  CareCreditEntryDocument,
   CarePassDocument,
   CarePassRedemptionDocument,
   PackageDocument,
-  PartnerStoreDocument,
   RecipientProfileDocument,
-  StorePayoutDocument,
   WishlistDocument,
 } from "@/lib/db/collections";
 import {
-  getCycleCreditSummary,
-  recordContributionCredit,
-  type CareCreditsStore,
+  createInMemoryStoreCreditStore,
+  getBalanceKobo,
+  recordPaymentCredit,
 } from "@/lib/credits/ledger";
-import {
-  listAllStorePayoutsForAdmin,
-  listStorePayoutOverviewForStore,
-  markStorePayoutPaid,
-  type StorePayoutsRepository,
-} from "./payouts";
+import { buildActiveStore } from "@/lib/stores/test-fixtures";
 import { generateQrMatrix } from "./qr";
 import {
   buildCarePassQrUrl,
@@ -48,57 +39,9 @@ function createCarePassFixture() {
   const storeAId = new ObjectId();
   const storeBId = new ObjectId();
 
-  const encryptedA = encryptBankDetails({
-    bankName: "GTBank",
-    accountNumber: "0123456789",
-    accountName: "H-Medix Wuse II Ltd",
-  });
-
-  const stores: PartnerStoreDocument[] = [
-    {
-      _id: storeAId,
-      slug: "h-medix-wuse-ii",
-      name: "H-Medix",
-      branchName: "Wuse II",
-      city: "Abuja",
-      citySlug: "abuja",
-      area: "Wuse II",
-      countryCode: "NG",
-      formattedAddress: "Adetokunbo Ademola Crescent, Wuse II, Abuja",
-      location: { type: "Point", coordinates: [7.4793, 9.0765] },
-      phone: "+2348011112222",
-      whatsappPhone: "+2348011112222",
-      managerEmail: "wuse@hmedix.example",
-      staffEmails: ["cashier@hmedix.example"],
-      bankDetailsEncrypted: encryptedA.ciphertext,
-      bankName: encryptedA.bankName,
-      bankLast4: encryptedA.last4,
-      active: true,
-      createdAt: currentNow,
-      updatedAt: currentNow,
-    },
-    {
-      _id: storeBId,
-      slug: "healthplus-gwarinpa",
-      name: "HealthPlus",
-      branchName: "Gwarinpa",
-      city: "Abuja",
-      citySlug: "abuja",
-      area: "Gwarinpa",
-      countryCode: "NG",
-      formattedAddress: "3rd Avenue, Gwarinpa, Abuja",
-      location: { type: "Point", coordinates: [7.4042, 9.1092] },
-      phone: "+2348022223333",
-      whatsappPhone: "+2348022223333",
-      managerEmail: "gwarinpa@healthplus.example",
-      staffEmails: [],
-      bankDetailsEncrypted: encryptedA.ciphertext,
-      bankName: encryptedA.bankName,
-      bankLast4: encryptedA.last4,
-      active: true,
-      createdAt: currentNow,
-      updatedAt: currentNow,
-    },
+  const stores = [
+    buildActiveStore({ _id: storeAId, name: "H-Medix", branchName: "Wuse II", lat: 9.0765, lng: 7.4793 }),
+    buildActiveStore({ _id: storeBId, name: "HealthPlus", branchName: "Gwarinpa", lat: 9.1092, lng: 7.4042 }),
   ];
 
   const profile: RecipientProfileDocument = {
@@ -123,6 +66,7 @@ function createCarePassFixture() {
   // Curated exclusively at Store A (H-Medix Wuse II)
   const wishlist: WishlistDocument = {
     userId: "user-ada",
+    storeId: storeAId.toHexString(),
     items: [
       {
         productId: "prod-1",
@@ -153,29 +97,7 @@ function createCarePassFixture() {
 
   const passes: CarePassDocument[] = [];
   const redemptions: CarePassRedemptionDocument[] = [];
-  const payouts: StorePayoutDocument[] = [];
-  const creditEntries: CareCreditEntryDocument[] = [];
-  const creditKeys = new Set<string>();
-
-  const creditsStore: CareCreditsStore = {
-    async insertEntryIdempotent(entry) {
-      if (creditKeys.has(entry.idempotencyKey)) return false;
-      creditKeys.add(entry.idempotencyKey);
-      creditEntries.push({ ...entry, _id: new ObjectId() });
-      return true;
-    },
-    async listEntriesForPackage(ownerUserId, packageId) {
-      return creditEntries.filter(
-        (e) => e.ownerUserId === ownerUserId && e.packageId === packageId,
-      );
-    },
-    async listEntriesForOwner(ownerUserId) {
-      return creditEntries.filter((e) => e.ownerUserId === ownerUserId);
-    },
-    async listPackagesForOwner(ownerUserId) {
-      return packages.filter((p) => p.userId === ownerUserId);
-    },
-  };
+  const creditsStore = createInMemoryStoreCreditStore();
 
   const repo: CarePassRepository = {
     async findPassByUserId(userId) {
@@ -281,47 +203,13 @@ function createCarePassFixture() {
     },
   };
 
-  const payoutsRepo: StorePayoutsRepository = {
-    async listCompletedRedemptions(storeId) {
-      return redemptions.filter(
-        (r) => r.status === "completed" && (!storeId || r.storeId === storeId),
-      );
-    },
-    async listPayouts(storeId) {
-      return payouts.filter((p) => !storeId || p.storeId === storeId);
-    },
-    async listPartnerStores() {
-      return [...stores];
-    },
-    async findPartnerStoreById(storeId) {
-      return stores.find((s) => s._id?.toHexString() === storeId) ?? null;
-    },
-    async insertPayout(doc) {
-      const inserted = { ...doc, _id: new ObjectId() };
-      payouts.push(inserted);
-      return inserted;
-    },
-    async linkRedemptionsToPayout(redemptionIds, payoutId, now) {
-      const set = new Set(redemptionIds);
-      let count = 0;
-      for (const r of redemptions) {
-        if (r._id && set.has(r._id.toHexString()) && !r.payoutId) {
-          r.payoutId = payoutId;
-          r.updatedAt = now;
-          count += 1;
-        }
-      }
-      return count;
-    },
-  };
-
   return {
     pkgId: pkgId.toHexString(),
     storeAId: storeAId.toHexString(),
     storeBId: storeBId.toHexString(),
     repo,
     creditsStore,
-    payoutsRepo,
+    redemptions,
     now: () => currentNow,
     advanceMs: (ms: number) => {
       currentNow = new Date(currentNow.getTime() + ms);
@@ -379,188 +267,120 @@ describe("Phase 4: Universal Care Pass, 4-digit rotating PIN, cross-store notice
     ).rejects.toMatchObject({ code: "INVALID_QR_SIGNATURE", status: 400 });
   });
 
-  it("enforces store binding, 2-min PIN expiry, max 3 wrong attempts, atomic double-spend prevention & cross-store notice", async () => {
+  it("binds redemption to the store that holds her credit, with PIN expiry, attempt lock and replay protection", async () => {
     const f = createCarePassFixture();
-    await recordContributionCredit(
-      {
-        ownerUserId: "user-ada",
-        packageId: f.pkgId,
-        cycleStartDate: "2026-11-29",
-        amountKobo: 1_000_000, // ₦10,000
-        orderReference: "ord-1",
-        payerType: "giver",
-      },
-      { store: f.creditsStore, now: f.now },
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 1_000_000, orderId: "ord-1" },
+      creditsDeps,
     );
-
     const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+    const deps = (pin?: string) => ({ repo: f.repo, creditsDeps, now: f.now, ...(pin ? { randomPin: () => pin } : {}) });
 
-    // 1. Shopping at Store B (basket was curated at Store A) -> sets crossStoreNotice: true
-    const reqAtB = await initiateRedemptionRequest(
+    // Store B holds none of her credit: credit is redeemable only at the store that has the money.
+    const atB = await initiateRedemptionRequest(
       { rawCodeOrQr: pass.code, storeId: f.storeBId, amountKobo: 400_000 },
       "cashier@healthplus.example",
-      {
-        repo: f.repo,
-        creditsDeps: { store: f.creditsStore, now: f.now },
-        now: f.now,
-        randomPin: () => "4829",
-      },
+      deps(),
     );
-    expect(reqAtB.status).toBe("awaiting_pin");
-    if (reqAtB.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
-    expect(reqAtB.crossStoreNotice).toBe(true);
+    expect(atB.status).toBe("insufficient_credits");
 
-    // Recipient polls active request -> sees 4-digit PIN & crossStoreNotice
-    const recipientPrompt = await getActiveRequestForRecipient("user-ada", {
-      repo: f.repo,
-      now: f.now,
-    });
-    expect(recipientPrompt).toMatchObject({
-      status: "awaiting_pin",
-      pinCode: "4829",
-      crossStoreNotice: true,
-    });
+    const req = await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 400_000 },
+      "cashier@hmedix.example",
+      deps("4829"),
+    );
+    if (req.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
+    expect(req.counterShortfallKobo).toBe(0);
+    expect(await getActiveRequestForRecipient("user-ada", deps())).toMatchObject({ status: "awaiting_pin", pinCode: "4829" });
 
-    // Store A CANNOT verify Store B's PIN (store binding!)
+    // The PIN is bound to the initiating store.
     await expect(
-      verifyRedemptionPin(
-        { redemptionId: reqAtB.redemptionId, storeId: f.storeAId, pin: "4829" },
-        { repo: f.repo, creditsDeps: { store: f.creditsStore }, now: f.now },
-      ),
+      verifyRedemptionPin({ redemptionId: req.redemptionId, storeId: f.storeBId, pin: "4829" }, deps()),
     ).rejects.toMatchObject({ status: 403, code: "STORE_MISMATCH" } satisfies Partial<CarePassError>);
 
-    // 3 wrong PIN attempts lock the PIN
+    // 3 wrong attempts lock it.
     for (let i = 0; i < 2; i += 1) {
       await expect(
-        verifyRedemptionPin(
-          { redemptionId: reqAtB.redemptionId, storeId: f.storeBId, pin: "0000" },
-          { repo: f.repo, creditsDeps: { store: f.creditsStore }, now: f.now },
-        ),
+        verifyRedemptionPin({ redemptionId: req.redemptionId, storeId: f.storeAId, pin: "0000" }, deps()),
       ).rejects.toMatchObject({ status: 400, code: "INVALID_PIN" });
     }
     await expect(
-      verifyRedemptionPin(
-        { redemptionId: reqAtB.redemptionId, storeId: f.storeBId, pin: "0000" },
-        { repo: f.repo, creditsDeps: { store: f.creditsStore }, now: f.now },
-      ),
+      verifyRedemptionPin({ redemptionId: req.redemptionId, storeId: f.storeAId, pin: "0000" }, deps()),
     ).rejects.toMatchObject({ status: 423, code: "PIN_LOCKED" });
 
-    // 2. Fresh request at Store A (curated store -> crossStoreNotice: false) that expires after 2 minutes
-    const expReq = await initiateRedemptionRequest(
+    // Expires after 2 minutes.
+    const expiring = await initiateRedemptionRequest(
       { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 400_000 },
       "cashier@hmedix.example",
-      {
-        repo: f.repo,
-        creditsDeps: { store: f.creditsStore, now: f.now },
-        now: f.now,
-        randomPin: () => "7712",
-      },
+      deps("7712"),
     );
-    expect(expReq.status).toBe("awaiting_pin");
-    if (expReq.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
-    expect(expReq.crossStoreNotice).toBe(false);
-
-    f.advanceMs(2 * 60 * 1000 + 1000); // > 2 minutes
+    if (expiring.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
+    f.advanceMs(2 * 60 * 1000 + 1000);
     await expect(
-      verifyRedemptionPin(
-        { redemptionId: expReq.redemptionId, storeId: f.storeAId, pin: "7712" },
-        { repo: f.repo, creditsDeps: { store: f.creditsStore }, now: f.now },
-      ),
+      verifyRedemptionPin({ redemptionId: expiring.redemptionId, storeId: f.storeAId, pin: "7712" }, deps()),
     ).rejects.toMatchObject({ status: 410, code: "PIN_EXPIRED" });
 
-    // 3. Valid redemption at Store A -> succeeds once, debits Care Credits, blocks replay
-    const validReq = await initiateRedemptionRequest(
+    // A valid redemption succeeds once and debits her credit at this store.
+    const valid = await initiateRedemptionRequest(
       { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 600_000 },
       "cashier@hmedix.example",
-      {
-        repo: f.repo,
-        creditsDeps: { store: f.creditsStore, now: f.now },
-        now: f.now,
-        randomPin: () => "5391",
-      },
+      deps("5391"),
     );
-    if (validReq.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
-
-    const receipt = await verifyRedemptionPin(
-      { redemptionId: validReq.redemptionId, storeId: f.storeAId, pin: "5391" },
-      { repo: f.repo, creditsDeps: { store: f.creditsStore, now: f.now }, now: f.now },
-    );
+    if (valid.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
+    const receipt = await verifyRedemptionPin({ redemptionId: valid.redemptionId, storeId: f.storeAId, pin: "5391" }, deps());
     expect(receipt.amountKobo).toBe(600_000);
+    expect(receipt.counterShortfallKobo).toBe(0);
     expect(receipt.receiptCode).toMatch(/^GD-\d{6}$/);
-
-    // Replaying the same redemption/PIN is blocked atomically
     await expect(
-      verifyRedemptionPin(
-        { redemptionId: validReq.redemptionId, storeId: f.storeAId, pin: "5391" },
-        { repo: f.repo, creditsDeps: { store: f.creditsStore, now: f.now }, now: f.now },
-      ),
+      verifyRedemptionPin({ redemptionId: valid.redemptionId, storeId: f.storeAId, pin: "5391" }, deps()),
     ).rejects.toMatchObject({ status: 409, code: "ALREADY_COMPLETED" });
 
-    // Care Credits dropped from ₦10,000 to ₦4,000
-    const afterSummary = await getCycleCreditSummary("user-ada", f.pkgId, {
-      store: f.creditsStore,
-    });
-    expect(afterSummary.availableKobo).toBe(400_000);
-    expect(afterSummary.redeemedKobo).toBe(600_000);
+    expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "goods" }, creditsDeps)).toBe(400_000);
+  });
 
-    // 4. Insufficient credits split-payment check: ZERO balance leaked to cashier!
-    const shortReq = await initiateRedemptionRequest(
+  it("a till above her balance redeems what she has and leaves a counter shortfall; a redemption never creates a payout", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 400_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+
+    const req = await initiateRedemptionRequest(
       { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 550_000 },
       "cashier@hmedix.example",
-      {
-        repo: f.repo,
-        creditsDeps: { store: f.creditsStore, now: f.now },
-        now: f.now,
-      },
+      { repo: f.repo, creditsDeps, now: f.now, randomPin: () => "1234" },
     );
-    expect(shortReq.status).toBe("insufficient_credits");
-    const serializedCashier = JSON.stringify(shortReq);
-    expect(serializedCashier).not.toContain("400000");
-    expect(serializedCashier).not.toContain("150000");
+    if (req.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
+    expect(req).toMatchObject({ requestedAmountKobo: 400_000, tillAmountKobo: 550_000, counterShortfallKobo: 150_000 });
 
-    // Recipient privately sees available ₦4,000 + shortfall ₦1,500
-    const splitPrompt = await getActiveRequestForRecipient("user-ada", {
-      repo: f.repo,
-      now: f.now,
-    });
-    expect(splitPrompt).toMatchObject({
-      status: "insufficient_credits",
-      requestedAmountKobo: 550_000,
-      availableKobo: 400_000,
-      shortfallKobo: 150_000,
-    });
+    const receipt = await verifyRedemptionPin(
+      { redemptionId: req.redemptionId, storeId: f.storeAId, pin: "1234" },
+      { repo: f.repo, creditsDeps, now: f.now },
+    );
+    expect(receipt).toMatchObject({ amountKobo: 400_000, counterShortfallKobo: 150_000 });
+    expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "goods" }, creditsDeps)).toBe(0);
 
-    // Recipient can cancel/dismiss her prompt cleanly
-    const cancelled = await cancelRedemptionByRecipient("user-ada", shortReq.redemptionId, {
-      repo: f.repo,
-      now: f.now,
-    });
+    // The only money record a redemption writes is one ledger debit. No payout exists to create.
+    const debits = f.creditsStore.entries.filter((e) => e.type === "debit");
+    expect(debits).toEqual([expect.objectContaining({ amountKobo: -400_000, redemptionId: req.redemptionId, kind: "goods" })]);
+    expect(f.redemptions[0]).not.toHaveProperty("payoutId");
+
+    // Her goods credit is untouched by delivery credit, and vice versa.
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "delivery", amountKobo: 500_000, orderId: "ord-2" },
+      creditsDeps,
+    );
+    const noGoods = await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+      "cashier@hmedix.example",
+      { repo: f.repo, creditsDeps, now: f.now },
+    );
+    expect(noGoods.status).toBe("insufficient_credits");
+
+    const cancelled = await cancelRedemptionByRecipient("user-ada", noGoods.redemptionId, { repo: f.repo, now: f.now });
     expect(cancelled).toBe(true);
-
-    // 5. 100% Store Payout aggregation & settlement (0% commission)
-    const adminOverview = await listAllStorePayoutsForAdmin({
-      repo: f.payoutsRepo,
-      now: f.now,
-    });
-    expect(adminOverview.pendingGroups).toHaveLength(1);
-    expect(adminOverview.pendingGroups[0]?.pendingTotalKobo).toBe(600_000);
-    expect(adminOverview.pendingGroups[0]?.bankDetails?.accountNumber).toBe(
-      "0123456789",
-    );
-
-    const paidBatch = await markStorePayoutPaid(
-      { storeId: f.storeAId, bankTransferReference: "NIP-20261120-881" },
-      "root@gumdrup.example",
-      { repo: f.payoutsRepo, now: f.now },
-    );
-    expect(paidBatch.totalAmountKobo).toBe(600_000);
-    expect(paidBatch.redemptionCount).toBe(1);
-
-    const storeOverview = await listStorePayoutOverviewForStore(f.storeAId, {
-      repo: f.payoutsRepo,
-    });
-    expect(storeOverview.pendingTotalKobo).toBe(0);
-    expect(storeOverview.settledTotalKobo).toBe(600_000);
-    expect(storeOverview.payoutHistory).toHaveLength(1);
   });
 });

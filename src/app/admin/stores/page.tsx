@@ -36,9 +36,9 @@ export default async function AdminStoresPage() {
       <header className={styles.header}>
         <h1 className={styles.title}>Partner stores</h1>
         <p className={styles.subtitle}>
-          Onboard partner pharmacies and retail stores using location
-          autocomplete. Stores keep 100% of redeemed sales and manage products
-          inside Gumdrup&apos;s approved categories.
+          Invite stores by name and email. Each store adds its own address and
+          bank account; you activate it once its account name checks out. Only
+          active stores with a verified subaccount can be picked or take payment.
         </p>
       </header>
       <StoresManager

@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import type { AdminRefundDueDto } from "@/app/api/admin/refunds/handlers";
 import type { RefundDueStatus } from "@/lib/db/collections";
-import { formatKobo } from "@/lib/money";
+import { formatKobo, nairaToKobo } from "@/lib/money";
 import styles from "./refunds.module.css";
 
 interface RefundsListProps {
@@ -11,18 +11,103 @@ interface RefundsListProps {
 }
 
 const KIND_LABELS: Record<AdminRefundDueDto["kind"], string> = {
-  item_unavailable: "Item already taken",
-  delivery_not_needed: "Delivery already covered",
-  packaging_not_needed: "Packaging already covered",
-  personal_shopper_already_covered: "Personal Shopper already covered",
   amount_mismatch: "Amount mismatch",
 };
 
 const STATUS_LABELS: Record<RefundDueStatus, string> = {
-  due: "Refund due",
-  refunded: "Refunded",
-  rolled: "Rolled to next box",
+  due: "Needs review",
+  refunded: "Resolved",
 };
+
+/**
+ * Root-only manual refund. The store returns the money under the store agreement; this
+ * records the matching negative adjustment on her credit at that store, with a note.
+ */
+function ManualRefundForm() {
+  const [orderReference, setOrderReference] = useState("");
+  const [kind, setKind] = useState<"goods" | "delivery">("goods");
+  const [amountNaira, setAmountNaira] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage(null);
+    const naira = Number(amountNaira);
+    if (!Number.isFinite(naira) || naira <= 0) {
+      setMessage("Enter an amount above zero.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/refunds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderReference: orderReference.trim(), kind, amountKobo: nairaToKobo(naira), note }),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        setMessage(payload.error ?? "Could not record the refund.");
+        return;
+      }
+      setMessage(`Recorded. Her ${kind} credit at ${payload.storeName} is now ${formatKobo(payload.balanceAfterKobo)}.`);
+      setOrderReference("");
+      setAmountNaira("");
+      setNote("");
+    } catch {
+      setMessage("Network error. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className={styles.card}>
+      <h2 className={styles.cardTitle}>Record a manual refund</h2>
+      <p className={styles.cardMeta}>
+        Refunds are never automatic. Once the store has returned the money, record it here so her
+        credit at that store goes down by the same amount. The note goes into the audit log.
+      </p>
+      <form onSubmit={submit}>
+        <input
+          className={styles.noteInput}
+          placeholder="Order reference"
+          value={orderReference}
+          onChange={(e) => setOrderReference(e.target.value)}
+          required
+        />
+        <select className={styles.noteInput} value={kind} onChange={(e) => setKind(e.target.value === "delivery" ? "delivery" : "goods")}>
+          <option value="goods">Goods credit</option>
+          <option value="delivery">Delivery credit</option>
+        </select>
+        <input
+          className={styles.noteInput}
+          type="number"
+          min="1"
+          step="1"
+          placeholder="Amount (₦)"
+          value={amountNaira}
+          onChange={(e) => setAmountNaira(e.target.value)}
+          required
+        />
+        <input
+          className={styles.noteInput}
+          placeholder="Note (why, and how the store refunded)"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          required
+        />
+        <div className={styles.actionRow}>
+          <button type="submit" className={styles.primaryBtn} disabled={busy}>
+            {busy ? "Saving…" : "Record refund"}
+          </button>
+        </div>
+      </form>
+      {message && <p className={styles.banner}>{message}</p>}
+    </section>
+  );
+}
 
 function formatDateTime(iso: string): string {
   const parsed = new Date(iso);
@@ -84,16 +169,15 @@ export function RefundsList({ initialRefunds }: RefundsListProps) {
     <div className={styles.wrap}>
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>Refunds due</h1>
+          <h1 className={styles.title}>Refunds</h1>
           <p className={styles.subtitle}>
-            Late payments where another giver took the item, duplicate delivery fees,
-            or amount mismatches. {dueCount} open{" "}
-            {dueCount === 1 ? "entry" : "entries"}.
+            Manual refunds, and payments whose amount did not match the order.{" "}
+            {dueCount} open {dueCount === 1 ? "mismatch" : "mismatches"}.
           </p>
         </div>
 
         <div className={styles.filters} role="tablist" aria-label="Filter refunds">
-          {(["due", "all", "refunded", "rolled"] as const).map((tab) => (
+          {(["due", "all", "refunded"] as const).map((tab) => (
             <button
               key={tab}
               type="button"
@@ -109,6 +193,8 @@ export function RefundsList({ initialRefunds }: RefundsListProps) {
           ))}
         </div>
       </header>
+
+      <ManualRefundForm />
 
       {message && (
         <p className={styles.banner} role="status">

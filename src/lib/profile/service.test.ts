@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { StoreProductDto } from "@/lib/stores/products";
 import type {
   CatalogueProductDocument,
   CityDocument,
@@ -109,6 +110,8 @@ function createTestDeps() {
     async saveWishlist(userId, rawItems, now) {
       const doc: WishlistDocument = {
         userId,
+        // Like Mongo's $set on items: the pinned store survives a save.
+        storeId: wishlists.get(userId)?.storeId ?? null,
         items: rawItems.map((entry) =>
           typeof entry === "string"
             ? { productId: entry, quantity: 1, brandId: null, brandName: null, addedAt: now }
@@ -172,10 +175,35 @@ function createTestDeps() {
 
   let currentTime = new Date("2026-11-26T10:00:00Z");
 
+  // Every test user's list is pinned to the Abuja store; the Lagos store stocks the tea.
+  for (const userId of ["u1", "u2", "u3"]) {
+    wishlists.set(userId, { userId, storeId: "store-abuja", items: [], updatedAt: currentTime });
+  }
+  const storeProduct = (id: string, storeId: string): StoreProductDto => ({
+    id,
+    storeId,
+    storeName: storeId,
+    categoryId: "cat",
+    categoryName: "Care",
+    name: id,
+    description: "",
+    brandName: null,
+    photoUrl: "",
+    priceKobo: 150_000,
+    approvalStatus: "approved",
+    rejectionReason: null,
+    active: true,
+    createdAt: "",
+    updatedAt: "",
+  });
+  const storeProducts = [storeProduct("dark-chocolate", "store-abuja"), storeProduct("lagos-only-tea", "store-lagos")];
+
   const deps: ProfileServiceDeps = {
     store: profileStore,
     cityDeps: { store: cityStore },
     catalogueDeps: { store: catalogueStore },
+    findApprovedStoreProductsByIds: async (ids) => storeProducts.filter((p) => ids.includes(p.id)),
+    findStoreNames: async () => new Map(),
     settingsDeps: { store: settingsStore, useCache: false },
     now: () => currentTime,
   };
@@ -257,12 +285,12 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
       zone: "Wuse II",
     });
 
-    // Rejects item enabled only in Lagos
+    // Rejects an item from a store her list is not pinned to
     await expect(
       saveWishlistSelection("u1", ["lagos-only-tea"], deps),
-    ).rejects.toMatchObject({ code: "ITEM_UNAVAILABLE_IN_CITY" });
+    ).rejects.toMatchObject({ code: "ITEM_NOT_AT_STORE" });
 
-    // Accepts item enabled in Abuja
+    // Accepts an item from her pinned store
     const saved = await saveWishlistSelection("u1", ["dark-chocolate"], deps);
     expect(saved.items).toHaveLength(1);
 

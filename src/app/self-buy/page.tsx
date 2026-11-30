@@ -93,7 +93,7 @@ export default async function SelfBuyPage({
             <h1 className={styles.title}>Finish setting up your basket first</h1>
             <p className={styles.muted}>
               Add your location, cycle dates, and items in your basket before
-              setting aside Care Credits.
+              setting aside credit.
             </p>
             <Link href="/my-list" className={styles.primaryLink}>
               Go to My Basket

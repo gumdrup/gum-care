@@ -110,20 +110,20 @@ describe("settings service, 60s cache, and audit log", () => {
     const result = await updateSettings(
       {
         itemsPerBasket: 8,
-        deliveryFeePerZoneKobo: 300_000,
+        deliveryBaseKobo: 300_000,
       },
       { userId: "root-1", email: "founder@gumdrup.com" },
       { store, now: () => t1, useCache: true },
     );
 
-    expect(result.changedKeys).toEqual(["itemsPerBasket", "deliveryFeePerZoneKobo"]);
+    expect(result.changedKeys).toEqual(["itemsPerBasket", "deliveryBaseKobo"]);
     expect(result.settings.itemsPerBasket).toBe(8);
-    expect(result.settings.deliveryFeePerZoneKobo).toBe(300_000);
+    expect(result.settings.deliveryBaseKobo).toBe(300_000);
 
     // Immediate cached read reflects the updated setting
     const nextRead = await getSettings({ store, now: () => t1, useCache: true });
     expect(nextRead.itemsPerBasket).toBe(8);
-    expect(nextRead.deliveryFeePerZoneKobo).toBe(300_000);
+    expect(nextRead.deliveryBaseKobo).toBe(300_000);
 
     const logs = await getRecentSettingsAuditLogs(10, { store });
     expect(logs).toHaveLength(2);
@@ -137,8 +137,8 @@ describe("settings service, 60s cache, and audit log", () => {
       oldValue: DEFAULT_SETTINGS.itemsPerBasket,
       newValue: 8,
     });
-    expect(byKey.get("deliveryFeePerZoneKobo")).toMatchObject({
-      oldValue: 250_000,
+    expect(byKey.get("deliveryBaseKobo")).toMatchObject({
+      oldValue: 150_000,
       newValue: 300_000,
     });
   });

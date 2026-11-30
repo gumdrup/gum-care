@@ -1,71 +1,30 @@
-import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
-import type { PartnerStoreDocument } from "@/lib/db/collections";
-import type { PartnerStoreRepository } from "@/lib/stores/service";
+import { createInMemoryPartnerStoreRepository } from "@/lib/stores/in-memory";
+import { seedActiveStore } from "@/lib/stores/test-fixtures";
 import {
   requirePartnerStoreManager,
+  requirePartnerStoreSetupAccess,
   requirePartnerStoreStaff,
 } from "./auth";
 
-function makeStoreFixture() {
-  const now = new Date("2026-11-28T10:00:00Z");
-  const storeId = new ObjectId();
-  const store: PartnerStoreDocument = {
-    _id: storeId,
-    slug: "h-medix-wuse-ii",
+function makeStoreFixture(status: "active" | "invited" = "active") {
+  const storeRepo = createInMemoryPartnerStoreRepository();
+  const { id } = seedActiveStore(storeRepo, {
     name: "H-Medix",
     branchName: "Wuse II",
-    city: "Abuja",
-    citySlug: "abuja",
-    area: "Wuse II",
-    countryCode: "NG",
-    formattedAddress: "Wuse II, Abuja",
-    location: { type: "Point", coordinates: [7.48, 9.07] },
-    phone: "+2348011112222",
-    whatsappPhone: "+2348011112222",
     managerEmail: "manager@hmedix.example",
     staffEmails: ["cashier@hmedix.example"],
-    bankDetailsEncrypted: "enc",
-    bankName: "Zenith Bank",
-    bankLast4: "2334",
-    active: true,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  const storeRepo: PartnerStoreRepository = {
-    async listAll() {
-      return [store];
-    },
-    async findById(id) {
-      return id === storeId.toHexString() ? store : null;
-    },
-    async findByStaffEmail(emailNormalized) {
-      if (
-        store.managerEmail === emailNormalized ||
-        store.staffEmails.includes(emailNormalized)
-      ) {
-        return [store];
-      }
-      return [];
-    },
-    async insert(doc) {
-      return doc;
-    },
-    async update() {
-      return null;
-    },
-    async insertStoreRequest() {},
-    async listStoreRequests() {
-      return [];
-    },
-    async resolveStoreRequestGroup() {
-      return 0;
-    },
-  };
-
-  return { storeId: storeId.toHexString(), storeRepo };
+    ...(status === "invited" ? { status: "invited", active: false, subaccountStatus: "pending", subaccountCode: null } : {}),
+  });
+  return { storeId: id, storeRepo };
 }
+
+const managerAuth = {
+  rootAdminEmails: new Set<string>(),
+  getSession: async () => ({
+    user: { id: "u-mgr", email: "manager@hmedix.example", authProvider: "email-code" as const },
+  }),
+};
 
 describe("partner store manager vs staff authorization", () => {
   it("grants manager role to managerEmail and allows manager-only actions", async () => {
@@ -128,5 +87,14 @@ describe("partner store manager vs staff authorization", () => {
       },
     });
     expect(ctx.isManager).toBe(true);
+  });
+
+  it("lets the manager of an invited store reach setup, but not the till", async () => {
+    const { storeId, storeRepo } = makeStoreFixture("invited");
+    const setup = await requirePartnerStoreSetupAccess(storeId, { storeRepo, auth: managerAuth });
+    expect(setup.store.status).toBe("invited");
+    await expect(
+      requirePartnerStoreStaff(storeId, { storeRepo, auth: managerAuth }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

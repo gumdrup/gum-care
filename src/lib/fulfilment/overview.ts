@@ -162,8 +162,8 @@ export interface OverviewStore {
       OrderDocument,
       | "payerType"
       | "totalKobo"
-      | "serviceFeeKobo"
-      | "deliveryFeeKobo"
+      | "serviceChargeKobo"
+      | "lineBreakdown"
       | "giver"
       | "paidAt"
       | "createdAt"
@@ -406,8 +406,8 @@ function createMongoOverviewStore(): OverviewStore {
             projection: {
               payerType: 1,
               totalKobo: 1,
-              serviceFeeKobo: 1,
-              deliveryFeeKobo: 1,
+              serviceChargeKobo: 1,
+              lineBreakdown: 1,
               giver: 1,
               paidAt: 1,
               createdAt: 1,
@@ -528,8 +528,8 @@ export async function getAdminOverviewStats(
 
     for (const order of periodOrders) {
       grossKobo += order.totalKobo;
-      serviceFeesKobo += order.serviceFeeKobo;
-      deliveryFeesKobo += order.deliveryFeeKobo;
+      serviceFeesKobo += order.serviceChargeKobo;
+      deliveryFeesKobo += order.lineBreakdown.deliveryCostKobo;
 
       if (order.payerType === "owner") {
         selfBuyOrdersCount += 1;

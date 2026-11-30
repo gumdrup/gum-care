@@ -145,7 +145,7 @@ export default function PrivacyPolicyPage() {
           </p>
           <ul className={styles.proseList}>
             <li>
-              <strong>Bachs:</strong> Secure payment processing and refunds
+              <strong>Flutterwave:</strong> Secure payment processing and refunds
               (Gumdrup never sees or stores your debit/credit card numbers).
             </li>
             <li>

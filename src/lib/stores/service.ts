@@ -1,21 +1,23 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { encryptBankDetails } from "@/lib/crypto/field-encryption";
+import {
+  createMongoAuditLogStore,
+  writeAuditLog,
+  type AuditLogStore,
+} from "@/lib/audit/log";
+import { decryptBankDetails, encryptBankDetails } from "@/lib/crypto/field-encryption";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
   type PartnerStoreDocument,
+  type PartnerStoreStatus,
   type StoreRequestDocument,
   type StoreRequestStatus,
+  type SubaccountStatus,
 } from "@/lib/db/collections";
-import {
-  haversineDistanceKm,
-  slugifyLocationCity,
-} from "@/lib/location/places";
-import {
-  deliveryAllowanceTiersSchema,
-  type DeliveryAllowanceTier,
-} from "@/lib/settings/schema";
+import { haversineDistanceKm, slugifyLocationCity } from "@/lib/location/places";
+import type { NotificationChannel } from "@/lib/notifications/channel";
+import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 
 export class StoreServiceError extends Error {
@@ -30,6 +32,46 @@ export class StoreServiceError extends Error {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Rules
+// ---------------------------------------------------------------------------
+
+/** A store can be picked for a list, and can take payment, only when both hold. */
+export function isStoreSelectable(
+  doc: Pick<PartnerStoreDocument, "status" | "subaccountStatus" | "subaccountCode">,
+): boolean {
+  return doc.status === "active" && doc.subaccountStatus === "verified" && Boolean(doc.subaccountCode);
+}
+
+const IGNORED_NAME_WORDS = new Set(["ltd", "limited"]);
+
+/** Lowercase, drop punctuation and the words "Ltd"/"Limited", collapse spaces. */
+export function normalizeBusinessName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !IGNORED_NAME_WORDS.has(w))
+    .join(" ");
+}
+
+export function businessNamesMatch(registeredName: string, accountName: string): boolean {
+  const a = normalizeBusinessName(registeredName);
+  return a.length > 0 && a === normalizeBusinessName(accountName);
+}
+
+export function formatStoreDisplayName(name: string, branchName?: string | null): string {
+  const cleanName = name.trim();
+  const cleanBranch = branchName?.trim() ?? "";
+  if (!cleanBranch) return cleanName;
+  if (cleanName.toLowerCase().includes(cleanBranch.toLowerCase())) return cleanName;
+  return `${cleanName} (${cleanBranch})`;
+}
+
+// ---------------------------------------------------------------------------
+// DTOs
+// ---------------------------------------------------------------------------
+
 export interface PartnerStoreAdminDto {
   id: string;
   slug: string;
@@ -37,13 +79,33 @@ export interface PartnerStoreAdminDto {
   name: string;
   branchName: string;
   displayName: string;
+  status: PartnerStoreStatus;
+  selectable: boolean;
+  subaccountStatus: SubaccountStatus;
+  subaccountFailureReason: string | null;
+  hasSubaccount: boolean;
+  resolvedAccountName: string | null;
+  nameMatch: boolean | null;
+  nameMatchOverrideNote: string | null;
+  pendingBankChange: {
+    bankName: string;
+    bankLast4: string;
+    resolvedAccountName: string;
+    nameMatch: boolean;
+    requestedAt: string;
+  } | null;
+  bankChangedAt: string | null;
+  invitedByEmail: string | null;
+  invitedAt: string | null;
+  setupStalled: boolean;
+  remindersSent: number;
   city: string;
   citySlug: string;
   area: string;
   countryCode: string;
   formattedAddress: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   phone: string;
   whatsappPhone: string;
   managerEmail: string;
@@ -55,7 +117,6 @@ export interface PartnerStoreAdminDto {
   offersDelivery: boolean;
   maxDeliveryRadiusKm: number | null;
   effectiveDeliveryRadiusKm: number;
-  deliveryTiersOverride: DeliveryAllowanceTier[] | null;
   active: boolean;
 }
 
@@ -90,104 +151,77 @@ export interface GroupedStoreRequestDto {
   latestAt: string;
 }
 
-export const savePartnerStoreSchema = z.object({
-  id: z.string().trim().optional(),
-  placeId: z.string().trim().max(200).nullable().optional(),
-  name: z
-    .string()
-    .trim()
-    .min(2, "Store name must be at least 2 characters.")
-    .max(80, "Store name is too long."),
-  branchName: z
-    .string()
-    .trim()
-    .max(80, "Branch name is too long.")
-    .default(""),
-  city: z.string().trim().min(2, "City is required.").max(60),
-  area: z.string().trim().min(2, "Area / neighbourhood is required.").max(80),
-  countryCode: z
-    .string()
-    .trim()
-    .toUpperCase()
-    .regex(/^[A-Z]{2,3}$/, "Invalid country code.")
-    .default("NG"),
-  formattedAddress: z
-    .string()
-    .trim()
-    .min(4, "Select a location using autocomplete.")
-    .max(240),
-  lat: z.number().finite().min(-90).max(90),
-  lng: z.number().finite().min(-180).max(180),
-  phone: z.string().trim().min(7, "Enter a valid store phone number.").max(25),
-  whatsappPhone: z
-    .string()
-    .trim()
-    .min(7, "Enter a valid WhatsApp phone number for alerts.")
-    .max(25),
-  managerEmail: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .email("Enter a valid manager email.")
-    .max(254),
-  staffEmails: z
-    .array(z.string().trim().toLowerCase().email("Invalid staff email."))
-    .max(50)
-    .default([]),
-  bankDetails: z
-    .object({
-      bankName: z.string().trim().min(2, "Bank name is required.").max(80),
-      accountNumber: z
-        .string()
-        .trim()
-        .regex(/^\d{6,20}$/, "Enter a valid bank account number (digits only)."),
-      accountName: z
-        .string()
-        .trim()
-        .min(2, "Account name is required.")
-        .max(100),
-    })
-    .optional(),
-  maxProductSlotsOverride: z
-    .number()
-    .int("Product slot override must be a whole number.")
-    .min(1, "Slot override must be at least 1.")
-    .max(200, "Slot override cannot exceed 200.")
-    .nullable()
-    .optional(),
-  offersDelivery: z.boolean().default(true),
-  maxDeliveryRadiusKm: z
-    .number()
-    .finite("Delivery radius must be a number.")
-    .min(1, "Delivery radius must be at least 1 km.")
-    .max(50, "Delivery radius cannot exceed 50 km.")
-    .nullable()
-    .optional(),
-  deliveryTiersOverride: deliveryAllowanceTiersSchema.nullable().optional(),
-  active: z.boolean().default(true),
-});
+function storeIdOf(doc: PartnerStoreDocument): string {
+  return doc._id ? doc._id.toHexString() : doc.slug;
+}
 
-export const submitStoreRequestSchema = z.object({
-  placeId: z
-    .string()
-    .trim()
-    .min(2, "Select a store from the search suggestions.")
-    .max(200),
-  storeName: z
-    .string()
-    .trim()
-    .min(2, "Enter the store or pharmacy name.")
-    .max(120),
-  formattedAddress: z.string().trim().max(240).default(""),
-  area: z
-    .string()
-    .trim()
-    .min(2, "Enter the neighbourhood or area.")
-    .max(100),
-  city: z.string().trim().max(80).default(""),
-  lat: z.number().finite().min(-90).max(90).nullable().optional(),
-  lng: z.number().finite().min(-180).max(180).nullable().optional(),
-});
+function serializeStoreAdmin(
+  doc: PartnerStoreDocument,
+  defaultSlots: number,
+  defaultDeliveryRadiusKm: number,
+): PartnerStoreAdminDto {
+  const coords = doc.location?.coordinates ?? null;
+  const maxDeliveryRadiusKm =
+    typeof doc.maxDeliveryRadiusKm === "number" &&
+    Number.isFinite(doc.maxDeliveryRadiusKm) &&
+    doc.maxDeliveryRadiusKm > 0
+      ? doc.maxDeliveryRadiusKm
+      : null;
+  const reminders = doc.setupReminders;
+  return {
+    id: storeIdOf(doc),
+    slug: doc.slug,
+    placeId: doc.placeId ?? null,
+    name: doc.name,
+    branchName: doc.branchName,
+    displayName: formatStoreDisplayName(doc.name, doc.branchName),
+    status: doc.status,
+    selectable: isStoreSelectable(doc),
+    subaccountStatus: doc.subaccountStatus,
+    subaccountFailureReason: doc.subaccountFailureReason ?? null,
+    hasSubaccount: Boolean(doc.subaccountCode),
+    resolvedAccountName: doc.resolvedAccountName ?? null,
+    nameMatch: typeof doc.nameMatch === "boolean" ? doc.nameMatch : null,
+    nameMatchOverrideNote: doc.nameMatchOverride?.note ?? null,
+    pendingBankChange: doc.pendingBankChange
+      ? {
+          bankName: doc.pendingBankChange.bankName,
+          bankLast4: doc.pendingBankChange.bankLast4,
+          resolvedAccountName: doc.pendingBankChange.resolvedAccountName,
+          nameMatch: doc.pendingBankChange.nameMatch,
+          requestedAt: doc.pendingBankChange.requestedAt.toISOString(),
+        }
+      : null,
+    bankChangedAt: doc.bankChangedAt ? doc.bankChangedAt.toISOString() : null,
+    invitedByEmail: doc.invitedByEmail ?? null,
+    invitedAt: doc.invitedAt ? doc.invitedAt.toISOString() : null,
+    setupStalled: doc.status === "invited" && Boolean(doc.setupStalledAt),
+    remindersSent: (reminders?.firstSentAt ? 1 : 0) + (reminders?.secondSentAt ? 1 : 0),
+    city: doc.city,
+    citySlug: doc.citySlug,
+    area: doc.area,
+    countryCode: doc.countryCode,
+    formattedAddress: doc.formattedAddress,
+    lat: coords ? coords[1] : null,
+    lng: coords ? coords[0] : null,
+    phone: doc.phone,
+    whatsappPhone: doc.whatsappPhone,
+    managerEmail: doc.managerEmail,
+    staffEmails: doc.staffEmails,
+    bankName: doc.bankName,
+    bankLast4: doc.bankLast4,
+    maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
+    effectiveSlotLimit: doc.maxProductSlotsOverride ?? defaultSlots,
+    offersDelivery: doc.offersDelivery !== false,
+    maxDeliveryRadiusKm,
+    effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
+    active: doc.active,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Repository
+// ---------------------------------------------------------------------------
 
 export interface ResolveStoreRequestTarget {
   placeId?: string | null;
@@ -195,15 +229,24 @@ export interface ResolveStoreRequestTarget {
   areaNormalized?: string;
 }
 
+export type SetupReminderSlot = "first" | "second";
+
 export interface PartnerStoreRepository {
   listAll(): Promise<PartnerStoreDocument[]>;
   findById(id: string): Promise<PartnerStoreDocument | null>;
+  /** Active stores this email can operate (cashier, products, deliveries). */
   findByStaffEmail(emailNormalized: string): Promise<PartnerStoreDocument[]>;
+  /** Stores this email manages, in any status except disabled (used for setup). */
+  findManagedByEmail(emailNormalized: string): Promise<PartnerStoreDocument[]>;
   insert(doc: PartnerStoreDocument): Promise<PartnerStoreDocument>;
-  update(
-    id: string,
-    patch: Partial<PartnerStoreDocument>,
-  ): Promise<PartnerStoreDocument | null>;
+  update(id: string, patch: Partial<PartnerStoreDocument>): Promise<PartnerStoreDocument | null>;
+  listInvited(): Promise<PartnerStoreDocument[]>;
+  /**
+   * Atomically marks a reminder slot as sent while the store is still `invited` and the
+   * slot is empty. Returns true only for the one caller that won, so a reminder is never
+   * sent twice.
+   */
+  claimSetupReminder(id: string, slot: SetupReminderSlot, now: Date, markStalled: boolean): Promise<boolean>;
   insertStoreRequest(doc: StoreRequestDocument): Promise<void>;
   listStoreRequests(status?: StoreRequestStatus): Promise<StoreRequestDocument[]>;
   resolveStoreRequestGroup(
@@ -213,109 +256,33 @@ export interface PartnerStoreRepository {
   ): Promise<number>;
 }
 
-export interface PartnerStoreServiceDeps {
-  store?: PartnerStoreRepository;
-  settingsDeps?: SettingsServiceDeps;
-  encryptionKey?: string;
-  now?: () => Date;
-}
-
-export function formatStoreDisplayName(
-  name: string,
-  branchName?: string | null,
-): string {
-  const cleanName = name.trim();
-  const cleanBranch = branchName?.trim() ?? "";
-  if (!cleanBranch) return cleanName;
-  if (cleanName.toLowerCase().includes(cleanBranch.toLowerCase())) {
-    return cleanName;
-  }
-  return `${cleanName} (${cleanBranch})`;
-}
-
-function slugifyStore(name: string, branchName: string): string {
-  const base = `${name} ${branchName}`
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return base || "partner-store";
-}
-
-function serializeStoreAdmin(
-  doc: PartnerStoreDocument,
-  defaultSlots: number,
-  defaultDeliveryRadiusKm: number,
-): PartnerStoreAdminDto {
-  const [lng, lat] = doc.location.coordinates;
-  const offersDelivery = doc.offersDelivery !== false;
-  const maxDeliveryRadiusKm =
-    typeof doc.maxDeliveryRadiusKm === "number" &&
-    Number.isFinite(doc.maxDeliveryRadiusKm) &&
-    doc.maxDeliveryRadiusKm > 0
-      ? doc.maxDeliveryRadiusKm
-      : null;
-  const deliveryTiersOverride =
-    Array.isArray(doc.deliveryTiersOverride) &&
-    doc.deliveryTiersOverride.length > 0
-      ? doc.deliveryTiersOverride
-      : null;
-  return {
-    id: doc._id ? doc._id.toHexString() : doc.slug,
-    slug: doc.slug,
-    placeId: doc.placeId ?? null,
-    name: doc.name,
-    branchName: doc.branchName,
-    displayName: formatStoreDisplayName(doc.name, doc.branchName),
-    city: doc.city,
-    citySlug: doc.citySlug,
-    area: doc.area,
-    countryCode: doc.countryCode,
-    formattedAddress: doc.formattedAddress,
-    lat,
-    lng,
-    phone: doc.phone,
-    whatsappPhone: doc.whatsappPhone,
-    managerEmail: doc.managerEmail,
-    staffEmails: doc.staffEmails,
-    bankName: doc.bankName,
-    bankLast4: doc.bankLast4,
-    maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
-    effectiveSlotLimit: doc.maxProductSlotsOverride ?? defaultSlots,
-    offersDelivery,
-    maxDeliveryRadiusKm,
-    effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
-    deliveryTiersOverride,
-    active: doc.active,
-  };
-}
-
 export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
   return {
     async listAll() {
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      return partnerStores.find({}).sort({ name: 1, branchName: 1 }).toArray();
+      return getCollections(db).partnerStores.find({}).sort({ name: 1, branchName: 1 }).toArray();
     },
 
     async findById(id) {
       if (!ObjectId.isValid(id)) return null;
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      return partnerStores.findOne({ _id: new ObjectId(id) });
+      return getCollections(db).partnerStores.findOne({ _id: new ObjectId(id) });
     },
 
     async findByStaffEmail(emailNormalized) {
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      return partnerStores
-        .find({
+      return getCollections(db)
+        .partnerStores.find({
           active: true,
-          $or: [
-            { staffEmails: emailNormalized },
-            { managerEmail: emailNormalized },
-          ],
+          $or: [{ staffEmails: emailNormalized }, { managerEmail: emailNormalized }],
         })
+        .toArray();
+    },
+
+    async findManagedByEmail(emailNormalized) {
+      const db = await getDb();
+      return getCollections(db)
+        .partnerStores.find({ managerEmail: emailNormalized, status: { $ne: "disabled" } })
         .toArray();
     },
 
@@ -336,25 +303,44 @@ export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
     async update(id, patch) {
       if (!ObjectId.isValid(id)) return null;
       const db = await getDb();
-      const { partnerStores } = getCollections(db);
-      return partnerStores.findOneAndUpdate(
+      return getCollections(db).partnerStores.findOneAndUpdate(
         { _id: new ObjectId(id) },
         { $set: patch },
         { returnDocument: "after" },
       );
     },
 
+    async listInvited() {
+      const db = await getDb();
+      return getCollections(db).partnerStores.find({ status: "invited" }).toArray();
+    },
+
+    async claimSetupReminder(id, slot, now, markStalled) {
+      if (!ObjectId.isValid(id)) return false;
+      const db = await getDb();
+      const field = slot === "first" ? "setupReminders.firstSentAt" : "setupReminders.secondSentAt";
+      const result = await getCollections(db).partnerStores.updateOne(
+        { _id: new ObjectId(id), status: "invited", [field]: null },
+        {
+          $set: {
+            [field]: now,
+            ...(markStalled ? { setupStalledAt: now } : {}),
+            updatedAt: now,
+          },
+        },
+      );
+      return result.modifiedCount > 0;
+    },
+
     async insertStoreRequest(doc) {
       const db = await getDb();
-      const { storeRequests } = getCollections(db);
-      await storeRequests.insertOne(doc);
+      await getCollections(db).storeRequests.insertOne(doc);
     },
 
     async listStoreRequests(status) {
       const db = await getDb();
-      const { storeRequests } = getCollections(db);
-      return storeRequests
-        .find(status ? { status } : {})
+      return getCollections(db)
+        .storeRequests.find(status ? { status } : {})
         .sort({ createdAt: -1 })
         .limit(500)
         .toArray();
@@ -362,7 +348,6 @@ export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
 
     async resolveStoreRequestGroup(target, status, now) {
       const db = await getDb();
-      const { storeRequests } = getCollections(db);
       const filter = target.placeId
         ? { placeId: target.placeId, status: "open" as const }
         : {
@@ -370,7 +355,7 @@ export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
             areaNormalized: target.areaNormalized ?? "",
             status: "open" as const,
           };
-      const result = await storeRequests.updateMany(filter, {
+      const result = await getCollections(db).storeRequests.updateMany(filter, {
         $set: { status, resolvedAt: now },
       });
       return result.modifiedCount;
@@ -378,20 +363,75 @@ export function createMongoPartnerStoreRepository(): PartnerStoreRepository {
   };
 }
 
-export async function listPartnerStores(
-  deps: PartnerStoreServiceDeps = {},
-): Promise<PartnerStoreAdminDto[]> {
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const [docs, settings] = await Promise.all([
-    repo.listAll(),
-    getSettings(deps.settingsDeps),
-  ]);
+// ---------------------------------------------------------------------------
+// Dependencies
+// ---------------------------------------------------------------------------
+
+export interface PartnerStoreServiceDeps {
+  store?: PartnerStoreRepository;
+  settingsDeps?: SettingsServiceDeps;
+  encryptionKey?: string;
+  now?: () => Date;
+  provider?: PaymentProvider;
+  audit?: AuditLogStore;
+  notifications?: Pick<NotificationChannel, "sendStoreSetupEmail">;
+  /** Public origin used in invite and reminder links. */
+  appOrigin?: string;
+}
+
+function repoOf(deps: PartnerStoreServiceDeps): PartnerStoreRepository {
+  return deps.store ?? createMongoPartnerStoreRepository();
+}
+function clock(deps: PartnerStoreServiceDeps): Date {
+  return (deps.now ?? (() => new Date()))();
+}
+function auditOf(deps: PartnerStoreServiceDeps): AuditLogStore {
+  return deps.audit ?? createMongoAuditLogStore();
+}
+function providerOf(deps: PartnerStoreServiceDeps): PaymentProvider {
+  return deps.provider ?? getPaymentProvider();
+}
+async function notificationsOf(
+  deps: PartnerStoreServiceDeps,
+): Promise<Pick<NotificationChannel, "sendStoreSetupEmail">> {
+  if (deps.notifications) return deps.notifications;
+  const { createSmtpNotificationChannel } = await import("@/lib/notifications/channel");
+  return createSmtpNotificationChannel();
+}
+function signInUrl(deps: PartnerStoreServiceDeps): string {
+  const origin = (deps.appOrigin ?? process.env.AUTH_URL?.trim() ?? "https://gumdrup.com").replace(/\/+$/, "");
+  return `${origin}/auth/signin?callbackUrl=${encodeURIComponent("/partner/setup")}`;
+}
+
+async function requireStore(repo: PartnerStoreRepository, id: string): Promise<PartnerStoreDocument> {
+  const doc = await repo.findById(id);
+  if (!doc) throw new StoreServiceError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+  return doc;
+}
+
+async function toAdminDto(doc: PartnerStoreDocument, deps: PartnerStoreServiceDeps): Promise<PartnerStoreAdminDto> {
+  const settings = await getSettings(deps.settingsDeps);
+  return serializeStoreAdmin(doc, settings.defaultStoreProductSlots, settings.storeDiscoveryRadiusKm);
+}
+
+function slugifyStore(name: string, branchName: string): string {
+  const base = `${name} ${branchName}`
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return base || "partner-store";
+}
+
+// ---------------------------------------------------------------------------
+// Admin: list, invite, configure
+// ---------------------------------------------------------------------------
+
+export async function listPartnerStores(deps: PartnerStoreServiceDeps = {}): Promise<PartnerStoreAdminDto[]> {
+  const repo = repoOf(deps);
+  const [docs, settings] = await Promise.all([repo.listAll(), getSettings(deps.settingsDeps)]);
   return docs.map((doc) =>
-    serializeStoreAdmin(
-      doc,
-      settings.defaultStoreProductSlots,
-      settings.storeDiscoveryRadiusKm,
-    ),
+    serializeStoreAdmin(doc, settings.defaultStoreProductSlots, settings.storeDiscoveryRadiusKm),
   );
 }
 
@@ -399,165 +439,671 @@ export async function findPartnerStoreById(
   id: string,
   deps: PartnerStoreServiceDeps = {},
 ): Promise<PartnerStoreDocument | null> {
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  return repo.findById(id);
+  return repoOf(deps).findById(id);
 }
 
-export async function savePartnerStore(
+export const inviteStoreSchema = z.object({
+  name: z.string().trim().min(2, "Store name must be at least 2 characters.").max(80, "Store name is too long."),
+  email: z.string().trim().toLowerCase().email("Enter the store's email address.").max(254),
+});
+
+/**
+ * Admin creates a store with only a name and the store's email. The store starts
+ * `invited` and gets an invite email. Admins never enter an address or bank details.
+ */
+export async function inviteStore(
   rawInput: unknown,
+  actorEmail: string,
   deps: PartnerStoreServiceDeps = {},
 ): Promise<PartnerStoreAdminDto> {
-  const parsed = savePartnerStoreSchema.parse(rawInput);
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const settings = await getSettings(deps.settingsDeps);
-  const now = (deps.now ?? (() => new Date()))();
+  const parsed = inviteStoreSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const now = clock(deps);
 
-  const staffSet = new Set<string>(
-    [parsed.managerEmail, ...parsed.staffEmails].map((e) =>
-      e.trim().toLowerCase(),
-    ),
-  );
-  const staffEmails = Array.from(staffSet);
-  const citySlug = slugifyLocationCity(parsed.city);
-
-  if (parsed.id) {
-    const existing = await repo.findById(parsed.id);
-    if (!existing) {
-      throw new StoreServiceError(
-        404,
-        "STORE_NOT_FOUND",
-        "Partner store was not found.",
-      );
-    }
-
-    let bankPatch: Partial<PartnerStoreDocument> = {};
-    if (parsed.bankDetails) {
-      const encrypted = encryptBankDetails(
-        parsed.bankDetails,
-        deps.encryptionKey,
-      );
-      bankPatch = {
-        bankDetailsEncrypted: encrypted.ciphertext,
-        bankName: encrypted.bankName,
-        bankLast4: encrypted.last4,
-      };
-    }
-
-    const updated = await repo.update(parsed.id, {
-      ...(parsed.placeId !== undefined ? { placeId: parsed.placeId } : {}),
-      name: parsed.name,
-      branchName: parsed.branchName,
-      city: parsed.city,
-      citySlug,
-      area: parsed.area,
-      countryCode: parsed.countryCode,
-      formattedAddress: parsed.formattedAddress,
-      location: { type: "Point", coordinates: [parsed.lng, parsed.lat] },
-      phone: parsed.phone,
-      whatsappPhone: parsed.whatsappPhone,
-      managerEmail: parsed.managerEmail,
-      staffEmails,
-      maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
-      offersDelivery: parsed.offersDelivery,
-      maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
-      deliveryTiersOverride:
-        parsed.deliveryTiersOverride && parsed.deliveryTiersOverride.length > 0
-          ? parsed.deliveryTiersOverride
-          : null,
-      active: parsed.active,
-      ...bankPatch,
-      updatedAt: now,
-    });
-
-    if (!updated) {
-      throw new StoreServiceError(
-        404,
-        "STORE_NOT_FOUND",
-        "Partner store was not found.",
-      );
-    }
-    return serializeStoreAdmin(
-      updated,
-      settings.defaultStoreProductSlots,
-      settings.storeDiscoveryRadiusKm,
-    );
-  }
-
-  if (!parsed.bankDetails) {
-    throw new StoreServiceError(
-      400,
-      "BANK_DETAILS_REQUIRED",
-      "Bank account details are required when adding a new partner store.",
-    );
-  }
-
-  const encrypted = encryptBankDetails(parsed.bankDetails, deps.encryptionKey);
   const created = await repo.insert({
-    slug: slugifyStore(parsed.name, parsed.branchName),
-    placeId: parsed.placeId ?? null,
+    slug: slugifyStore(parsed.name, ""),
+    placeId: null,
     name: parsed.name,
-    branchName: parsed.branchName,
-    city: parsed.city,
-    citySlug,
-    area: parsed.area,
-    countryCode: parsed.countryCode,
-    formattedAddress: parsed.formattedAddress,
-    location: { type: "Point", coordinates: [parsed.lng, parsed.lat] },
-    phone: parsed.phone,
-    whatsappPhone: parsed.whatsappPhone,
-    managerEmail: parsed.managerEmail,
-    staffEmails,
-    bankDetailsEncrypted: encrypted.ciphertext,
-    bankName: encrypted.bankName,
-    bankLast4: encrypted.last4,
-    maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
-    offersDelivery: parsed.offersDelivery,
-    maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
-    deliveryTiersOverride:
-      parsed.deliveryTiersOverride && parsed.deliveryTiersOverride.length > 0
-        ? parsed.deliveryTiersOverride
-        : null,
-    active: parsed.active,
+    branchName: "",
+    city: "",
+    citySlug: "",
+    area: "",
+    countryCode: "NG",
+    formattedAddress: "",
+    location: null,
+    phone: "",
+    whatsappPhone: "",
+    managerEmail: parsed.email,
+    staffEmails: [parsed.email],
+    bankDetailsEncrypted: "",
+    bankCode: "",
+    bankName: "",
+    bankLast4: "",
+    maxProductSlotsOverride: null,
+    offersDelivery: true,
+    maxDeliveryRadiusKm: null,
+    status: "invited",
+    active: false,
+    subaccountCode: null,
+    subaccountStatus: "pending",
+    subaccountFailureReason: null,
+    resolvedAccountName: null,
+    nameMatchOverride: null,
+    pendingBankChange: null,
+    bankChangedAt: null,
+    invitedByEmail: actorEmail.trim().toLowerCase(),
+    invitedAt: now,
+    setupCompletedAt: null,
+    activatedAt: null,
+    setupReminders: { firstSentAt: null, secondSentAt: null },
+    setupStalledAt: null,
     createdAt: now,
     updatedAt: now,
   });
 
-  if (parsed.placeId) {
-    await repo.resolveStoreRequestGroup(
-      { placeId: parsed.placeId },
-      "onboarded",
-      now,
-    );
+  await writeAuditLog(auditOf(deps), {
+    action: "store.invited",
+    entityType: "store",
+    entityId: storeIdOf(created),
+    actorEmail,
+    details: { name: parsed.name, email: parsed.email },
+    createdAt: now,
+  });
+
+  try {
+    const channel = await notificationsOf(deps);
+    await channel.sendStoreSetupEmail?.({
+      kind: "invite",
+      recipientEmail: parsed.email,
+      storeName: parsed.name,
+      signInUrl: signInUrl(deps),
+    });
+  } catch {
+    // The store is created either way; the admin can resend by re-inviting or wait for reminders.
   }
 
-  return serializeStoreAdmin(
-    created,
-    settings.defaultStoreProductSlots,
-    settings.storeDiscoveryRadiusKm,
-  );
+  return toAdminDto(created, deps);
 }
 
-export async function togglePartnerStoreActive(
-  id: string,
-  active: boolean,
+export const updateStoreConfigSchema = z.object({
+  id: z.string().trim().min(1),
+  branchName: z.string().trim().max(80, "Branch name is too long.").default(""),
+  staffEmails: z.array(z.string().trim().toLowerCase().email("Invalid staff email.")).max(50).default([]),
+  maxProductSlotsOverride: z
+    .number()
+    .int("Product slot override must be a whole number.")
+    .min(1, "Slot override must be at least 1.")
+    .max(200, "Slot override cannot exceed 200.")
+    .nullable()
+    .optional(),
+  offersDelivery: z.boolean().default(true),
+  maxDeliveryRadiusKm: z
+    .number()
+    .finite("Delivery radius must be a number.")
+    .min(1, "Delivery radius must be at least 1 km.")
+    .max(50, "Delivery radius cannot exceed 50 km.")
+    .nullable()
+    .optional(),
+});
+
+/** Root edits operational config. Never bank details or the business name. */
+export async function updateStoreConfig(
+  rawInput: unknown,
   deps: PartnerStoreServiceDeps = {},
-): Promise<PartnerStoreAdminDto | null> {
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const settings = await getSettings(deps.settingsDeps);
-  const now = (deps.now ?? (() => new Date()))();
-  const updated = await repo.update(id, { active, updatedAt: now });
-  return updated
-    ? serializeStoreAdmin(
-        updated,
-        settings.defaultStoreProductSlots,
-        settings.storeDiscoveryRadiusKm,
-      )
-    : null;
+): Promise<PartnerStoreAdminDto> {
+  const parsed = updateStoreConfigSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, parsed.id);
+  const staffEmails = Array.from(new Set([existing.managerEmail, ...parsed.staffEmails]));
+  const updated = await repo.update(parsed.id, {
+    branchName: parsed.branchName,
+    staffEmails,
+    maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
+    offersDelivery: parsed.offersDelivery,
+    maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
+    updatedAt: clock(deps),
+  });
+  if (!updated) throw new StoreServiceError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+  return toAdminDto(updated, deps);
+}
+
+/** Root disables a store (it stops being selectable) or re-enables it. */
+export async function setStoreDisabled(
+  id: string,
+  disabled: boolean,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, id);
+  const now = clock(deps);
+  let status: PartnerStoreStatus;
+  if (disabled) {
+    status = "disabled";
+  } else if (existing.subaccountStatus === "verified" && existing.subaccountCode) {
+    status = "active";
+  } else {
+    status = existing.setupCompletedAt ? "pending_activation" : "invited";
+  }
+  const updated = await repo.update(id, { status, active: status === "active", updatedAt: now });
+  await writeAuditLog(auditOf(deps), {
+    action: disabled ? "store.disabled" : "store.enabled",
+    entityType: "store",
+    entityId: id,
+    actorEmail,
+    details: { from: existing.status, to: status },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+// ---------------------------------------------------------------------------
+// Store self-service: setup, bank change, address change
+// ---------------------------------------------------------------------------
+
+export const storeAddressSchema = z.object({
+  placeId: z.string().trim().min(2, "Pick the address from the suggestions.").max(200),
+  formattedAddress: z.string().trim().min(4, "Pick the address from the suggestions.").max(240),
+  area: z.string().trim().min(2, "Area is required.").max(80),
+  city: z.string().trim().min(2, "City is required.").max(60),
+  countryCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2,3}$/).default("NG"),
+  lat: z.number().finite().min(-90).max(90),
+  lng: z.number().finite().min(-180).max(180),
+});
+
+export const bankAccountSchema = z.object({
+  bankCode: z.string().trim().min(2, "Choose your bank.").max(20),
+  bankName: z.string().trim().min(2, "Choose your bank.").max(80),
+  accountNumber: z.string().trim().regex(/^\d{10}$/, "Enter your 10-digit account number."),
+});
+
+export const completeStoreSetupSchema = z.object({
+  address: storeAddressSchema,
+  phone: z.string().trim().min(7, "Enter the store phone number.").max(25),
+  whatsappPhone: z.string().trim().min(7, "Enter a WhatsApp number for delivery alerts.").max(25),
+  bank: bankAccountSchema,
+  /** The store saw the resolved account name and confirmed it is theirs. */
+  confirmedAccountName: z.literal(true, {
+    errorMap: () => ({ message: "Confirm the account name before saving." }),
+  }),
+});
+
+function addressPatch(address: z.infer<typeof storeAddressSchema>): Partial<PartnerStoreDocument> {
+  return {
+    placeId: address.placeId,
+    formattedAddress: address.formattedAddress,
+    area: address.area,
+    city: address.city,
+    citySlug: slugifyLocationCity(address.city),
+    countryCode: address.countryCode,
+    location: { type: "Point", coordinates: [address.lng, address.lat] },
+  };
+}
+
+/** Resolves the account name straight away so the store can confirm it before saving. */
+export async function previewBankAccount(
+  rawInput: unknown,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<{ accountName: string }> {
+  const parsed = bankAccountSchema.parse(rawInput);
+  try {
+    return await providerOf(deps).resolveAccount({
+      bankCode: parsed.bankCode,
+      accountNumber: parsed.accountNumber,
+    });
+  } catch {
+    throw new StoreServiceError(
+      400,
+      "ACCOUNT_NOT_RESOLVED",
+      "We could not find that account. Check the bank and account number.",
+    );
+  }
+}
+
+async function resolveAndEncrypt(
+  bank: z.infer<typeof bankAccountSchema>,
+  businessName: string,
+  deps: PartnerStoreServiceDeps,
+) {
+  const { accountName } = await previewBankAccount(bank, deps);
+  const encrypted = encryptBankDetails(
+    { bankName: bank.bankName, accountNumber: bank.accountNumber, accountName },
+    deps.encryptionKey,
+  );
+  return {
+    accountName,
+    nameMatch: businessNamesMatch(businessName, accountName),
+    encrypted,
+  };
 }
 
 /**
- * Finds all active partner stores within the configurable discovery radius
- * (`settings.storeDiscoveryRadiusKm`, default 5 km), sorted closest-first.
+ * The store completes its own setup: address (Places Autocomplete), contact numbers,
+ * and the bank account to be paid into. Moves `invited` -> `pending_activation`.
+ * Allowed again while still pending, so a store can correct a mistake before Root reviews.
+ */
+export async function completeStoreSetup(
+  storeId: string,
+  rawInput: unknown,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = completeStoreSetupSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (existing.status !== "invited" && existing.status !== "pending_activation") {
+    throw new StoreServiceError(
+      409,
+      "SETUP_ALREADY_DONE",
+      "This store is already set up. Use the bank and address forms to change details.",
+    );
+  }
+  const now = clock(deps);
+  const bank = await resolveAndEncrypt(parsed.bank, existing.name, deps);
+
+  const updated = await repo.update(storeId, {
+    ...addressPatch(parsed.address),
+    phone: parsed.phone,
+    whatsappPhone: parsed.whatsappPhone,
+    bankDetailsEncrypted: bank.encrypted.ciphertext,
+    bankCode: parsed.bank.bankCode,
+    bankName: bank.encrypted.bankName,
+    bankLast4: bank.encrypted.last4,
+    resolvedAccountName: bank.accountName,
+    nameMatch: bank.nameMatch,
+    subaccountStatus: "pending",
+    subaccountFailureReason: null,
+    status: "pending_activation",
+    active: false,
+    setupCompletedAt: now,
+    setupStalledAt: null,
+    updatedAt: now,
+  });
+
+  await writeAuditLog(auditOf(deps), {
+    action: "store.setup_completed",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: {
+      placeId: parsed.address.placeId,
+      bankName: bank.encrypted.bankName,
+      bankLast4: bank.encrypted.last4,
+      resolvedAccountName: bank.accountName,
+      nameMatch: bank.nameMatch,
+    },
+    createdAt: now,
+  });
+
+  return toAdminDto(updated ?? existing, deps);
+}
+
+async function createSubaccountFor(
+  doc: PartnerStoreDocument,
+  bank: { bankCode: string; bankDetailsEncrypted: string },
+  deps: PartnerStoreServiceDeps,
+): Promise<string> {
+  const details = decryptBankDetails(bank.bankDetailsEncrypted, deps.encryptionKey);
+  const { subaccountCode } = await providerOf(deps).createSubaccount({
+    businessName: doc.name,
+    bankCode: bank.bankCode,
+    accountNumber: details.accountNumber,
+    businessMobile: doc.phone,
+    businessEmail: doc.managerEmail,
+  });
+  return subaccountCode;
+}
+
+export const activationSchema = z.object({
+  overrideNote: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Root reviews and activates a store.
+ * - Name mismatch without an override note: subaccount `failed` with the reason, store stays inactive.
+ * - Match, or override with a note (audit-logged): create the subaccount, set `verified`, store `active`.
+ */
+export async function activateStore(
+  storeId: string,
+  rawInput: unknown,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<{ activated: boolean; store: PartnerStoreAdminDto }> {
+  const parsed = activationSchema.parse(rawInput ?? {});
+  const repo = repoOf(deps);
+  const audit = auditOf(deps);
+  const existing = await requireStore(repo, storeId);
+  const now = clock(deps);
+
+  if (existing.status !== "pending_activation") {
+    throw new StoreServiceError(
+      409,
+      "NOT_PENDING_ACTIVATION",
+      existing.status === "invited"
+        ? "This store has not finished its setup yet."
+        : "Only stores waiting for activation can be activated.",
+    );
+  }
+  if (!existing.bankDetailsEncrypted || !existing.bankCode || !existing.resolvedAccountName) {
+    throw new StoreServiceError(409, "BANK_MISSING", "This store has no bank account on file.");
+  }
+
+  const overrideNote = parsed.overrideNote?.trim() || "";
+  if (!existing.nameMatch && !overrideNote) {
+    const reason = `Account name "${existing.resolvedAccountName}" does not match business name "${existing.name}".`;
+    const updated = await repo.update(storeId, {
+      subaccountStatus: "failed",
+      subaccountFailureReason: reason,
+      active: false,
+      updatedAt: now,
+    });
+    await writeAuditLog(audit, {
+      action: "store.activation_blocked_name_mismatch",
+      entityType: "store",
+      entityId: storeId,
+      actorEmail,
+      details: { resolvedAccountName: existing.resolvedAccountName, businessName: existing.name },
+      createdAt: now,
+    });
+    return { activated: false, store: await toAdminDto(updated ?? existing, deps) };
+  }
+
+  let subaccountCode: string;
+  try {
+    subaccountCode = await createSubaccountFor(existing, {
+      bankCode: existing.bankCode,
+      bankDetailsEncrypted: existing.bankDetailsEncrypted,
+    }, deps);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "Subaccount creation failed.";
+    const updated = await repo.update(storeId, {
+      subaccountStatus: "failed",
+      subaccountFailureReason: reason,
+      active: false,
+      updatedAt: now,
+    });
+    await writeAuditLog(audit, {
+      action: "store.subaccount_failed",
+      entityType: "store",
+      entityId: storeId,
+      actorEmail,
+      details: { reason },
+      createdAt: now,
+    });
+    return { activated: false, store: await toAdminDto(updated ?? existing, deps) };
+  }
+
+  const updated = await repo.update(storeId, {
+    subaccountCode,
+    subaccountStatus: "verified",
+    subaccountFailureReason: null,
+    nameMatchOverride: !existing.nameMatch ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
+    status: "active",
+    active: true,
+    activatedAt: now,
+    updatedAt: now,
+  });
+
+  if (!existing.nameMatch) {
+    await writeAuditLog(audit, {
+      action: "store.name_mismatch_override",
+      entityType: "store",
+      entityId: storeId,
+      actorEmail,
+      note: overrideNote,
+      details: { resolvedAccountName: existing.resolvedAccountName, businessName: existing.name },
+      createdAt: now,
+    });
+  }
+  await writeAuditLog(audit, {
+    action: "store.activated",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: { subaccountStatus: "verified" },
+    createdAt: now,
+  });
+
+  return { activated: true, store: await toAdminDto(updated ?? existing, deps) };
+}
+
+/**
+ * The store submits new bank details. They are saved to `pendingBankChange`; the old
+ * verified details and subaccount keep receiving money until Root approves.
+ */
+export async function requestBankChange(
+  storeId: string,
+  rawInput: unknown,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = bankAccountSchema.extend({
+    confirmedAccountName: z.literal(true, {
+      errorMap: () => ({ message: "Confirm the account name before saving." }),
+    }),
+  }).parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (existing.status !== "active") {
+    throw new StoreServiceError(409, "STORE_NOT_ACTIVE", "Bank changes are only for active stores.");
+  }
+  const now = clock(deps);
+  const bank = await resolveAndEncrypt(parsed, existing.name, deps);
+  const updated = await repo.update(storeId, {
+    pendingBankChange: {
+      bankCode: parsed.bankCode,
+      bankName: bank.encrypted.bankName,
+      bankDetailsEncrypted: bank.encrypted.ciphertext,
+      bankLast4: bank.encrypted.last4,
+      resolvedAccountName: bank.accountName,
+      nameMatch: bank.nameMatch,
+      requestedByEmail: actorEmail.trim().toLowerCase(),
+      requestedAt: now,
+    },
+    updatedAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.bank_change_requested",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: {
+      bankName: bank.encrypted.bankName,
+      bankLast4: bank.encrypted.last4,
+      resolvedAccountName: bank.accountName,
+      nameMatch: bank.nameMatch,
+    },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+/**
+ * Root approves a pending bank change. Re-runs the name check (override needs a note)
+ * and creates the subaccount for the new account, then swaps it in.
+ */
+export async function approveBankChange(
+  storeId: string,
+  rawInput: unknown,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = activationSchema.parse(rawInput ?? {});
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  const pending = existing.pendingBankChange;
+  if (!pending) throw new StoreServiceError(409, "NO_PENDING_CHANGE", "There is no bank change to approve.");
+  const overrideNote = parsed.overrideNote?.trim() || "";
+  if (!pending.nameMatch && !overrideNote) {
+    throw new StoreServiceError(
+      409,
+      "NAME_MISMATCH",
+      `Account name "${pending.resolvedAccountName}" does not match business name "${existing.name}". Add an override note to approve anyway.`,
+    );
+  }
+  const now = clock(deps);
+  let subaccountCode: string;
+  try {
+    subaccountCode = await createSubaccountFor(existing, pending, deps);
+  } catch (error) {
+    throw new StoreServiceError(
+      502,
+      "SUBACCOUNT_FAILED",
+      error instanceof Error ? error.message : "Could not create the new subaccount.",
+    );
+  }
+
+  const updated = await repo.update(storeId, {
+    bankDetailsEncrypted: pending.bankDetailsEncrypted,
+    bankCode: pending.bankCode,
+    bankName: pending.bankName,
+    bankLast4: pending.bankLast4,
+    resolvedAccountName: pending.resolvedAccountName,
+    nameMatch: pending.nameMatch,
+    nameMatchOverride: !pending.nameMatch ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
+    subaccountCode,
+    subaccountStatus: "verified",
+    subaccountFailureReason: null,
+    pendingBankChange: null,
+    bankChangedAt: now,
+    updatedAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.bank_change_approved",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    note: overrideNote || null,
+    details: {
+      fromBankLast4: existing.bankLast4,
+      toBankLast4: pending.bankLast4,
+      nameMatch: pending.nameMatch,
+    },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+export async function rejectBankChange(
+  storeId: string,
+  note: string,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (!existing.pendingBankChange) {
+    throw new StoreServiceError(409, "NO_PENDING_CHANGE", "There is no bank change to reject.");
+  }
+  const now = clock(deps);
+  const updated = await repo.update(storeId, { pendingBankChange: null, updatedAt: now });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.bank_change_rejected",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    note,
+    details: { bankLast4: existing.pendingBankChange.bankLast4 },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+/**
+ * Address change, by the store itself or by Root for support. Applies immediately
+ * (discovery uses it straight away) and is always audit-logged.
+ */
+export async function updateStoreAddress(
+  storeId: string,
+  rawInput: unknown,
+  actor: { email: string; asRoot: boolean },
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = storeAddressSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  const now = clock(deps);
+  const updated = await repo.update(storeId, { ...addressPatch(parsed), updatedAt: now });
+  await writeAuditLog(auditOf(deps), {
+    action: actor.asRoot ? "store.address_changed_by_root" : "store.address_changed",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail: actor.email,
+    details: {
+      fromPlaceId: existing.placeId ?? null,
+      fromAddress: existing.formattedAddress,
+      toPlaceId: parsed.placeId,
+      toAddress: parsed.formattedAddress,
+    },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+// ---------------------------------------------------------------------------
+// Setup reminders (hourly schedule)
+// ---------------------------------------------------------------------------
+
+export interface StoreReminderSummary {
+  firstSent: number;
+  secondSent: number;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Emails invited stores that have not finished setup: once after the first interval,
+ * once after the second, then stops and marks the store stalled. Each slot is claimed
+ * atomically before sending, so a store never gets more than one email per interval.
+ * Reaching `pending_activation` stops reminders, because only `invited` stores are read.
+ */
+export async function processStoreSetupReminders(
+  deps: PartnerStoreServiceDeps = {},
+): Promise<StoreReminderSummary> {
+  const repo = repoOf(deps);
+  const [settings, invited] = await Promise.all([getSettings(deps.settingsDeps), repo.listInvited()]);
+  const now = clock(deps);
+  const firstDays = settings.storeSetupReminderFirstDays;
+  const secondDays = Math.max(settings.storeSetupReminderSecondDays, firstDays + 1);
+  const summary: StoreReminderSummary = { firstSent: 0, secondSent: 0 };
+  let channel: Pick<NotificationChannel, "sendStoreSetupEmail"> | null = null;
+
+  for (const doc of invited) {
+    if (doc.status !== "invited" || !doc.invitedAt) continue;
+    const elapsedDays = (now.getTime() - doc.invitedAt.getTime()) / DAY_MS;
+    const reminders = doc.setupReminders ?? { firstSentAt: null, secondSentAt: null };
+    let slot: SetupReminderSlot | null = null;
+    if (elapsedDays >= secondDays && reminders.firstSentAt && !reminders.secondSentAt) slot = "second";
+    else if (elapsedDays >= firstDays && !reminders.firstSentAt) slot = "first";
+    if (!slot) continue;
+
+    const id = storeIdOf(doc);
+    const won = await repo.claimSetupReminder(id, slot, now, slot === "second");
+    if (!won) continue;
+    channel ??= await notificationsOf(deps);
+    try {
+      await channel.sendStoreSetupEmail?.({
+        kind: slot === "first" ? "first_reminder" : "second_reminder",
+        recipientEmail: doc.managerEmail,
+        storeName: doc.name,
+        signInUrl: signInUrl(deps),
+      });
+    } catch {
+      // The slot is spent either way: never retry into a second email for the same interval.
+    }
+    if (slot === "first") summary.firstSent += 1;
+    else summary.secondSent += 1;
+  }
+  return summary;
+}
+
+// ---------------------------------------------------------------------------
+// Discovery (her side): only selectable stores
+// ---------------------------------------------------------------------------
+
+/**
+ * Selectable stores (active + verified subaccount) within the discovery radius
+ * (`settings.storeDiscoveryRadiusKm`, default 5 km), closest first.
  */
 export async function findNearbyPartnerStores(
   params: { lat: number; lng: number; maxKm?: number },
@@ -571,66 +1117,59 @@ export async function findNearbyPartnerStores(
     params.lng < -180 ||
     params.lng > 180
   ) {
-    throw new StoreServiceError(
-      400,
-      "INVALID_COORDINATES",
-      "Valid latitude and longitude coordinates are required.",
-    );
+    throw new StoreServiceError(400, "INVALID_COORDINATES", "Valid latitude and longitude coordinates are required.");
   }
 
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const [allStores, settings] = await Promise.all([
-    repo.listAll(),
-    getSettings(deps.settingsDeps),
-  ]);
-
+  const repo = repoOf(deps);
+  const [allStores, settings] = await Promise.all([repo.listAll(), getSettings(deps.settingsDeps)]);
   const radiusKm =
-    typeof params.maxKm === "number" &&
-    Number.isFinite(params.maxKm) &&
-    params.maxKm > 0
+    typeof params.maxKm === "number" && Number.isFinite(params.maxKm) && params.maxKm > 0
       ? params.maxKm
       : settings.storeDiscoveryRadiusKm;
 
   const nearby: NearbyPartnerStoreDto[] = [];
   for (const store of allStores) {
-    if (!store.active) continue;
+    if (!isStoreSelectable(store) || !store.location) continue;
     const [storeLng, storeLat] = store.location.coordinates;
-    const distanceKm = haversineDistanceKm(
-      params.lat,
-      params.lng,
-      storeLat,
-      storeLng,
-    );
-    if (distanceKm <= radiusKm) {
-      nearby.push({
-        id: store._id ? store._id.toHexString() : store.slug,
-        slug: store.slug,
-        name: store.name,
-        branchName: store.branchName,
-        displayName: formatStoreDisplayName(store.name, store.branchName),
-        city: store.city,
-        citySlug: store.citySlug,
-        area: store.area,
-        formattedAddress: store.formattedAddress,
-        lat: storeLat,
-        lng: storeLng,
-        distanceKm,
-        offersDelivery: store.offersDelivery !== false,
-        effectiveDeliveryRadiusKm:
-          typeof store.maxDeliveryRadiusKm === "number" &&
-          store.maxDeliveryRadiusKm > 0
-            ? store.maxDeliveryRadiusKm
-            : settings.storeDiscoveryRadiusKm,
-      });
-    }
+    const distanceKm = haversineDistanceKm(params.lat, params.lng, storeLat, storeLng);
+    if (distanceKm > radiusKm) continue;
+    nearby.push({
+      id: storeIdOf(store),
+      slug: store.slug,
+      name: store.name,
+      branchName: store.branchName,
+      displayName: formatStoreDisplayName(store.name, store.branchName),
+      city: store.city,
+      citySlug: store.citySlug,
+      area: store.area,
+      formattedAddress: store.formattedAddress,
+      lat: storeLat,
+      lng: storeLng,
+      distanceKm,
+      offersDelivery: store.offersDelivery !== false,
+      effectiveDeliveryRadiusKm:
+        typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
+          ? store.maxDeliveryRadiusKm
+          : settings.storeDiscoveryRadiusKm,
+    });
   }
-
-  nearby.sort(
-    (a, b) => a.distanceKm - b.distanceKm || a.displayName.localeCompare(b.displayName),
-  );
-
+  nearby.sort((a, b) => a.distanceKm - b.distanceKm || a.displayName.localeCompare(b.displayName));
   return { radiusKm, stores: nearby };
 }
+
+// ---------------------------------------------------------------------------
+// Store requests (unchanged)
+// ---------------------------------------------------------------------------
+
+export const submitStoreRequestSchema = z.object({
+  placeId: z.string().trim().min(2, "Select a store from the search suggestions.").max(200),
+  storeName: z.string().trim().min(2, "Enter the store or pharmacy name.").max(120),
+  formattedAddress: z.string().trim().max(240).default(""),
+  area: z.string().trim().min(2, "Enter the neighbourhood or area.").max(100),
+  city: z.string().trim().max(80).default(""),
+  lat: z.number().finite().min(-90).max(90).nullable().optional(),
+  lng: z.number().finite().min(-180).max(180).nullable().optional(),
+});
 
 export async function submitStoreRequest(
   rawInput: unknown,
@@ -638,10 +1177,8 @@ export async function submitStoreRequest(
   deps: PartnerStoreServiceDeps = {},
 ): Promise<{ ok: true }> {
   const parsed = submitStoreRequestSchema.parse(rawInput);
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const now = (deps.now ?? (() => new Date()))();
-
-  await repo.insertStoreRequest({
+  const now = clock(deps);
+  await repoOf(deps).insertStoreRequest({
     placeId: parsed.placeId,
     storeName: parsed.storeName,
     storeNameNormalized: parsed.storeName.replace(/\s+/g, " ").toLowerCase(),
@@ -656,21 +1193,16 @@ export async function submitStoreRequest(
     createdAt: now,
     resolvedAt: null,
   });
-
   return { ok: true };
 }
 
 export async function listGroupedStoreRequests(
   deps: PartnerStoreServiceDeps = {},
 ): Promise<GroupedStoreRequestDto[]> {
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const openDocs = await repo.listStoreRequests("open");
-
+  const openDocs = await repoOf(deps).listStoreRequests("open");
   const groups = new Map<string, GroupedStoreRequestDto>();
   for (const doc of openDocs) {
-    const key = doc.placeId
-      ? `place:${doc.placeId}`
-      : `legacy:${doc.storeNameNormalized}::${doc.areaNormalized}`;
+    const key = doc.placeId ? `place:${doc.placeId}` : `legacy:${doc.storeNameNormalized}::${doc.areaNormalized}`;
     const existing = groups.get(key);
     const iso = doc.createdAt.toISOString();
     if (existing) {
@@ -692,10 +1224,7 @@ export async function listGroupedStoreRequests(
       });
     }
   }
-
-  return Array.from(groups.values()).sort(
-    (a, b) => b.count - a.count || b.latestAt.localeCompare(a.latestAt),
-  );
+  return Array.from(groups.values()).sort((a, b) => b.count - a.count || b.latestAt.localeCompare(a.latestAt));
 }
 
 export async function resolveStoreRequest(
@@ -703,15 +1232,13 @@ export async function resolveStoreRequest(
   status: "onboarded" | "dismissed",
   deps: PartnerStoreServiceDeps = {},
 ): Promise<number> {
-  const repo = deps.store ?? createMongoPartnerStoreRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  return repo.resolveStoreRequestGroup(
+  return repoOf(deps).resolveStoreRequestGroup(
     {
       placeId: target.placeId?.trim() || null,
       storeNameNormalized: target.storeNameNormalized?.trim().toLowerCase(),
       areaNormalized: target.areaNormalized?.trim().toLowerCase(),
     },
     status,
-    now,
+    clock(deps),
   );
 }

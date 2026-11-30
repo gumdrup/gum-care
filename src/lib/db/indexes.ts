@@ -42,11 +42,11 @@ async function createAllIndexes(db: Db): Promise<void> {
     wishlists,
     packages,
     giftItems,
-    careCreditEntries,
+    storeCreditEntries,
+    auditLogs,
     carePasses,
     carePassRedemptions,
     personalShopperOrders,
-    storePayouts,
     orders,
     paymentEvents,
     refundDues,
@@ -210,13 +210,22 @@ async function createAllIndexes(db: Db): Promise<void> {
       { holdToken: 1, packageId: 1 },
       { name: "gift_items_hold_token" },
     ),
-    careCreditEntries.createIndex(
+    // Idempotency key makes every ledger write safe to replay (webhooks, retries, rollovers).
+    storeCreditEntries.createIndex(
       { idempotencyKey: 1 },
-      { unique: true, name: "care_credit_entries_idempotency_unique" },
+      { unique: true, name: "store_credit_entries_idempotency_unique" },
     ),
-    careCreditEntries.createIndex(
-      { ownerUserId: 1, packageId: 1, createdAt: 1 },
-      { name: "care_credit_entries_owner_package_created" },
+    storeCreditEntries.createIndex(
+      { recipientId: 1, storeId: 1, kind: 1, cycleId: 1 },
+      { name: "store_credit_entries_recipient_store_kind_cycle" },
+    ),
+    storeCreditEntries.createIndex(
+      { storeId: 1, createdAt: -1 },
+      { name: "store_credit_entries_store_created" },
+    ),
+    auditLogs.createIndex(
+      { entityType: 1, entityId: 1, createdAt: -1 },
+      { name: "audit_logs_entity_created" },
     ),
     carePasses.createIndex(
       { userId: 1 },
@@ -231,8 +240,8 @@ async function createAllIndexes(db: Db): Promise<void> {
       { name: "care_pass_redemptions_owner_created" },
     ),
     carePassRedemptions.createIndex(
-      { storeId: 1, status: 1, payoutId: 1, createdAt: -1 },
-      { name: "care_pass_redemptions_store_status_payout" },
+      { storeId: 1, status: 1, createdAt: -1 },
+      { name: "care_pass_redemptions_store_status_created" },
     ),
     personalShopperOrders.createIndex(
       { packageId: 1 },
@@ -246,13 +255,13 @@ async function createAllIndexes(db: Db): Promise<void> {
       { status: 1, escalatedAt: 1, createdAt: 1 },
       { name: "personal_shopper_orders_escalation" },
     ),
-    personalShopperOrders.createIndex(
-      { storeId: 1, status: 1, payoutId: 1 },
-      { name: "personal_shopper_orders_store_payout" },
+    partnerStores.createIndex(
+      { status: 1, invitedAt: 1 },
+      { name: "partner_stores_status_invited" },
     ),
-    storePayouts.createIndex(
-      { storeId: 1, paidAt: -1 },
-      { name: "store_payouts_store_paid_at" },
+    orders.createIndex(
+      { storeId: 1, status: 1, paidAt: -1 },
+      { name: "orders_store_status_paid" },
     ),
     // Unique payment reference makes the payment webhook idempotent.
     orders.createIndex(

@@ -11,7 +11,7 @@ import type { PartnerAlertPollDto } from "@/lib/personal-shopper/service";
 import styles from "./partner.module.css";
 
 interface PartnerRouteMeta {
-  key: "redeem" | "deliveries" | "products" | "payouts";
+  key: "redeem" | "deliveries" | "products" | "credit" | "setup";
   href: string;
   label: string;
   title: string;
@@ -44,11 +44,18 @@ function getPartnerRoutes(isManager: boolean): PartnerRouteMeta[] {
         : "View-only branch catalogue and current shelf prices.",
     },
     {
-      key: "payouts",
-      href: "/partner/payouts",
-      label: "Store Payouts",
-      title: "Store Payouts",
-      subtitle: "100% of verified Care Pass sales plus concierge & delivery payouts.",
+      key: "credit",
+      href: "/partner/credit",
+      label: "Credit owed",
+      title: "Customer credit",
+      subtitle: "Gifts paid to your account, credit customers have redeemed, and what you still owe them.",
+    },
+    {
+      key: "setup",
+      href: "/partner/setup",
+      label: "Bank & address",
+      title: "Bank & address",
+      subtitle: "Change the account you are paid into, or your store address.",
     },
   ];
 }
@@ -321,7 +328,7 @@ export function PartnerShell({
 
           <nav className={styles.navList}>
             {routes
-              .filter((item) => item.key !== "payouts" || isManager)
+              .filter((item) => (item.key !== "credit" && item.key !== "setup") || isManager)
               .map((item) => {
                 const isActive = activeRoute.key === item.key;
                 return (

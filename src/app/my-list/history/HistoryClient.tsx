@@ -110,7 +110,7 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
             const countLabel =
               pkg.items.length > 0
                 ? `${pkg.items.length} ${pkg.items.length === 1 ? "item" : "items"} purchased`
-                : "Rollover Care Credits carried in";
+                : "Credit rolled over from last cycle";
 
             return (
               <article key={pkg.packageId} className={styles.card}>
@@ -184,7 +184,7 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
                       </ul>
                     ) : (
                       <p className={styles.muted}>
-                        Rollover Care Credits carried into this cycle — ready to
+                        Credit rolled over into this cycle at the same store — ready to
                         use on your basket.
                       </p>
                     )}

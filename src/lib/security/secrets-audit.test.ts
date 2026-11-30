@@ -36,8 +36,8 @@ const FORBIDDEN_CLIENT_IMPORTS = [
   "getMongoUri",
   "getAuthSecret",
   "getSmtpConfig",
-  "BACHS_API_KEY",
-  "BACHS_WEBHOOK_SECRET",
+  "FLUTTERWAVE_SECRET_KEY",
+  "FLUTTERWAVE_WEBHOOK_HASH",
 ];
 
 describe("Phase 6 secrets & client-boundary audit", () => {

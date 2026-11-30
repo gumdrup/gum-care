@@ -53,9 +53,9 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
 
   return [
     {
-      question: "How do Gumdrup Care Credits and the Care Pass work?",
+      question: "How does my credit and the Care Pass work?",
       answer:
-        "Every item someone gifts from your basket converts 100% into your Gumdrup Care Credits. Whenever you're ready, walk into any participating partner store, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials — ready whenever you need them.",
+        "You pick one store for your list. When someone gifts an item, the full price is paid straight to that store and becomes your credit there. Whenever you're ready, walk in, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials. If the till is more than your credit, you pay the difference at the counter.",
     },
     {
       question:
@@ -69,19 +69,19 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
     },
     {
       question:
-        "What if I don't spend all my Care Credits this cycle, or an item is out of stock?",
+        "What if I don't spend all my credit this cycle, or an item is out of stock?",
       answer:
-        "Nothing is ever trapped or wasted. Any unspent Care Credits automatically roll into your next cycle and mark matching items as Covered from last cycle. And if a specific brand or item isn't on the shelf in-store, you're free to pick another brand or self-care item you love with your Care Credits.",
+        "Nothing is wasted. Your credit is naira, not items, so unspent credit rolls into your next cycle at the same store, even if you pick a different store next time. And if an item isn't on the shelf, spend your credit on anything else you love at that store.",
     },
     {
       question:
         "What if only part of my basket gets funded — or I want to set aside funds myself?",
       answer:
-        "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use 'Set aside for myself' anytime (when you have some extra cash) to pre-fund items into your Care Credits ahead of your cycle — with no stored card and zero auto-charges.",
+        "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use 'Set aside for myself' anytime (when you have some extra cash) to pre-fund items as credit at your store ahead of your cycle — with no stored card and zero auto-charges.",
     },
     {
       question: "How do fees and optional Personal Shopper & Delivery work?",
-      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) with ₦0 packaging fees, ₦0 delivery fees, and 0% commission taken from partner stores. If your basket is curated from a single partner store, a loved one — or you — can optionally add Personal Shopper & Delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based doorstep delivery shown transparently at checkout without revealing your address) so a store concierge shops your basket and delivers it straight to your door.`,
+      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) and 0% commission taken from stores: the full item price goes straight to your store. A loved one — or you — can optionally add Personal Shopper & Delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based doorstep delivery shown transparently at checkout without revealing your address) so a store concierge shops your basket and delivers it straight to your door.`,
     },
   ];
 }
@@ -432,7 +432,7 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
-                Earmark Care Credits early so everything is ready when your
+                Set aside credit early so everything is ready when your
                 cycle starts.
               </p>
             </div>
@@ -501,7 +501,7 @@ export default async function HomePage() {
                 <DelicateBow tone="pink" />
                 <span className={styles.microLabel}>Step two</span>
                 <p className={styles.stepText}>
-                  Share your link—or pre-fund Care Credits yourself.
+                  Share your link—or pre-fund credit yourself.
                 </p>
               </li>
 

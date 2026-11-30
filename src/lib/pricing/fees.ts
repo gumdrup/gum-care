@@ -1,340 +1,186 @@
-import type { AppSettings, DeliveryAllowanceTier } from "@/lib/settings/schema";
-
-export type ServiceFeeTiers = AppSettings["serviceFeeTiers"];
-
-/**
- * Care Credits service fee on an item subtotal (integer kobo):
- * `max(round(itemsSubtotalKobo * serviceFeePercent / 100), serviceFeeMinKobo)`
- * Returns 0 when the subtotal is 0. Uses integer basis-point arithmetic.
- */
-export function computeCareCreditServiceFeeKobo(
-  itemsSubtotalKobo: number,
-  params: {
-    serviceFeePercent: number;
-    serviceFeeMinKobo: number;
-  },
-): number {
-  if (!Number.isInteger(itemsSubtotalKobo) || itemsSubtotalKobo < 0) {
-    throw new RangeError(
-      "Items subtotal must be a non-negative integer number of kobo.",
-    );
-  }
-  if (
-    !Number.isInteger(params.serviceFeeMinKobo) ||
-    params.serviceFeeMinKobo < 0
-  ) {
-    throw new RangeError(
-      "Minimum service fee must be a non-negative integer number of kobo.",
-    );
-  }
-  if (
-    !Number.isFinite(params.serviceFeePercent) ||
-    params.serviceFeePercent < 0 ||
-    params.serviceFeePercent > 100
-  ) {
-    throw new RangeError("Service fee percentage must be between 0 and 100.");
-  }
-
-  if (itemsSubtotalKobo === 0) return 0;
-
-  const bps = Math.round(params.serviceFeePercent * 100);
-  const percentageFeeKobo = Math.round((itemsSubtotalKobo * bps) / 10_000);
-  return Math.max(percentageFeeKobo, params.serviceFeeMinKobo);
-}
+import type { AppSettings } from "@/lib/settings/schema";
+import type { OrderLineBreakdown } from "@/lib/db/collections";
 
 /**
- * Straight-line (haversine) to road-distance multiplier used to price local
- * store-dispatched delivery allowances realistically for urban Nigerian roads.
+ * Every amount a giver pays is computed here, on the server, from settings and the
+ * store's current prices. All maths is integer kobo; percentages become basis points.
+ *
+ * Money flow for one payment (one flat split to one store subaccount):
+ * - store share   = goods + 75% of concierge fee + 100% of delivery cost
+ * - Gumdrup share = service charge + 25% of concierge fee
  */
-export const ROAD_DISTANCE_MULTIPLIER = 1.5;
 
-/**
- * Converts a straight-line distance (km) into an estimated road distance (km),
- * rounded to 1 decimal place.
- */
-export function computeEstimatedRoadDistanceKm(straightLineKm: number): number {
-  if (!Number.isFinite(straightLineKm) || straightLineKm < 0) {
-    throw new RangeError(
-      "Distance must be a non-negative finite number of km.",
-    );
+function assertNonNegativeKobo(value: number, label: string): void {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new RangeError(`${label} must be a non-negative integer number of kobo.`);
   }
-  return Math.round(straightLineKm * ROAD_DISTANCE_MULTIPLIER * 10) / 10;
 }
 
-/**
- * Resolves the flat store delivery allowance for a given store-to-customer
- * road-adjusted distance (km) from distance-tiered settings.
- */
-export function computeDeliveryAllowanceKobo(
-  distanceKm: number,
-  tiers: ReadonlyArray<DeliveryAllowanceTier>,
-): number {
-  if (!Number.isFinite(distanceKm) || distanceKm < 0) {
-    throw new RangeError(
-      "Distance must be a non-negative finite number of km.",
-    );
+function assertPercent(value: number, label: string): void {
+  if (!Number.isFinite(value) || value < 0 || value > 100) {
+    throw new RangeError(`${label} must be between 0 and 100.`);
   }
-  if (tiers.length === 0) {
-    throw new RangeError("At least one delivery allowance tier is required.");
-  }
-  const sorted = [...tiers].sort((a, b) => a.maxKm - b.maxKm);
-  const matched = sorted.find((tier) => distanceKm <= tier.maxKm);
-  return (matched ?? sorted[sorted.length - 1]!).allowanceKobo;
 }
 
-export interface PersonalShopperPricingBreakdown {
-  basketTotalKobo: number;
-  /** Customer-facing concierge line (clamped between min floor and max cap). */
-  conciergeFeeKobo: number;
-  /** Store's proportional share (e.g. 15/20 = 75%) of conciergeFeeKobo. */
-  storeConciergeShareKobo: number;
-  /** Gumdrup's proportional share (e.g. 5/20 = 25%) of conciergeFeeKobo. */
-  gumdrupConciergeShareKobo: number;
-  /** Distance-tiered doorstep delivery fee (100% passed to the store for the rider). */
-  deliveryFeeKobo: number;
-  /** Combined customer upgrade total: conciergeFeeKobo + deliveryFeeKobo. */
-  totalFeeKobo: number;
+function percentOfKobo(kobo: number, percent: number): number {
+  const bps = Math.round(percent * 100);
+  return Math.round((kobo * bps) / 10_000);
 }
 
-/**
- * Option A Personal Shopper & Delivery pricing:
- * - Concierge = `conciergePercent`% of the recipient's full basket value,
- *   clamped between `minConciergeKobo` (e.g. ₦2,000) and `maxConciergeKobo` (e.g. ₦5,000; 0 = uncapped).
- * - Concierge split is strictly proportional (`storeSharePercent / conciergePercent` to the store,
- *   remainder to Gumdrup) at the floor, middle, and cap with zero rounding drift.
- * - Doorstep delivery = distance-tiered flat fee from her location to the store (100% pass-through to store).
- */
-export function computePersonalShopperPricing(params: {
-  basketTotalKobo: number;
-  conciergePercent: number;
-  storeSharePercent: number;
-  minConciergeKobo: number;
-  maxConciergeKobo: number;
-  deliveryFeeKobo: number;
-}): PersonalShopperPricingBreakdown {
-  const {
-    basketTotalKobo,
-    conciergePercent,
-    storeSharePercent,
-    minConciergeKobo,
-    maxConciergeKobo,
-    deliveryFeeKobo,
-  } = params;
-
-  if (!Number.isInteger(basketTotalKobo) || basketTotalKobo < 0) {
-    throw new RangeError(
-      "Basket total must be a non-negative integer number of kobo.",
-    );
-  }
-  if (!Number.isInteger(minConciergeKobo) || minConciergeKobo < 0) {
-    throw new RangeError(
-      "Minimum concierge fee must be a non-negative integer number of kobo.",
-    );
-  }
-  if (!Number.isInteger(maxConciergeKobo) || maxConciergeKobo < 0) {
-    throw new RangeError(
-      "Maximum concierge fee must be a non-negative integer number of kobo.",
-    );
-  }
-  if (!Number.isInteger(deliveryFeeKobo) || deliveryFeeKobo < 0) {
-    throw new RangeError(
-      "Delivery fee must be a non-negative integer number of kobo.",
-    );
-  }
-  if (
-    !Number.isFinite(conciergePercent) ||
-    conciergePercent < 0 ||
-    conciergePercent > 100
-  ) {
-    throw new RangeError("Concierge percentage must be between 0 and 100.");
-  }
-  if (
-    !Number.isFinite(storeSharePercent) ||
-    storeSharePercent < 0 ||
-    storeSharePercent > 100
-  ) {
-    throw new RangeError(
-      "Store concierge share percentage must be between 0 and 100.",
-    );
-  }
-
-  const bps = Math.round(conciergePercent * 100);
-  const rawConciergeKobo = Math.round((basketTotalKobo * bps) / 10_000);
-  const effectiveMin =
-    maxConciergeKobo > 0
-      ? Math.min(minConciergeKobo, maxConciergeKobo)
-      : minConciergeKobo;
-  let conciergeFeeKobo = Math.max(rawConciergeKobo, effectiveMin);
-  if (maxConciergeKobo > 0) {
-    conciergeFeeKobo = Math.min(conciergeFeeKobo, maxConciergeKobo);
-  }
-
-  const clampedStorePct = Math.min(storeSharePercent, conciergePercent);
-  const storeConciergeShareKobo =
-    conciergePercent > 0
-      ? Math.round((conciergeFeeKobo * clampedStorePct) / conciergePercent)
-      : 0;
-  const gumdrupConciergeShareKobo = conciergeFeeKobo - storeConciergeShareKobo;
-
-  return {
-    basketTotalKobo,
-    conciergeFeeKobo,
-    storeConciergeShareKobo,
-    gumdrupConciergeShareKobo,
-    deliveryFeeKobo,
-    totalFeeKobo: conciergeFeeKobo + deliveryFeeKobo,
-  };
-}
-
-export interface CareCheckoutTotals {
-  lines: PricedItem[];
-  itemsSubtotalKobo: number;
-  serviceFeeKobo: number;
-  personalShopperFeeKobo: number;
-  personalShopperIncluded: boolean;
-  totalKobo: number;
-}
-
-/**
- * Care Credits checkout formula:
- * - Item contributions: `itemsSubtotalKobo + serviceFeeKobo` (5% configurable, min floor; 0 delivery/packaging).
- * - Optional Personal Shopper & Delivery upgrade: flat `personalShopperFeeKobo` (can be bought alone or with items).
- * Partner stores receive 100% of redeemed Care Credits with 0% commission cut.
- */
-export function computeCareCheckoutTotals(params: {
-  items: PricedItem[];
+export interface ServiceChargeRule {
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
-  includePersonalShopper?: boolean;
-  personalShopperFeeKobo?: number;
-}): CareCheckoutTotals {
-  for (const item of params.items) {
-    if (!Number.isInteger(item.priceKobo) || item.priceKobo < 0) {
-      throw new RangeError(
-        "Item price must be a non-negative integer number of kobo.",
-      );
-    }
-  }
+}
 
-  const rawPersonalShopperFee = params.personalShopperFeeKobo ?? 0;
-  if (!Number.isInteger(rawPersonalShopperFee) || rawPersonalShopperFee < 0) {
-    throw new RangeError(
-      "Personal shopper fee must be a non-negative integer number of kobo.",
-    );
-  }
+/**
+ * Service charge on one chargeable base (goods, plus concierge and delivery when included):
+ * `max(round(base × percent), floor)`, and 0 when the base is 0.
+ */
+export function computeServiceChargeKobo(baseKobo: number, rule: ServiceChargeRule): number {
+  assertNonNegativeKobo(baseKobo, "Service charge base");
+  assertNonNegativeKobo(rule.serviceFeeMinKobo, "Minimum service charge");
+  assertPercent(rule.serviceFeePercent, "Service charge percentage");
+  if (baseKobo === 0) return 0;
+  return Math.max(percentOfKobo(baseKobo, rule.serviceFeePercent), rule.serviceFeeMinKobo);
+}
 
-  const itemsSubtotalKobo = params.items.reduce(
-    (sum, item) => sum + item.priceKobo,
-    0,
-  );
-  const serviceFeeKobo = computeCareCreditServiceFeeKobo(itemsSubtotalKobo, {
-    serviceFeePercent: params.serviceFeePercent,
-    serviceFeeMinKobo: params.serviceFeeMinKobo,
-  });
-  const personalShopperIncluded = Boolean(params.includePersonalShopper);
-  const personalShopperFeeKobo = personalShopperIncluded
-    ? rawPersonalShopperFee
-    : 0;
+export interface ConciergeRule {
+  conciergePercent: number;
+  /** Store's slice of `conciergePercent` (7.5 of 10 = 75% of the fee to the store). */
+  storeSharePercent: number;
+  minKobo: number;
+  /** 0 = uncapped. */
+  maxKobo: number;
+}
+
+export interface ConciergeFee {
+  conciergeFeeKobo: number;
+  storeShareKobo: number;
+  gumdrupShareKobo: number;
+}
+
+/**
+ * Concierge fee: `conciergePercent` of her list total, clamped to [min, max], split
+ * proportionally between the store and Gumdrup. Locked at payment, never recomputed.
+ */
+export function computeConciergeFee(listTotalKobo: number, rule: ConciergeRule): ConciergeFee {
+  assertNonNegativeKobo(listTotalKobo, "List total");
+  assertNonNegativeKobo(rule.minKobo, "Minimum concierge fee");
+  assertNonNegativeKobo(rule.maxKobo, "Maximum concierge fee");
+  assertPercent(rule.conciergePercent, "Concierge percentage");
+  assertPercent(rule.storeSharePercent, "Store concierge share");
+
+  const effectiveMin = rule.maxKobo > 0 ? Math.min(rule.minKobo, rule.maxKobo) : rule.minKobo;
+  let conciergeFeeKobo = Math.max(percentOfKobo(listTotalKobo, rule.conciergePercent), effectiveMin);
+  if (rule.maxKobo > 0) conciergeFeeKobo = Math.min(conciergeFeeKobo, rule.maxKobo);
+
+  const storePct = Math.min(rule.storeSharePercent, rule.conciergePercent);
+  const storeShareKobo =
+    rule.conciergePercent > 0
+      ? Math.round((conciergeFeeKobo * storePct) / rule.conciergePercent)
+      : 0;
 
   return {
-    lines: params.items.map((item) => ({ ...item })),
-    itemsSubtotalKobo,
-    serviceFeeKobo,
-    personalShopperFeeKobo,
-    personalShopperIncluded,
-    totalKobo: itemsSubtotalKobo + serviceFeeKobo + personalShopperFeeKobo,
+    conciergeFeeKobo,
+    storeShareKobo,
+    gumdrupShareKobo: conciergeFeeKobo - storeShareKobo,
+  };
+}
+
+export function conciergeRuleFromSettings(settings: AppSettings): ConciergeRule {
+  return {
+    conciergePercent: settings.personalShopperConciergePercent,
+    storeSharePercent: settings.personalShopperStoreSharePercent,
+    minKobo: settings.personalShopperConciergeMinKobo,
+    maxKobo: settings.personalShopperConciergeMaxKobo,
+  };
+}
+
+export interface DeliveryCostRule {
+  baseKobo: number;
+  perStepKobo: number;
+  stepKm: number;
+}
+
+export function deliveryRuleFromSettings(settings: AppSettings): DeliveryCostRule {
+  return {
+    baseKobo: settings.deliveryBaseKobo,
+    perStepKobo: settings.deliveryPerStepKobo,
+    stepKm: settings.deliveryStepKm,
   };
 }
 
 /**
- * Tiered service fee for ONE item, in integer kobo.
- * `firstTierRatePercent` applies to the first `firstTierLimitKobo` of the price,
- * `aboveTierRatePercent` to the rest, then the result is rounded to the nearest
- * `roundingStepKobo` (halves round up). All maths is integer: rates become basis points.
+ * Delivery cost for the trip: base plus one step charge for every started step
+ * between the store and her address. 4 km at 1.5 km steps = 3 steps.
+ * Paid 100% to the store.
  */
-export function computeServiceFeeKobo(
-  priceKobo: number,
-  tiers: ServiceFeeTiers,
-): number {
-  if (!Number.isInteger(priceKobo) || priceKobo < 0) {
-    throw new RangeError(
-      "Item price must be a non-negative integer number of kobo.",
-    );
+export function computeDeliveryCostKobo(distanceKm: number, rule: DeliveryCostRule): number {
+  if (!Number.isFinite(distanceKm) || distanceKm < 0) {
+    throw new RangeError("Distance must be a non-negative finite number of km.");
+  }
+  assertNonNegativeKobo(rule.baseKobo, "Delivery base cost");
+  assertNonNegativeKobo(rule.perStepKobo, "Delivery step cost");
+  if (!Number.isFinite(rule.stepKm) || rule.stepKm <= 0) {
+    throw new RangeError("Delivery step must be a positive number of km.");
+  }
+  // Work in metres so 3.0 km / 1.5 km is exactly 2 steps, not 2.0000000001.
+  const metres = Math.round(distanceKm * 1000);
+  const stepMetres = Math.round(rule.stepKm * 1000);
+  const steps = Math.ceil(metres / stepMetres);
+  return rule.baseKobo + steps * rule.perStepKobo;
+}
+
+export interface DeliveryLines {
+  conciergeFeeKobo: number;
+  conciergeStoreShareKobo: number;
+  deliveryCostKobo: number;
+}
+
+/**
+ * The full line breakdown for one payment. The provider only ever receives
+ * `totalKobo` and `storeShareKobo`; the rest is snapshotted on the order.
+ * The service charge applies to goods plus both delivery lines, as one line.
+ */
+export function computePaymentBreakdown(params: {
+  goodsKobo: number;
+  delivery?: DeliveryLines | null;
+  rule: ServiceChargeRule;
+}): OrderLineBreakdown {
+  const goodsKobo = params.goodsKobo;
+  assertNonNegativeKobo(goodsKobo, "Goods subtotal");
+  const conciergeFeeKobo = params.delivery?.conciergeFeeKobo ?? 0;
+  const conciergeStoreShareKobo = params.delivery?.conciergeStoreShareKobo ?? 0;
+  const deliveryCostKobo = params.delivery?.deliveryCostKobo ?? 0;
+  assertNonNegativeKobo(conciergeFeeKobo, "Concierge fee");
+  assertNonNegativeKobo(conciergeStoreShareKobo, "Concierge store share");
+  assertNonNegativeKobo(deliveryCostKobo, "Delivery cost");
+  if (conciergeStoreShareKobo > conciergeFeeKobo) {
+    throw new RangeError("Concierge store share cannot exceed the concierge fee.");
   }
 
-  const firstPortion = Math.min(priceKobo, tiers.firstTierLimitKobo);
-  const abovePortion = Math.max(0, priceKobo - tiers.firstTierLimitKobo);
-  const firstBps = Math.round(tiers.firstTierRatePercent * 100);
-  const aboveBps = Math.round(tiers.aboveTierRatePercent * 100);
-
-  // kobo * basis points; divide by 10_000 to get kobo, then by the step to round.
-  const numerator = firstPortion * firstBps + abovePortion * aboveBps;
-  const step = tiers.roundingStepKobo;
-  return Math.round(numerator / (10_000 * step)) * step;
-}
-
-export interface PricedItem {
-  productId: string;
-  name: string;
-  priceKobo: number;
-}
-
-export interface PricedLine extends PricedItem {
-  serviceFeeKobo: number;
-}
-
-export interface CheckoutTotals {
-  lines: PricedLine[];
-  itemsSubtotalKobo: number;
-  /** Sum of every item's service fee, shown to the giver as one line. */
-  serviceFeeKobo: number;
-  deliveryFeeKobo: number;
-  deliveryIncluded: boolean;
-  packagingFeeKobo: number;
-  packagingIncluded: boolean;
-  totalKobo: number;
-}
-
-/** Every checkout amount is computed here, on the server, from settings and packaging options. Never from the browser. */
-export function computeCheckoutTotals(params: {
-  items: PricedItem[];
-  tiers: ServiceFeeTiers;
-  deliveryFeeKobo: number;
-  deliveryCovered: boolean;
-  packagingFeeKobo?: number;
-  packagingCovered?: boolean;
-}): CheckoutTotals {
-  const rawPackagingFeeKobo = params.packagingFeeKobo ?? 0;
-  if (!Number.isInteger(rawPackagingFeeKobo) || rawPackagingFeeKobo < 0) {
-    throw new RangeError(
-      "Packaging fee must be a non-negative integer number of kobo.",
-    );
-  }
-
-  const lines: PricedLine[] = params.items.map((item) => ({
-    ...item,
-    serviceFeeKobo: computeServiceFeeKobo(item.priceKobo, params.tiers),
-  }));
-
-  const itemsSubtotalKobo = lines.reduce((sum, l) => sum + l.priceKobo, 0);
-  const serviceFeeKobo = lines.reduce((sum, l) => sum + l.serviceFeeKobo, 0);
-  const deliveryIncluded = !params.deliveryCovered && lines.length > 0;
-  const deliveryFeeKobo = deliveryIncluded ? params.deliveryFeeKobo : 0;
-
-  const packagingCovered =
-    params.packagingCovered ?? params.packagingFeeKobo === undefined;
-  const packagingIncluded = !packagingCovered && lines.length > 0;
-  const packagingFeeKobo = packagingIncluded ? rawPackagingFeeKobo : 0;
+  const serviceChargeKobo = computeServiceChargeKobo(
+    goodsKobo + conciergeFeeKobo + deliveryCostKobo,
+    params.rule,
+  );
+  const storeShareKobo = goodsKobo + conciergeStoreShareKobo + deliveryCostKobo;
+  const totalKobo = goodsKobo + conciergeFeeKobo + deliveryCostKobo + serviceChargeKobo;
 
   return {
-    lines,
-    itemsSubtotalKobo,
-    serviceFeeKobo,
-    deliveryFeeKobo,
-    deliveryIncluded,
-    packagingFeeKobo,
-    packagingIncluded,
-    totalKobo:
-      itemsSubtotalKobo + serviceFeeKobo + deliveryFeeKobo + packagingFeeKobo,
+    goodsKobo,
+    conciergeFeeKobo,
+    conciergeStoreShareKobo,
+    deliveryCostKobo,
+    serviceChargeKobo,
+    totalKobo,
+    storeShareKobo,
+    gumdrupShareKobo: totalKobo - storeShareKobo,
+  };
+}
+
+export function serviceRuleFromSettings(settings: AppSettings): ServiceChargeRule {
+  return {
+    serviceFeePercent: settings.serviceFeePercent,
+    serviceFeeMinKobo: settings.serviceFeeMinKobo,
   };
 }
