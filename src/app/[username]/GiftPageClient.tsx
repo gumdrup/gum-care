@@ -41,11 +41,18 @@ export function GiftPageClient({
   // With one basket it opens straight away; with several, givers pick from the list
   // (a basket link or an existing cart opens that basket directly).
   const [view, setView] = useState<"list" | "basket">(
-    initialData.baskets.length <= 1 || initialData.basketLinked || initialData.cart.lines.length > 0 ? "basket" : "list",
+    initialData.baskets.length <= 1 ||
+      initialData.basketLinked ||
+      initialData.cart.lines.length > 0
+      ? "basket"
+      : "list",
   );
-  const [pendingSwitch, setPendingSwitch] = useState<GiftPageData["baskets"][number] | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<
+    GiftPageData["baskets"][number] | null
+  >(null);
   const [switching, setSwitching] = useState(false);
-  const selectedBasket = data.baskets.find((b) => b.id === data.selectedBasketId) ?? null;
+  const selectedBasket =
+    data.baskets.find((b) => b.id === data.selectedBasketId) ?? null;
   const multipleBaskets = data.baskets.length > 1;
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [fillingLastItems, setFillingLastItems] = useState(false);
@@ -145,7 +152,10 @@ export function GiftPageClient({
 
   async function loadBasket(slug: string | null): Promise<GiftPageData | null> {
     const query = slug ? `?basket=${encodeURIComponent(slug)}` : "";
-    const response = await fetch(`/api/gifts/${encodeURIComponent(data.username)}${query}`, { cache: "no-store" });
+    const response = await fetch(
+      `/api/gifts/${encodeURIComponent(data.username)}${query}`,
+      { cache: "no-store" },
+    );
     return response.ok ? ((await response.json()) as GiftPageData) : null;
   }
 
@@ -188,7 +198,9 @@ export function GiftPageClient({
 
   async function refreshList() {
     try {
-      const slugQuery = selectedBasket ? `?basket=${encodeURIComponent(selectedBasket.slug)}` : "";
+      const slugQuery = selectedBasket
+        ? `?basket=${encodeURIComponent(selectedBasket.slug)}`
+        : "";
       const response = await fetch(
         `/api/gifts/${encodeURIComponent(data.username)}${slugQuery}`,
         {
@@ -339,16 +351,15 @@ export function GiftPageClient({
   const cartCount = data.cart.lines.length;
   const allGifted =
     data.items.length > 0 &&
-    data.items.every(
-      (item) => item.state === "gifted",
-    );
+    data.items.every((item) => item.state === "gifted");
 
   const wantsPersonalShopper =
     includePersonalShopper && data.personalShopper.eligible;
   // Display only: the server recomputes every amount at checkout. With delivery the
   // service charge covers goods + concierge + delivery as one line.
   const withDelivery = wantsPersonalShopper ? data.cart.withDelivery : null;
-  const displayServiceFeeKobo = withDelivery?.serviceFeeKobo ?? data.cart.serviceFeeKobo;
+  const displayServiceFeeKobo =
+    withDelivery?.serviceFeeKobo ?? data.cart.serviceFeeKobo;
   const displayTotalKobo = withDelivery?.totalKobo ?? data.cart.totalKobo;
   const hasCheckoutSelection = cartCount > 0 || wantsPersonalShopper;
 
@@ -451,10 +462,15 @@ export function GiftPageClient({
         )}
 
         {multipleBaskets && (
-          <section className={styles.overallProgress} aria-label="Overall progress">
+          <section
+            className={styles.overallProgress}
+            aria-label="Overall progress"
+          >
             <div className={styles.basketCardTop}>
               <strong>All baskets</strong>
-              <span className={styles.basketMeta}>{data.overallProgressPercent}% gifted</span>
+              <span className={styles.basketMeta}>
+                {data.overallProgressPercent}% gifted
+              </span>
             </div>
             <div
               className={styles.progressTrack}
@@ -463,21 +479,39 @@ export function GiftPageClient({
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              <div className={styles.progressFill} style={{ width: `${data.overallProgressPercent}%` }} />
+              <div
+                className={styles.progressFill}
+                style={{ width: `${data.overallProgressPercent}%` }}
+              />
             </div>
           </section>
         )}
 
         {pendingSwitch && (
-          <section className={styles.switchBox} role="alertdialog" aria-label="Switch basket">
-            <strong>Your gift box has items from {selectedBasket?.name ?? "another basket"}.</strong>
+          <section
+            className={styles.switchBox}
+            role="alertdialog"
+            aria-label="Switch basket"
+          >
+            <strong>
+              Your gift box has items from{" "}
+              {selectedBasket?.name ?? "another basket"}.
+            </strong>
             <p className={styles.basketMeta}>
-              A gift can only go to one basket. Clear your gift box to open {pendingSwitch.name}, or keep
-              gifting {selectedBasket?.name ?? "your current basket"}.
+              A gift can only go to one basket. Clear your gift box to open{" "}
+              {pendingSwitch.name}, or keep gifting{" "}
+              {selectedBasket?.name ?? "your current basket"}.
             </p>
             <div className={styles.switchActions}>
-              <button type="button" className={styles.primaryBtn} disabled={switching} onClick={confirmSwitch}>
-                {switching ? "Clearing…" : `Clear and open ${pendingSwitch.name}`}
+              <button
+                type="button"
+                className={styles.primaryBtn}
+                disabled={switching}
+                onClick={confirmSwitch}
+              >
+                {switching
+                  ? "Clearing…"
+                  : `Clear and open ${pendingSwitch.name}`}
               </button>
               <button
                 type="button"
@@ -494,7 +528,10 @@ export function GiftPageClient({
         )}
 
         {multipleBaskets && view === "list" ? (
-          <section className={styles.itemsSection} aria-labelledby="baskets-heading">
+          <section
+            className={styles.itemsSection}
+            aria-labelledby="baskets-heading"
+          >
             <div className={styles.sectionHeader}>
               <h2 id="baskets-heading" className={styles.sectionTitle}>
                 Her baskets
@@ -511,10 +548,13 @@ export function GiftPageClient({
                 >
                   <div className={styles.basketCardTop}>
                     <h3 className={styles.basketName}>{basket.name}</h3>
-                    <span className={styles.basketMeta}>{basket.progressPercent}%</span>
+                    <span className={styles.basketMeta}>
+                      {basket.progressPercent}%
+                    </span>
                   </div>
                   <p className={styles.basketMeta}>
-                    {basket.storeName ?? "Store coming soon"} · {basket.items.length}{" "}
+                    {basket.storeName ?? "Store coming soon"} ·{" "}
+                    {basket.items.length}{" "}
                     {basket.items.length === 1 ? "item" : "items"}
                     {basket.fullyFunded ? " · fully gifted" : ""}
                   </p>
@@ -526,11 +566,15 @@ export function GiftPageClient({
                     aria-valuemin={0}
                     aria-valuemax={100}
                   >
-                    <div className={styles.progressFill} style={{ width: `${basket.progressPercent}%` }} />
+                    <div
+                      className={styles.progressFill}
+                      style={{ width: `${basket.progressPercent}%` }}
+                    />
                   </div>
                   {basket.personalShopper.eligible && (
                     <p className={styles.basketMeta}>
-                      Optional delivery for this basket: {formatKobo(basket.personalShopper.feeKobo)}
+                      Optional delivery for this basket:{" "}
+                      {formatKobo(basket.personalShopper.feeKobo)}
                     </p>
                   )}
                 </button>
@@ -538,489 +582,513 @@ export function GiftPageClient({
             </div>
           </section>
         ) : (
-        <div className={styles.workspace}>
-          <section
-            className={styles.itemsSection}
-            aria-labelledby="items-heading"
-          >
-            {multipleBaskets && (
-              <button type="button" className={styles.basketBackBtn} onClick={() => setView("list")}>
-                ← All baskets
-              </button>
-            )}
-            <div className={styles.sectionHeader}>
-              <h2 id="items-heading" className={styles.sectionTitle}>
-                {selectedBasket ? selectedBasket.name : "Items she picked"}
-              </h2>
-              <span className={styles.sectionMeta}>
-                {data.items.length} {data.items.length === 1 ? "item" : "items"}
-              </span>
-            </div>
-
-            {selectedBasket && (
-              <div className={styles.overallProgress}>
-                <p className={styles.basketMeta}>
-                  From {selectedBasket.storeName ?? "her store"} · {selectedBasket.progressPercent}% gifted
-                </p>
-                <div
-                  className={styles.progressTrack}
-                  role="progressbar"
-                  aria-label={`${selectedBasket.name} progress`}
-                  aria-valuenow={selectedBasket.progressPercent}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
+          <div className={styles.workspace}>
+            <section
+              className={styles.itemsSection}
+              aria-labelledby="items-heading"
+            >
+              {multipleBaskets && (
+                <button
+                  type="button"
+                  className={styles.basketBackBtn}
+                  onClick={() => setView("list")}
                 >
-                  <div className={styles.progressFill} style={{ width: `${selectedBasket.progressPercent}%` }} />
-                </div>
+                  ← All baskets
+                </button>
+              )}
+              <div className={styles.sectionHeader}>
+                <h2 id="items-heading" className={styles.sectionTitle}>
+                  {selectedBasket ? selectedBasket.name : "Items she picked"}
+                </h2>
+                <span className={styles.sectionMeta}>
+                  {data.items.length}{" "}
+                  {data.items.length === 1 ? "item" : "items"}
+                </span>
               </div>
-            )}
 
-            {data.items.length === 0 ? (
-              <div className={styles.emptyCard}>
-                <p>
-                  She hasn&apos;t added items to her care list yet. Check back
-                  soon.
-                </p>
-              </div>
-            ) : allGifted ? (
-              <div className={styles.emptyCard} role="status">
-                <p>
-                  {data.displayName}&apos;s basket for this cycle is completely
-                  filled. Any future gift will roll over to her next cycle.
-                </p>
-              </div>
-            ) : null}
-
-            <div className={styles.itemsGrid}>
-              {data.items.map((item) => {
-                const isBusy = busyProductId === item.id;
-                return (
-                  <article key={item.id} className={styles.itemCard}>
-                    <div className={styles.itemMedia}>
-                      {item.photoUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.photoUrl}
-                          alt={item.name}
-                          className={styles.itemPhoto}
-                        />
-                      ) : (
-                        <div
-                          className={styles.itemPhotoFallback}
-                          aria-hidden="true"
-                        >
-                          G
-                        </div>
-                      )}
-                    </div>
-
-                    <div className={styles.itemContent}>
-                      <div className={styles.itemTop}>
-                        <h3 className={styles.itemName}>
-                          {item.quantity > 1 && (
-                            <span className={styles.qtyBadge}>
-                              {item.quantity}×
-                            </span>
-                          )}
-                          {item.name}
-                        </h3>
-                        <div className={styles.itemPriceCol}>
-                          <span className={styles.itemPrice}>
-                            {formatKobo(item.priceKobo)}
-                          </span>
-                          {item.quantity > 1 && (
-                            <span className={styles.itemUnitHint}>
-                              {item.quantity} × {formatKobo(item.unitPriceKobo)}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {item.description && (
-                        <p className={styles.itemDesc}>{item.description}</p>
-                      )}
-
-                      <div className={styles.itemActionRow}>
-                        {item.state === "available" && (
-                          <button
-                            type="button"
-                            className={styles.primaryBtn}
-                            disabled={isBusy}
-                            onClick={() => handleHold(item.id)}
-                          >
-                            {isBusy ? "Holding…" : "Gift this"}
-                          </button>
-                        )}
-
-                        {item.state === "in_your_cart" && (
-                          <button
-                            type="button"
-                            className={styles.inCartBtn}
-                            disabled={isBusy}
-                            onClick={() => handleRelease(item.id)}
-                          >
-                            {isBusy ? "Updating…" : "In your cart · Remove"}
-                          </button>
-                        )}
-
-                        {item.state === "being_gifted" && (
-                          <span className={styles.beingGiftedBadge}>
-                            Being gifted right now
-                          </span>
-                        )}
-
-                        {item.state === "gifted" && (
-                          <span className={styles.giftedBadge}>Gifted</span>
-                        )}
-
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </section>
-
-          <aside
-            className={styles.checkoutPanel}
-            aria-labelledby="cart-heading"
-          >
-            <div className={styles.cartHeader}>
-              <h2 id="cart-heading" className={styles.cartTitle}>
-                Your gift box
-              </h2>
-              <span className={styles.cartCount}>
-                {cartCount} / {data.cart.maxItems}
-              </span>
-            </div>
-
-            {!hasCheckoutSelection ? (
-              <div className={styles.emptyCart}>
-                <p>
-                  Tap <strong>Gift this</strong> on any item to hold it for{" "}
-                  {data.holdMinutes} minutes while you check out.
-                </p>
-
-                {data.personalShopper.alreadyCovered && (
-                  <p className={styles.coveredNote}>
-                    Personal Shopper &amp; Delivery is already covered for this
-                    cycle.
+              {selectedBasket && (
+                <div className={styles.overallProgress}>
+                  <p className={styles.basketMeta}>
+                    From {selectedBasket.storeName ?? "her store"} ·{" "}
+                    {selectedBasket.progressPercent}% gifted
                   </p>
-                )}
-              </div>
-            ) : (
-              <>
-                {cartCount > 0 && (
-                  <>
-                    <p className={styles.holdHint}>
-                      Held for {data.holdMinutes} minutes while you finish.
-                    </p>
+                  <div
+                    className={styles.progressTrack}
+                    role="progressbar"
+                    aria-label={`${selectedBasket.name} progress`}
+                    aria-valuenow={selectedBasket.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div
+                      className={styles.progressFill}
+                      style={{ width: `${selectedBasket.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
-                    <ul className={styles.cartList}>
-                      {data.cart.lines.map((line) => (
-                        <li key={line.productId} className={styles.cartRow}>
-                          <div className={styles.cartRowMain}>
-                            <span className={styles.cartItemName}>
-                              {line.name}
+              {data.items.length === 0 ? (
+                <div className={styles.emptyCard}>
+                  <p>
+                    She hasn&apos;t added items to her care list yet. Check back
+                    soon.
+                  </p>
+                </div>
+              ) : allGifted ? (
+                <div className={styles.emptyCard} role="status">
+                  <p>
+                    {data.displayName}&apos;s basket for this cycle is
+                    completely filled. Any future gift will roll over to her
+                    next cycle.
+                  </p>
+                </div>
+              ) : null}
+
+              <div className={styles.itemsGrid}>
+                {data.items.map((item) => {
+                  const isBusy = busyProductId === item.id;
+                  return (
+                    <article key={item.id} className={styles.itemCard}>
+                      <div className={styles.itemMedia}>
+                        {item.photoUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.photoUrl}
+                            alt={item.name}
+                            className={styles.itemPhoto}
+                          />
+                        ) : (
+                          <div
+                            className={styles.itemPhotoFallback}
+                            aria-hidden="true"
+                          >
+                            G
+                          </div>
+                        )}
+                      </div>
+
+                      <div className={styles.itemContent}>
+                        <div className={styles.itemTop}>
+                          <h3 className={styles.itemName}>
+                            {item.quantity > 1 && (
+                              <span className={styles.qtyBadge}>
+                                {item.quantity}×
+                              </span>
+                            )}
+                            {item.name}
+                          </h3>
+                          <div className={styles.itemPriceCol}>
+                            <span className={styles.itemPrice}>
+                              {formatKobo(item.priceKobo)}
+                            </span>
+                            {item.quantity > 1 && (
+                              <span className={styles.itemUnitHint}>
+                                {item.quantity} ×{" "}
+                                {formatKobo(item.unitPriceKobo)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {item.description && (
+                          <p className={styles.itemDesc}>{item.description}</p>
+                        )}
+
+                        <div className={styles.itemActionRow}>
+                          {item.state === "available" && (
+                            <button
+                              type="button"
+                              className={styles.primaryBtn}
+                              disabled={isBusy}
+                              onClick={() => handleHold(item.id)}
+                            >
+                              {isBusy ? "Holding…" : "Gift this"}
+                            </button>
+                          )}
+
+                          {item.state === "in_your_cart" && (
+                            <button
+                              type="button"
+                              className={styles.inCartBtn}
+                              disabled={isBusy}
+                              onClick={() => handleRelease(item.id)}
+                            >
+                              {isBusy ? "Updating…" : "In your cart · Remove"}
+                            </button>
+                          )}
+
+                          {item.state === "being_gifted" && (
+                            <span className={styles.beingGiftedBadge}>
+                              Being gifted right now
+                            </span>
+                          )}
+
+                          {item.state === "gifted" && (
+                            <span className={styles.giftedBadge}>Gifted</span>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+
+            <aside
+              className={styles.checkoutPanel}
+              aria-labelledby="cart-heading"
+            >
+              <div className={styles.cartHeader}>
+                <h2 id="cart-heading" className={styles.cartTitle}>
+                  Your gift box
+                </h2>
+                <span className={styles.cartCount}>
+                  {cartCount} / {data.cart.maxItems}
+                </span>
+              </div>
+
+              {!hasCheckoutSelection ? (
+                <div className={styles.emptyCart}>
+                  <p>
+                    Tap <strong>Gift this</strong> on any item to hold it for{" "}
+                    {data.holdMinutes} minutes while you check out.
+                  </p>
+
+                  {data.personalShopper.alreadyCovered && (
+                    <p className={styles.coveredNote}>
+                      Personal Shopper &amp; Delivery is already covered for
+                      this cycle.
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {cartCount > 0 && (
+                    <>
+                      <p className={styles.holdHint}>
+                        Held for {data.holdMinutes} minutes while you finish.
+                      </p>
+
+                      <ul className={styles.cartList}>
+                        {data.cart.lines.map((line) => (
+                          <li key={line.productId} className={styles.cartRow}>
+                            <div className={styles.cartRowMain}>
+                              <span className={styles.cartItemName}>
+                                {line.name}
+                              </span>
+                              <button
+                                type="button"
+                                className={styles.removeLink}
+                                disabled={busyProductId === line.productId}
+                                onClick={() => handleRelease(line.productId)}
+                              >
+                                Remove
+                              </button>
+                            </div>
+                            <span className={styles.cartRowPrice}>
+                              {formatKobo(line.priceKobo)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+
+                  {data.personalShopper.eligible && (
+                    <label className={styles.personalShopperToggle}>
+                      <input
+                        type="checkbox"
+                        checked={includePersonalShopper}
+                        onChange={(e) =>
+                          setIncludePersonalShopper(e.target.checked)
+                        }
+                        className={styles.checkbox}
+                      />
+
+                      <span className={styles.shopperContent}>
+                        <strong className={styles.shopperTitle}>
+                          Add Personal Shopper & Delivery
+                          <span className={styles.shopperTotal}>
+                            {formatKobo(data.personalShopper.feeKobo)}
+                          </span>
+                        </strong>
+
+                        <span className={styles.shopperBreakdown}>
+                          <span>
+                            <span>Personal concierge</span>
+                            <strong>
+                              {formatKobo(
+                                data.personalShopper.conciergeFeeKobo,
+                              )}
+                            </strong>
+                          </span>
+
+                          <span>
+                            <span>Doorstep delivery</span>
+                            <strong>
+                              {formatKobo(data.personalShopper.deliveryFeeKobo)}
+                            </strong>
+                          </span>
+                        </span>
+
+                        <span className={styles.shopperHint}>
+                          A concierge at {data.personalShopper.storeName} will
+                          shop for her and deliver her basket straight to her
+                          doorstep.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+
+                  {data.personalShopper.alreadyCovered && (
+                    <p className={styles.coveredNote}>
+                      Personal Shopper &amp; Delivery is already covered for
+                      this cycle.
+                    </p>
+                  )}
+
+                  <dl className={styles.totals}>
+                    {cartCount > 0 && (
+                      <>
+                        <div className={styles.totalRow}>
+                          <dt className={styles.feeItems}>Basket total</dt>
+                          <dd className={styles.feeItems}>
+                            {formatKobo(data.cart.itemsSubtotalKobo)}
+                          </dd>
+                        </div>
+
+                        <div className={styles.totalRow}>
+                          <dt className={styles.feeLabel}>
+                            <span className={styles.feeItems}>
+                              Service fee (VAT incl.)
                             </span>
                             <button
                               type="button"
-                              className={styles.removeLink}
-                              disabled={busyProductId === line.productId}
-                              onClick={() => handleRelease(line.productId)}
+                              className={styles.whyButton}
+                              aria-expanded={showFeeWhy}
+                              onClick={() => setShowFeeWhy((prev) => !prev)}
                             >
-                              Remove
+                              Why?
                             </button>
+                          </dt>
+                          <dd className={styles.feeItems}>
+                            {formatKobo(displayServiceFeeKobo)}
+                          </dd>
+                        </div>
+
+                        {showFeeWhy && (
+                          <div className={styles.whyBox}>
+                            This small fee covers payment processing and running
+                            Gumdrup, and includes VAT.
                           </div>
-                          <span className={styles.cartRowPrice}>
-                            {formatKobo(line.priceKobo)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
+                        )}
+                      </>
+                    )}
 
-                {data.personalShopper.eligible && (
-                  <label className={styles.personalShopperToggle}>
-                    <input
-                      type="checkbox"
-                      checked={includePersonalShopper}
-                      onChange={(e) =>
-                        setIncludePersonalShopper(e.target.checked)
-                      }
-                      className={styles.checkbox}
-                    />
-
-                    <span className={styles.shopperContent}>
-                      <strong className={styles.shopperTitle}>
-                        Add Personal Shopper & Delivery
-                        <span className={styles.shopperTotal}>
-                          {formatKobo(data.personalShopper.feeKobo)}
-                        </span>
-                      </strong>
-
-                      <span className={styles.shopperBreakdown}>
-                        <span>
-                          <span>Personal concierge</span>
-                          <strong>
+                    {wantsPersonalShopper && (
+                      <>
+                        <div className={styles.totalRow}>
+                          <dt className={styles.feeItems}>
+                            Personal Shopper concierge
+                          </dt>
+                          <dd className={styles.feeItems}>
                             {formatKobo(data.personalShopper.conciergeFeeKobo)}
-                          </strong>
-                        </span>
-
-                        <span>
-                          <span>Doorstep delivery</span>
-                          <strong>
+                          </dd>
+                        </div>
+                        <div className={styles.totalRow}>
+                          <dt className={styles.feeItems}>Doorstep delivery</dt>
+                          <dd className={styles.feeItems}>
                             {formatKobo(data.personalShopper.deliveryFeeKobo)}
-                          </strong>
-                        </span>
-                      </span>
+                          </dd>
+                        </div>
+                      </>
+                    )}
 
-                      <span className={styles.shopperHint}>
-                        A concierge at {data.personalShopper.storeName} will
-                        shop for her and deliver her basket straight to her
-                        doorstep.
-                      </span>
-                    </span>
-                  </label>
-                )}
-
-                {data.personalShopper.alreadyCovered && (
-                  <p className={styles.coveredNote}>
-                    Personal Shopper &amp; Delivery is already covered for this
-                    cycle.
-                  </p>
-                )}
-
-                <dl className={styles.totals}>
-                  {cartCount > 0 && (
-                    <>
-                      <div className={styles.totalRow}>
-                        <dt className={styles.feeItems}>Basket total</dt>
-                        <dd className={styles.feeItems}>
-                          {formatKobo(data.cart.itemsSubtotalKobo)}
-                        </dd>
-                      </div>
-
-                      <div className={styles.totalRow}>
-                        <dt className={styles.feeLabel}>
-                          <span className={styles.feeItems}>Service fee (VAT incl.)</span>
-                          <button
-                            type="button"
-                            className={styles.whyButton}
-                            aria-expanded={showFeeWhy}
-                            onClick={() => setShowFeeWhy((prev) => !prev)}
-                          >
-                            Why?
-                          </button>
-                        </dt>
-                        <dd className={styles.feeItems}>
-                          {formatKobo(displayServiceFeeKobo)}
-                        </dd>
-                      </div>
-
-                      {showFeeWhy && (
-                        <div className={styles.whyBox}>
-                          The full basket total goes straight to{" "}
-                          {data.store?.name ?? "her store"} as her credit there.
-                          This small fee covers payment processing and running
-                          Gumdrup, and includes VAT.
+                    {cartCount === 0 &&
+                      wantsPersonalShopper &&
+                      displayServiceFeeKobo > 0 && (
+                        <div className={styles.totalRow}>
+                          <dt className={styles.feeItems}>
+                            Service fee (VAT incl.)
+                          </dt>
+                          <dd className={styles.feeItems}>
+                            {formatKobo(displayServiceFeeKobo)}
+                          </dd>
                         </div>
                       )}
-                    </>
-                  )}
 
-                  {wantsPersonalShopper && (
-                    <>
-                      <div className={styles.totalRow}>
-                        <dt className={styles.feeItems}>
-                          Personal Shopper concierge
-                        </dt>
-                        <dd className={styles.feeItems}>
-                          {formatKobo(data.personalShopper.conciergeFeeKobo)}
-                        </dd>
-                      </div>
-                      <div className={styles.totalRow}>
-                        <dt className={styles.feeItems}>Doorstep delivery</dt>
-                        <dd className={styles.feeItems}>
-                          {formatKobo(data.personalShopper.deliveryFeeKobo)}
-                        </dd>
-                      </div>
-                    </>
-                  )}
-
-                  {cartCount === 0 && wantsPersonalShopper && displayServiceFeeKobo > 0 && (
-                    <div className={styles.totalRow}>
-                      <dt className={styles.feeItems}>Service fee (VAT incl.)</dt>
-                      <dd className={styles.feeItems}>{formatKobo(displayServiceFeeKobo)}</dd>
+                    <div
+                      className={`${styles.totalRow} ${styles.grandTotalRow}`}
+                    >
+                      <dt className={styles.totalItems}>Total</dt>
+                      <dd className={styles.totalItems}>
+                        {formatKobo(displayTotalKobo)}
+                      </dd>
                     </div>
-                  )}
+                  </dl>
 
-                  <div className={`${styles.totalRow} ${styles.grandTotalRow}`}>
-                    <dt className={styles.totalItems}>Total</dt>
-                    <dd className={styles.totalItems}>
-                      {formatKobo(displayTotalKobo)}
-                    </dd>
-                  </div>
-                </dl>
+                  <form
+                    className={styles.checkoutForm}
+                    onSubmit={handleCheckout}
+                    noValidate
+                  >
+                    <fieldset className={styles.fieldset}>
+                      <legend className={styles.legend}>
+                        How should she see this gift?
+                      </legend>
+                      <div className={styles.togglePair}>
+                        <button
+                          type="button"
+                          className={
+                            !anonymous
+                              ? styles.toggleOptionActive
+                              : styles.toggleOption
+                          }
+                          onClick={() => setAnonymous(false)}
+                        >
+                          Show my name
+                        </button>
+                        <button
+                          type="button"
+                          className={
+                            anonymous
+                              ? styles.toggleOptionActive
+                              : styles.toggleOption
+                          }
+                          onClick={() => setAnonymous(true)}
+                        >
+                          Give anonymously
+                        </button>
+                      </div>
+                    </fieldset>
 
-                <form
-                  className={styles.checkoutForm}
-                  onSubmit={handleCheckout}
-                  noValidate
-                >
-                  <fieldset className={styles.fieldset}>
-                    <legend className={styles.legend}>
-                      How should she see this gift?
-                    </legend>
-                    <div className={styles.togglePair}>
-                      <button
-                        type="button"
-                        className={
-                          !anonymous
-                            ? styles.toggleOptionActive
-                            : styles.toggleOption
-                        }
-                        onClick={() => setAnonymous(false)}
-                      >
-                        Show my name
-                      </button>
-                      <button
-                        type="button"
-                        className={
-                          anonymous
-                            ? styles.toggleOptionActive
-                            : styles.toggleOption
-                        }
-                        onClick={() => setAnonymous(true)}
-                      >
-                        Give anonymously
-                      </button>
-                    </div>
-                  </fieldset>
-
-                  {!anonymous ? (
-                    <div className={styles.field}>
-                      <label htmlFor="giver-name" className={styles.label}>
-                        Your name
+                    {!anonymous ? (
+                      <div className={styles.field}>
+                        <label htmlFor="giver-name" className={styles.label}>
+                          Your name
+                        </label>
+                        <input
+                          id="giver-name"
+                          type="text"
+                          maxLength={60}
+                          required
+                          placeholder="e.g. Tunde"
+                          value={giverName}
+                          onChange={(e) => setGiverName(e.target.value)}
+                          className={styles.input}
+                        />
+                      </div>
+                    ) : (
+                      <label className={styles.checkboxLabel}>
+                        <input
+                          type="checkbox"
+                          checked={topCarerOptIn}
+                          onChange={(e) => setTopCarerOptIn(e.target.checked)}
+                          className={styles.checkbox}
+                        />
+                        <span>
+                          Count my cycles anonymously towards her Top Carer
+                          (your name stays hidden)
+                        </span>
                       </label>
-                      <input
-                        id="giver-name"
-                        type="text"
-                        maxLength={60}
-                        required
-                        placeholder="e.g. Tunde"
-                        value={giverName}
-                        onChange={(e) => setGiverName(e.target.value)}
+                    )}
+
+                    <div className={styles.field}>
+                      <label htmlFor="giver-note" className={styles.label}>
+                        Add a note for {data.displayName} (optional)
+                      </label>
+                      <textarea
+                        id="giver-note"
+                        rows={2}
+                        maxLength={240}
+                        placeholder="Take it easy this week — thinking of you."
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
                         className={styles.input}
                       />
                     </div>
-                  ) : (
-                    <label className={styles.checkboxLabel}>
-                      <input
-                        type="checkbox"
-                        checked={topCarerOptIn}
-                        onChange={(e) => setTopCarerOptIn(e.target.checked)}
-                        className={styles.checkbox}
-                      />
-                      <span>
-                        Count my cycles anonymously towards her Top Carer (your
-                        name stays hidden)
-                      </span>
-                    </label>
-                  )}
 
-                  <div className={styles.field}>
-                    <label htmlFor="giver-note" className={styles.label}>
-                      Add a note for {data.displayName} (optional)
-                    </label>
-                    <textarea
-                      id="giver-note"
-                      rows={2}
-                      maxLength={240}
-                      placeholder="Take it easy this week — thinking of you."
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                      className={styles.input}
-                    />
-                  </div>
-
-                  <div className={styles.field}>
-                    <label htmlFor="giver-email" className={styles.label}>
-                      Your email
-                    </label>
-                    <input
-                      id="giver-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      placeholder="you@example.com"
-                      value={email}
-                      onChange={(e) => handleEmailChange(e.target.value)}
-                      className={styles.input}
-                    />
-                    <span className={styles.fieldHint}>
-                      For your payment receipt only
-                    </span>
-                  </div>
-
-                  <label className={styles.checkboxLabel}>
-                    <input
-                      type="checkbox"
-                      checked={remindNextCycle}
-                      onChange={(e) => setRemindNextCycle(e.target.checked)}
-                      className={styles.checkbox}
-                    />
-                    <span>
-                      Remind me before {data.displayName}&apos;s next cycle
-                      (unsubscribe anytime)
-                    </span>
-                  </label>
-
-                  {remindNextCycle && (
                     <div className={styles.field}>
-                      <label htmlFor="giver-whatsapp" className={styles.label}>
-                        WhatsApp number for reminder (optional)
+                      <label htmlFor="giver-email" className={styles.label}>
+                        Your email
                       </label>
                       <input
-                        id="giver-whatsapp"
-                        type="tel"
-                        autoComplete="tel"
-                        maxLength={24}
-                        placeholder="e.g. 0803 123 4567"
-                        value={reminderWhatsappPhone}
-                        onChange={(e) =>
-                          setReminderWhatsappPhone(e.target.value)
-                        }
+                        id="giver-email"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        placeholder="you@example.com"
+                        value={email}
+                        onChange={(e) => handleEmailChange(e.target.value)}
                         className={styles.input}
                       />
                       <span className={styles.fieldHint}>
-                        Optional — receive a one-tap WhatsApp reminder alongside
-                        email. Kept private and never shared with her.
+                        For your payment receipt only
                       </span>
                     </div>
-                  )}
 
-                  {formError && (
-                    <p className={styles.alertBanner} role="alert">
-                      {formError}
-                    </p>
-                  )}
+                    <label className={styles.checkboxLabel}>
+                      <input
+                        type="checkbox"
+                        checked={remindNextCycle}
+                        onChange={(e) => setRemindNextCycle(e.target.checked)}
+                        className={styles.checkbox}
+                      />
+                      <span>
+                        Remind me before {data.displayName}&apos;s next cycle
+                        (unsubscribe anytime)
+                      </span>
+                    </label>
 
-                  <button
-                    type="submit"
-                    className={styles.payButton}
-                    disabled={submitting}
-                  >
-                    {submitting
-                      ? "Starting payment…"
-                      : `Pay ${formatKobo(displayTotalKobo)}`}
-                  </button>
-                </form>
-              </>
-            )}
-          </aside>
-        </div>
+                    {remindNextCycle && (
+                      <div className={styles.field}>
+                        <label
+                          htmlFor="giver-whatsapp"
+                          className={styles.label}
+                        >
+                          WhatsApp number for reminder (optional)
+                        </label>
+                        <input
+                          id="giver-whatsapp"
+                          type="tel"
+                          autoComplete="tel"
+                          maxLength={24}
+                          placeholder="e.g. 0803 123 4567"
+                          value={reminderWhatsappPhone}
+                          onChange={(e) =>
+                            setReminderWhatsappPhone(e.target.value)
+                          }
+                          className={styles.input}
+                        />
+                        <span className={styles.fieldHint}>
+                          Optional — receive a one-tap WhatsApp reminder
+                          alongside email. Kept private and never shared with
+                          her.
+                        </span>
+                      </div>
+                    )}
+
+                    {formError && (
+                      <p className={styles.alertBanner} role="alert">
+                        {formError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      className={styles.payButton}
+                      disabled={submitting}
+                    >
+                      {submitting
+                        ? "Starting payment…"
+                        : `Pay ${formatKobo(displayTotalKobo)}`}
+                    </button>
+                  </form>
+                </>
+              )}
+            </aside>
+          </div>
         )}
       </main>
     </div>
