@@ -73,32 +73,51 @@ function isAlreadyExistsMessage(message: string | undefined): boolean {
   return /already exists/i.test(message ?? "");
 }
 
+/** A JSON-string field (Flutterwave stringifies some meta values) or the value itself. */
+function parseMaybeJson(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Reads the split outcome from a verified Flutterwave transaction.
  *
- * NOT CONFIRMED: Flutterwave's split docs do not document where the verify response
- * reports the subaccount settlement. We only report "applied" when a subaccount entry
- * with an RS_ id and a readable amount is present; every other shape is "unknown",
- * which sends the order to needs_review instead of crediting her. Confirm the real
- * shape in the sandbox (including the case where settlement after fees is smaller
- * than the flat store amount, which the split docs say results in no split) and
- * tighten this parser.
+ * Seen in the v3 sandbox (GET /transactions/:id/verify, Nov 2026): the split is echoed in
+ * `data.meta.subaccount_split` as a JSON STRING, e.g.
+ *   {"subaccount":"RS_…","transaction_charge":1600,"transaction_charge_type":"flat_subaccount"}
+ * with `transaction_charge` in naira. There is no per-transaction "settled to subaccount"
+ * figure, so this is the split Flutterwave attached to the charge, not a settlement receipt.
+ *
+ * Flutterwave's split docs say a flat split does not happen when what is left after fees
+ * (`amount_settled`) is smaller than the flat charge, so that case is "not_applied".
+ * Anything unreadable stays "unknown", which sends the order to needs_review.
  */
 export function readFlutterwaveSplit(data: unknown): PaymentSplitResult {
   if (!data || typeof data !== "object") return { status: "unknown" };
   const d = data as Record<string, unknown>;
-  const candidates = [d.subaccounts, d.split, (d.meta as Record<string, unknown> | undefined)?.subaccounts];
+  const meta = parseMaybeJson(d.meta) as Record<string, unknown> | undefined;
+  const candidates = [meta?.subaccount_split, d.subaccounts, d.split, meta?.subaccounts].map(parseMaybeJson);
+  const settledKobo = flutterwaveAmountToKobo(d.amount_settled);
   for (const candidate of candidates) {
     const list = Array.isArray(candidate) ? candidate : candidate && typeof candidate === "object" ? [candidate] : [];
     for (const entry of list) {
       if (!entry || typeof entry !== "object") continue;
       const e = entry as Record<string, unknown>;
-      const id = [e.subaccount_id, e.id].find((v): v is string => typeof v === "string" && v.startsWith("RS_"));
-      const rawAmount = e.amount_settled ?? e.amount ?? e.transaction_charge;
-      const amountKobo = flutterwaveAmountToKobo(rawAmount);
-      if (id && amountKobo !== null) {
-        return { status: "applied", subaccountCode: id, storeAmountKobo: amountKobo };
+      const id = [e.subaccount, e.subaccount_id, e.id].find(
+        (v): v is string => typeof v === "string" && v.startsWith("RS_"),
+      );
+      const chargeType = e.transaction_charge_type;
+      if (typeof chargeType === "string" && chargeType !== "flat_subaccount") continue;
+      const amountKobo = flutterwaveAmountToKobo(e.amount_settled ?? e.amount ?? e.transaction_charge);
+      if (!id || amountKobo === null) continue;
+      if (settledKobo !== null && settledKobo < amountKobo) {
+        return { status: "not_applied", subaccountCode: id };
       }
+      return { status: "applied", subaccountCode: id, storeAmountKobo: amountKobo };
     }
   }
   return { status: "unknown" };

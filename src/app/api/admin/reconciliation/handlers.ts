@@ -72,7 +72,7 @@ export async function handlePostRiderReview(
     const result = await reviewRiderFareAdjustment(body, actor.email);
     const message =
       result.status === "approved"
-        ? `Approved ${formatKobo(result.approvedTopUpKobo ?? 0)} for ${result.storeName}: ${formatKobo(result.creditSpentKobo)} from her delivery credit${result.outstandingKobo > 0 ? `, ${formatKobo(result.outstandingKobo)} for her to pay` : ""}.`
+        ? `Approved ${formatKobo(result.approvedTopUpKobo ?? 0)} for ${result.storeName}: ${formatKobo(result.creditSpentKobo)} from her concierge credit${result.outstandingKobo > 0 ? `, ${formatKobo(result.outstandingKobo)} for her to pay` : ""}.`
         : `Declined the rider fare adjustment for ${result.storeName}.`;
     return NextResponse.json({ message, ...(await (deps.load ?? loadReconciliationView)()) }, { headers: noStore });
   } catch (error) {

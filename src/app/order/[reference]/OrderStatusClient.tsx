@@ -2,6 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OrderView } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
@@ -17,9 +19,71 @@ const LINE_STATUS_LABELS: Record<OrderView["lines"][number]["status"], string> =
   credited: "Added as credit",
 };
 
+/** How long the spinner shows while we wait for the payment webhook. */
+const SPINNER_MS = 5_000;
+const FAST_POLL_MS = 1_000;
+/** After the spinner, keep checking quietly so the page updates on its own. */
+const SLOW_POLL_MS = 5_000;
+const GIVE_UP_MS = 120_000;
+
+/**
+ * The payer usually lands here a moment before the provider's webhook marks the order
+ * paid. While it is still pending, re-render the server page (router.refresh) every
+ * second and show a spinner for up to 5 seconds, then fall back to the "waiting" state
+ * and keep checking more slowly for two minutes.
+ */
+function usePendingOrderPolling(status: OrderView["status"]): boolean {
+  const router = useRouter();
+  const [startedAt] = useState(() => Date.now());
+  const [spinnerDone, setSpinnerDone] = useState(false);
+  const pending = status === "pending";
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setSpinnerDone(true), Math.max(0, SPINNER_MS - (Date.now() - startedAt)));
+    return () => window.clearTimeout(timer);
+  }, [pending, startedAt]);
+
+  useEffect(() => {
+    if (!pending) return;
+    let timer: number | undefined;
+    const tick = () => {
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= GIVE_UP_MS) return;
+      router.refresh();
+      timer = window.setTimeout(tick, elapsed < SPINNER_MS ? FAST_POLL_MS : SLOW_POLL_MS);
+    };
+    timer = window.setTimeout(tick, FAST_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [pending, router, startedAt]);
+
+  return pending && !spinnerDone;
+}
+
 export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
   const order = initialOrder;
   const whose = order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`;
+  const confirming = usePendingOrderPolling(order.status);
+
+  if (confirming) {
+    return (
+      <div className={styles.page}>
+        <header className={styles.topbar}>
+          <Link href="/" className={styles.brandLink} aria-label="Gumdrup">
+            <Image src="/brand/logo-mark-sm.png" alt="Gumdrup" width={92} height={40} priority />
+          </Link>
+          <ThemeToggle variant="surface" />
+        </header>
+        <main className={styles.container}>
+          <section className={`${styles.card} ${styles.confirmingCard}`} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <h1 className={styles.heading}>Confirming your payment</h1>
+            <p className={styles.copy}>This only takes a moment.</p>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.page}>
@@ -63,8 +127,9 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
               <span className={styles.pillWarning}>Waiting for confirmation</span>
               <h1 className={styles.heading}>We&apos;re confirming your payment</h1>
               <p className={styles.copy}>
-                If you just finished paying, refresh this page in a few seconds. Your
-                reference is <span className={styles.mono}>{order.reference}</span>.
+                This can take a minute. This page updates on its own, so you can keep
+                it open. Your reference is{" "}
+                <span className={styles.mono}>{order.reference}</span>.
               </p>
             </>
           )}

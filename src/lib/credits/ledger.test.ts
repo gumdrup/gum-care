@@ -143,6 +143,26 @@ describe("store-bound credit ledger", () => {
       redeemedKobo: 120_000,
       adjustedKobo: 0,
       outstandingKobo: 180_000,
+      outstandingByKind: { goods: 180_000, delivery: 0 },
     });
+  });
+
+  it("splits what a store owes into goods credit and concierge (delivery) credit", async () => {
+    const { store, deps } = setup();
+    await recordPaymentCredit(
+      { recipientId: "her", storeId: "s1", cycleId: "c1", kind: "goods", amountKobo: 160_000, orderId: "o1" },
+      deps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "her", storeId: "s1", cycleId: "c1", kind: "delivery", amountKobo: 325_000, orderId: "o1" },
+      deps,
+    );
+    await recordDebit(
+      { idempotencyKey: "d1", recipientId: "her", storeId: "s1", cycleId: "c1", kind: "delivery", amountKobo: 325_000 },
+      deps,
+    );
+    const totals = computeStoreLedgerTotals("s1", store.entries);
+    expect(totals.outstandingKobo).toBe(160_000);
+    expect(totals.outstandingByKind).toEqual({ goods: 160_000, delivery: 0 });
   });
 });

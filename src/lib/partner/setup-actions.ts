@@ -5,7 +5,9 @@ import {
   completeStoreSetup,
   previewBankAccount,
   requestBankChange,
+  sendStoreWhatsAppCode,
   updateStoreAddress,
+  verifyStoreWhatsAppCode,
 } from "@/lib/stores/service";
 
 /**
@@ -18,6 +20,9 @@ export const setupActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("complete_setup"), setup: z.unknown() }),
   z.object({ action: z.literal("request_bank_change"), bank: z.unknown() }),
   z.object({ action: z.literal("update_address"), address: z.unknown() }),
+  // WhatsApp for delivery alerts: confirmed with a 6-digit code, like a user's.
+  z.object({ action: z.literal("send_whatsapp_code"), whatsappPhone: z.string() }),
+  z.object({ action: z.literal("verify_whatsapp_code"), code: z.string() }),
 ]);
 
 export type SetupAction = z.infer<typeof setupActionSchema>;
@@ -36,6 +41,8 @@ export interface SetupView {
     lng: number | null;
     phone: string;
     whatsappPhone: string;
+    /** The WhatsApp number confirmed with a code (E.164), or null. */
+    whatsappVerifiedPhone: string | null;
     bankName: string;
     bankLast4: string;
     resolvedAccountName: string | null;
@@ -63,6 +70,7 @@ export async function buildSetupView(store: PartnerStoreDocument): Promise<Setup
       lng: coords ? coords[0] : null,
       phone: store.phone,
       whatsappPhone: store.whatsappPhone,
+      whatsappVerifiedPhone: store.whatsappVerifiedPhone ?? null,
       bankName: store.bankName,
       bankLast4: store.bankLast4,
       resolvedAccountName: store.resolvedAccountName ?? null,
@@ -75,7 +83,15 @@ export async function buildSetupView(store: PartnerStoreDocument): Promise<Setup
 
 export type SetupActionResult =
   | { action: "preview_bank"; accountName: string }
-  | { action: Exclude<SetupAction["action"], "preview_bank">; message: string };
+  | {
+      action: "send_whatsapp_code";
+      pendingPhone: string;
+      deliveryMode: "whatsapp" | "dev_fallback";
+      /** Development only (Meta not configured): the code to type in. */
+      devCode?: string;
+    }
+  | { action: "verify_whatsapp_code"; whatsappPhone: string; message: string }
+  | { action: "complete_setup" | "request_bank_change" | "update_address"; message: string };
 
 /** Runs one action on `storeId` (setup access already checked). */
 export async function runSetupAction(
@@ -97,6 +113,14 @@ export async function runSetupAction(
         message:
           "Bank change sent for approval. You keep being paid into your current account until Gumdrup approves it.",
       };
+    case "send_whatsapp_code": {
+      const sent = await sendStoreWhatsAppCode(storeId, input.whatsappPhone);
+      return { action: input.action, ...sent };
+    }
+    case "verify_whatsapp_code": {
+      const { whatsappPhone } = await verifyStoreWhatsAppCode(storeId, input.code);
+      return { action: input.action, whatsappPhone, message: "WhatsApp number verified." };
+    }
     case "update_address":
       await updateStoreAddress(storeId, input.address, { email: actor.email, asRoot: actor.isRoot });
       return { action: input.action, message: "Address updated." };

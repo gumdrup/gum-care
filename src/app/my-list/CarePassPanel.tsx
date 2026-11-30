@@ -315,7 +315,7 @@ export function CarePassPanel({
                   <span className={styles.metricVal}>
                     {formatKobo(credit.goodsKobo)}
                     {credit.deliveryKobo > 0
-                      ? ` + ${formatKobo(credit.deliveryKobo)} delivery`
+                      ? ` + ${formatKobo(credit.deliveryKobo)} concierge credit`
                       : ""}
                   </span>
                 </div>

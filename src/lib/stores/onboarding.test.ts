@@ -10,6 +10,8 @@ import {
   approveBankChange,
   businessNamesMatch,
   completeStoreSetup,
+  sendStoreWhatsAppCode,
+  verifyStoreWhatsAppCode,
   findNearbyPartnerStores,
   inviteStore,
   isStoreSelectable,
@@ -50,6 +52,9 @@ function setup(accountNames: Record<string, string> = {}) {
     notifications: { sendStoreSetupEmail: async (p: StoreSetupEmailPayload) => void emails.push(p) },
     now: () => now,
     appOrigin: "https://gumdrup.test",
+    // WhatsApp codes: fixed and "sent" without Meta.
+    generateCode: () => "123456",
+    whatsapp: { send: async () => ({ sent: true, provider: "meta_cloud_api" as const }) },
   };
   return {
     repo,
@@ -79,6 +84,18 @@ const setupInput = (accountNumber = "0123456789") => ({
   confirmedAccountName: true as const,
 });
 
+/** Store setup now requires the WhatsApp number to be confirmed by code first, as for users. */
+async function setupWithVerifiedWhatsApp(
+  storeId: string,
+  input: ReturnType<typeof setupInput>,
+  actorEmail: string,
+  deps: Parameters<typeof completeStoreSetup>[3],
+) {
+  await sendStoreWhatsAppCode(storeId, input.whatsappPhone, deps);
+  await verifyStoreWhatsAppCode(storeId, "123456", deps);
+  return completeStoreSetup(storeId, input, actorEmail, deps);
+}
+
 describe("business name matching", () => {
   it("ignores case, punctuation and Ltd/Limited", () => {
     expect(businessNamesMatch("H-Medix Pharmacy", "H MEDIX PHARMACY LTD.")).toBe(true);
@@ -96,7 +113,7 @@ describe("store onboarding and activation", () => {
     expect(invited.bankLast4).toBe("");
     expect(t.emails).toEqual([expect.objectContaining({ kind: "invite", recipientEmail: "owner@hmedix.example" })]);
 
-    const pending = await completeStoreSetup(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    const pending = await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
     expect(pending.status).toBe("pending_activation");
     expect(pending.resolvedAccountName).toBe("H-MEDIX PHARMACY LTD");
     expect(pending.nameMatch).toBe(true);
@@ -118,7 +135,7 @@ describe("store onboarding and activation", () => {
   it("a name mismatch blocks verification until Root overrides with a note", async () => {
     const t = setup({ "0123456789": "SOMEONE ELSE ENTERPRISES" });
     const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
-    await completeStoreSetup(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
 
     const blocked = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
     expect(blocked.activated).toBe(false);
@@ -150,7 +167,7 @@ describe("store onboarding and activation", () => {
       businessEmail: "x@y.z",
     });
     const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
-    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "o@h.example", t.deps);
     const { activated } = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
     expect(activated).toBe(true);
     expect(t.repo.stores[0]!.subaccountCode).toBe(existing.subaccountCode);
@@ -159,7 +176,7 @@ describe("store onboarding and activation", () => {
   it("a bank change keeps the old details active until Root approves", async () => {
     const t = setup({ "0123456789": "H-Medix Pharmacy", "9999999999": "H-Medix Pharmacy Ltd" });
     const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
-    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "o@h.example", t.deps);
     await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
     const oldCode = t.repo.stores[0]!.subaccountCode;
 
@@ -186,7 +203,7 @@ describe("store onboarding and activation", () => {
   it("address changes apply immediately and are audit-logged", async () => {
     const t = setup({ "0123456789": "H-Medix Pharmacy" });
     const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
-    await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "o@h.example", t.deps);
     const moved = await updateStoreAddress(
       invited.id,
       { ...setupInput().address, placeId: "ChIJ-garki", formattedAddress: "Garki, Abuja", area: "Garki" },
@@ -232,9 +249,67 @@ describe("store setup reminders", () => {
     t.emails.length = 0;
     t.advanceDays(3);
     await processStoreSetupReminders(t.deps);
-    await completeStoreSetup(invited.id, setupInput(), "q@store.example", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "q@store.example", t.deps);
     t.advanceDays(5);
     await processStoreSetupReminders(t.deps);
     expect(t.emails.map((e) => e.kind)).toEqual(["first_reminder"]);
+  });
+});
+
+describe("store setup phone and WhatsApp validation", () => {
+  it("rejects invalid numbers and normalizes valid ones to +234", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
+    await expect(
+      completeStoreSetup(invited.id, { ...setupInput(), phone: "12345" }, "o@h.example", t.deps),
+    ).rejects.toThrow(/Store phone: Enter a valid Nigeria phone number/);
+
+    await sendStoreWhatsAppCode(invited.id, "0801 111 2222", t.deps);
+    await verifyStoreWhatsAppCode(invited.id, "123456", t.deps);
+    const done = await completeStoreSetup(
+      invited.id,
+      { ...setupInput(), phone: "0801 111 2222", whatsappPhone: "08011112222" },
+      "o@h.example",
+      t.deps,
+    );
+    expect(done.status).toBe("pending_activation");
+    const stored = await t.repo.findById(invited.id);
+    expect(stored?.phone).toBe("+2348011112222");
+    expect(stored?.whatsappPhone).toBe("+2348011112222");
+  });
+
+  it("refuses setup until the WhatsApp number is confirmed by code, and only that number", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "o@h.example" }, "admin@gumdrup.com", t.deps);
+    await expect(completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps)).rejects.toMatchObject({
+      code: "WHATSAPP_NOT_VERIFIED",
+    });
+
+    await sendStoreWhatsAppCode(invited.id, "+2348011112222", t.deps);
+    await expect(verifyStoreWhatsAppCode(invited.id, "000000", t.deps)).rejects.toMatchObject({ code: "WRONG_CODE" });
+    await verifyStoreWhatsAppCode(invited.id, "123456", t.deps);
+
+    // A different WhatsApp number than the one confirmed is refused.
+    await expect(
+      completeStoreSetup(invited.id, { ...setupInput(), whatsappPhone: "+2348031234567" }, "o@h.example", t.deps),
+    ).rejects.toMatchObject({ code: "WHATSAPP_NOT_VERIFIED" });
+    expect((await completeStoreSetup(invited.id, setupInput(), "o@h.example", t.deps)).status).toBe("pending_activation");
+  });
+
+  it("expires codes after 10 minutes and locks after 5 wrong tries", async () => {
+    const t = setup();
+    const invited = await inviteStore({ name: "Glow", email: "g@glow.example" }, "admin@gumdrup.com", t.deps);
+    await sendStoreWhatsAppCode(invited.id, "+2348011112222", t.deps);
+    for (let i = 0; i < 4; i += 1) {
+      await expect(verifyStoreWhatsAppCode(invited.id, "999999", t.deps)).rejects.toMatchObject({ code: "WRONG_CODE" });
+    }
+    await expect(verifyStoreWhatsAppCode(invited.id, "999999", t.deps)).rejects.toMatchObject({
+      code: "TOO_MANY_ATTEMPTS",
+    });
+    await expect(verifyStoreWhatsAppCode(invited.id, "123456", t.deps)).rejects.toMatchObject({ code: "NO_ACTIVE_CODE" });
+
+    await sendStoreWhatsAppCode(invited.id, "+2348011112222", t.deps);
+    t.advanceDays(1);
+    await expect(verifyStoreWhatsAppCode(invited.id, "123456", t.deps)).rejects.toMatchObject({ code: "CODE_EXPIRED" });
   });
 });

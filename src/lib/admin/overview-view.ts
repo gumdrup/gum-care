@@ -35,6 +35,8 @@ export interface AdminOverviewView {
     avgGrossPerBasketKobo: number;
     storeShareSettledKobo: number;
     outstandingCreditKobo: number;
+    goodsCreditOwedKobo: number;
+    conciergeCreditKobo: number;
     processorChargeKobo: number;
     netRevenueKobo: number;
     avgNetRevenuePerBasketKobo: number;
@@ -52,6 +54,8 @@ export interface AdminOverviewView {
       storeId: string;
       storeName: string;
       outstandingCreditKobo: number;
+      goodsOwedKobo: number;
+      conciergeOwedKobo: number;
       giftsSettledKobo: number;
       creditRedeemedKobo: number;
     }>;
@@ -122,6 +126,8 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
           avgGrossPerBasketKobo: overview.avgGrossPerBasketKobo,
           storeShareSettledKobo: overview.storeShareSettledKobo,
           outstandingCreditKobo: overview.outstandingCreditKobo,
+          goodsCreditOwedKobo: overview.goodsCreditOwedKobo,
+          conciergeCreditKobo: overview.conciergeCreditKobo,
           processorChargeKobo: overview.processorChargeKobo,
           netRevenueKobo: overview.netRevenueKobo,
           avgNetRevenuePerBasketKobo: overview.avgNetRevenuePerBasketKobo,
@@ -141,6 +147,8 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
               storeId: s.storeId,
               storeName: s.storeName,
               outstandingCreditKobo: s.outstandingCreditKobo,
+              goodsOwedKobo: s.goodsOwedKobo,
+              conciergeOwedKobo: s.conciergeOwedKobo,
               giftsSettledKobo: s.giftsSettledKobo,
               creditRedeemedKobo: s.creditRedeemedKobo,
             })),

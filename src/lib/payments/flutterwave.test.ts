@@ -4,6 +4,7 @@ import {
   createFlutterwavePaymentProvider,
   flutterwaveAmountToKobo,
   koboToFlutterwaveAmount,
+  readFlutterwaveSplit,
 } from "./flutterwave";
 
 interface Call {
@@ -151,6 +152,52 @@ describe("Flutterwave adapter", () => {
         split: { status: "unknown" },
       },
     });
+  });
+
+  it("reads the split from meta.subaccount_split (the shape the v3 sandbox returns)", async () => {
+    const { fetchImpl } = mockFetch({
+      "GET /transactions/10645454/verify": () => ({
+        json: {
+          status: "success",
+          data: {
+            id: 10645454,
+            tx_ref: "ref1",
+            status: "successful",
+            currency: "NGN",
+            amount: 1868.75,
+            charged_amount: 1868.75,
+            app_fee: 26.17,
+            amount_settled: 1842.58,
+            meta: {
+              kind: "gift",
+              subaccount_split:
+                '{"subaccount":"RS_STORE","transaction_charge":1600,"transaction_charge_type":"flat_subaccount"}',
+            },
+          },
+        },
+      }),
+    });
+    const provider = createFlutterwavePaymentProvider({ secretKey: "sk", webhookHash: "h", fetchImpl });
+    const body = JSON.stringify({ event: "charge.completed", data: { id: 10645454, tx_ref: "ref1" } });
+    const result = await provider.verifyWebhook(body, headers("h"));
+    expect(result).toMatchObject({
+      ok: true,
+      event: {
+        amountKobo: 186_875,
+        processorChargeKobo: 2_617,
+        split: { status: "applied", subaccountCode: "RS_STORE", storeAmountKobo: 160_000 },
+      },
+    });
+  });
+
+  it("reports no split when what settles after fees is below the flat store amount", () => {
+    expect(
+      readFlutterwaveSplit({
+        amount_settled: 1500,
+        meta: { subaccount_split: '{"subaccount":"RS_STORE","transaction_charge":1600,"transaction_charge_type":"flat_subaccount"}' },
+      }),
+    ).toEqual({ status: "not_applied", subaccountCode: "RS_STORE" });
+    expect(readFlutterwaveSplit({ meta: { subaccount_split: "not json" } })).toEqual({ status: "unknown" });
   });
 
   it("rejects an event whose tx_ref does not match the verified transaction", async () => {

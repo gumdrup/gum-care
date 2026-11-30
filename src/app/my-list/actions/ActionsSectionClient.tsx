@@ -314,7 +314,7 @@ function DeliveryOrderCard({
               <p className={styles.hint}>
                 {psOrder.storeName} ·{" "}
                 {formatKobo(psOrder.goodsCreditKobo)} credit ·{" "}
-                {formatKobo(psOrder.deliveryCreditKobo)} delivery credit
+                {formatKobo(psOrder.deliveryCreditKobo)} concierge credit
               </p>
             </div>
             <span
@@ -392,7 +392,7 @@ function DeliveryOrderCard({
 
                   {quote && quote.inRange && quote.shortfallKobo === 0 && (
                     <div role="status" className={styles.bannerSuccess}>
-                      Covered by your delivery credit: ₦0 extra.
+                      Covered by your concierge credit: ₦0 extra.
                     </div>
                   )}
 
@@ -402,11 +402,10 @@ function DeliveryOrderCard({
                         Extra delivery fee: +{formatKobo(quote.shortfallKobo)}
                       </strong>
                       <span>
-                        This drop-off ({quote.distanceKm.toFixed(1)} km) costs{" "}
-                        {formatKobo(quote.deliveryCostKobo)} for delivery plus your{" "}
-                        {formatKobo(psOrder.conciergeFeeKobo)} concierge fee, and your
-                        delivery credit is {formatKobo(quote.deliveryCreditKobo)}. Pay
-                        the difference or send to your saved address.
+                        This drop-off ({quote.distanceKm.toFixed(1)} km) needs{" "}
+                        {formatKobo(quote.dueKobo)} for the shopper and delivery, and
+                        your concierge credit is {formatKobo(quote.deliveryCreditKobo)}.
+                        Pay the difference or send to your saved address.
                       </span>
                     </div>
                   )}

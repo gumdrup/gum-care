@@ -421,7 +421,7 @@ export function BasketSectionClient({
                 </strong>
                 {credit.deliveryKobo > 0 && (
                   <span className={styles.metaLabel}>
-                    + {formatKobo(credit.deliveryKobo)} for delivery
+                    + {formatKobo(credit.deliveryKobo)} concierge credit
                   </span>
                 )}
               </div>

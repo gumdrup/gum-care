@@ -5,15 +5,25 @@
  * Personal Shopper flows can be tried end to end with the fake payment provider.
  *
  *   npm run seed:stores
- *   SEED_MANAGER_EMAIL=you@example.com npm run seed:stores   # sign in to /partner as all three stores
+ *   SEED_MANAGER_EMAIL=you@example.com npm run seed:stores   # sign in to the store app as all three stores
+ *
+ * Without SEED_MANAGER_EMAIL, an existing store keeps its manager and staff emails.
  *
  * Idempotent: stores are matched by slug and products by (store, name), so re-running
  * updates instead of duplicating. Refuses to run with NODE_ENV=production, or against a
  * non-local database, unless you pass --force.
  *
- * The stores skip real onboarding: they are marked active with a fake verified
- * subaccount code (RS_SEED…) that only the fake provider accepts. Bank details are a
- * placeholder, so do not try a bank change on a seeded store.
+ * The stores skip real onboarding (marked active, bank details a placeholder, so do not
+ * try a bank change on a seeded store). Their subaccount depends on the payment setup:
+ *
+ * - PAYMENT_PROVIDER=flutterwave with a TEST secret key (FLWSECK_TEST…): each store gets a
+ *   real Flutterwave test-mode subaccount on one of Flutterwave's test bank accounts, so
+ *   split payments really split. Every other store in the database that still has a
+ *   placeholder code (RS_SEED… or RS_FAKE…, from the fake provider) is moved onto a test
+ *   subaccount too. Re-running reuses the same subaccounts.
+ * - Otherwise: a placeholder code (RS_SEED…) that only the fake provider accepts.
+ *
+ * It never creates subaccounts with a live key.
  */
 import { MongoClient } from "mongodb";
 
@@ -44,6 +54,78 @@ function dbNameFrom(mongoUri) {
 }
 
 const managerOverride = process.env.SEED_MANAGER_EMAIL?.trim().toLowerCase() || null;
+
+// ---- Flutterwave test-mode subaccounts --------------------------------------------------
+
+const flwKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? "";
+const flwBase = (process.env.FLUTTERWAVE_BASE_URL?.trim() || "https://api.flutterwave.com/v3").replace(/\/+$/, "");
+const usesFlutterwave = process.env.PAYMENT_PROVIDER?.trim().toLowerCase() === "flutterwave";
+const flwTestMode = usesFlutterwave && flwKey.startsWith("FLWSECK_TEST");
+if (usesFlutterwave && flwKey && !flwTestMode) {
+  console.error("Refusing to seed: FLUTTERWAVE_SECRET_KEY is not a test key. Seeds never create live subaccounts.");
+  process.exit(1);
+}
+
+// Flutterwave's sandbox test accounts (Access Bank, 044). One per store: Flutterwave allows
+// a single subaccount per bank account.
+const TEST_BANK = { code: "044", name: "Access Bank" };
+const testAccountNumber = (n) => `06900000${String(31 + n).padStart(2, "0")}`;
+
+const PLACEHOLDER_SUBACCOUNT = /^RS_(SEED|FAKE)/;
+
+async function flw(method, path, body) {
+  // The sandbox intermittently answers 5xx: retry a few times before giving up.
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetch(`${flwBase}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${flwKey}`, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000),
+    }).catch((error) => ({ status: 599, json: async () => ({ message: String(error?.message ?? error) }) }));
+    const json = await response.json().catch(() => ({}));
+    if (response.status < 500 || attempt === 4) return { status: response.status, json };
+    await new Promise((r) => setTimeout(r, 1500 * attempt));
+  }
+}
+
+/** Creates (or finds) the test subaccount for one test bank account. */
+async function testSubaccount({ accountNumber, businessName, phone, email }) {
+  const created = await flw("POST", "/subaccounts", {
+    account_bank: TEST_BANK.code,
+    account_number: accountNumber,
+    business_name: businessName,
+    business_mobile: phone,
+    business_email: email,
+    country: "NG",
+    // Default only: every payment overrides it with a flat_subaccount charge.
+    split_type: "percentage",
+    split_value: 0,
+  });
+  if (created.json.status === "success" && created.json.data?.subaccount_id) return created.json.data.subaccount_id;
+  if (/already exists/i.test(created.json.message ?? "")) {
+    const query = new URLSearchParams({ account_bank: TEST_BANK.code, account_number: accountNumber });
+    const found = await flw("GET", `/subaccounts?${query}`);
+    const match = (found.json.data ?? []).find((s) => s.account_number === accountNumber);
+    if (match?.subaccount_id) return match.subaccount_id;
+  }
+  throw new Error(
+    `Flutterwave test subaccount for ${businessName} (${accountNumber}) failed: ${created.json.message ?? created.status}`,
+  );
+}
+
+/** Store fields for a store moved onto a test subaccount. */
+function testSubaccountFields(subaccountCode, accountNumber, businessName) {
+  return {
+    subaccountCode,
+    subaccountStatus: "verified",
+    subaccountFailureReason: null,
+    bankCode: TEST_BANK.code,
+    bankName: TEST_BANK.name,
+    bankLast4: accountNumber.slice(-4),
+    resolvedAccountName: businessName,
+    nameMatch: true,
+  };
+}
 const PHOTO = "/images/care-pack-still-life.webp";
 
 // Same starter categories the app seeds (src/lib/stores/categories.ts).
@@ -149,8 +231,49 @@ async function main() {
   const products = db.collection("store_products");
   const summary = [];
 
+  // Test bank accounts are handed out in order; skip any whose subaccount another store
+  // already uses, so two stores never share one.
+  const usedCodes = new Set(
+    (await stores.find({}, { projection: { subaccountCode: 1 } }).toArray())
+      .map((d) => d.subaccountCode)
+      .filter((c) => typeof c === "string" && !PLACEHOLDER_SUBACCOUNT.test(c)),
+  );
+  let nextTestAccount = 0;
+  async function freshTestSubaccount(businessName, phone, email) {
+    for (; nextTestAccount < 60; nextTestAccount += 1) {
+      const accountNumber = testAccountNumber(nextTestAccount);
+      const code = await testSubaccount({ accountNumber, businessName, phone, email });
+      if (usedCodes.has(code)) continue;
+      usedCodes.add(code);
+      nextTestAccount += 1;
+      return { code, accountNumber };
+    }
+    throw new Error("Ran out of Flutterwave test bank accounts.");
+  }
+
   for (const [index, s] of STORES.entries()) {
     const managerEmail = managerOverride ?? s.email;
+    const existing = await stores.findOne({ slug: s.slug }, { projection: { subaccountCode: 1, bankLast4: 1 } });
+    const hasRealSubaccount =
+      typeof existing?.subaccountCode === "string" && !PLACEHOLDER_SUBACCOUNT.test(existing.subaccountCode);
+    let subaccount;
+    if (flwTestMode && !hasRealSubaccount) {
+      const fresh = await freshTestSubaccount(`${s.name} Ltd`, s.phone, s.email);
+      subaccount = testSubaccountFields(fresh.code, fresh.accountNumber, `${s.name} Ltd`);
+    } else if (hasRealSubaccount) {
+      subaccount = {}; // Keep the subaccount and bank fields it already has.
+    } else {
+      subaccount = {
+        subaccountCode: `RS_SEED${String(index + 1).padStart(3, "0")}`,
+        subaccountStatus: "verified",
+        subaccountFailureReason: null,
+        bankCode: "058",
+        bankName: "GTBank",
+        bankLast4: String(1001 + index).slice(-4),
+        resolvedAccountName: `${s.name} Ltd`,
+        nameMatch: true,
+      };
+    }
     const set = {
       name: s.name,
       branchName: s.branchName,
@@ -163,23 +286,16 @@ async function main() {
       location: { type: "Point", coordinates: [s.lng, s.lat] },
       phone: s.phone,
       whatsappPhone: s.phone,
-      managerEmail,
-      staffEmails: [managerEmail],
-      // Placeholder only: seeded stores never go through subaccount creation.
+      // Re-running keeps whoever manages an existing store; only SEED_MANAGER_EMAIL replaces it.
+      ...(managerOverride ? { managerEmail, staffEmails: [managerEmail] } : {}),
+      // Placeholder only: seeded stores never go through the setup form.
       bankDetailsEncrypted: "seed:placeholder",
-      bankCode: "058",
-      bankName: "GTBank",
-      bankLast4: String(1001 + index).slice(-4),
       maxProductSlotsOverride: null,
       offersDelivery: true,
       maxDeliveryRadiusKm: null,
       status: "active",
       active: true,
-      subaccountCode: `RS_SEED${String(index + 1).padStart(3, "0")}`,
-      subaccountStatus: "verified",
-      subaccountFailureReason: null,
-      resolvedAccountName: `${s.name} Ltd`,
-      nameMatch: true,
+      ...subaccount,
       nameMatchOverride: null,
       pendingBankChange: null,
       setupCompletedAt: now,
@@ -193,6 +309,7 @@ async function main() {
         $set: set,
         $setOnInsert: {
           slug: s.slug,
+          ...(managerOverride ? {} : { managerEmail, staffEmails: [managerEmail] }),
           invitedByEmail: "seed@gumdrup.dev",
           invitedAt: now,
           bankChangedAt: null,
@@ -224,14 +341,44 @@ async function main() {
         { upsert: true },
       );
     }
-    summary.push(`${s.name} (${s.branchName}) · ${s.products.length} products · manager ${managerEmail} · ${storeId}`);
+    summary.push(
+      `${s.name} (${s.branchName}) · ${s.products.length} products · manager ${storeDoc.managerEmail} · ${storeId} · ${storeDoc.subaccountCode}`,
+    );
+  }
+
+  // Every other store still on a placeholder subaccount (e.g. onboarded with the fake
+  // provider) moves onto a test subaccount, so Flutterwave test payments split for it too.
+  const moved = [];
+  if (flwTestMode) {
+    const seedSlugs = STORES.map((s) => s.slug);
+    const placeholders = await stores
+      .find({ slug: { $nin: seedSlugs }, subaccountCode: { $regex: PLACEHOLDER_SUBACCOUNT.source } })
+      .toArray();
+    for (const doc of placeholders) {
+      const businessName = doc.resolvedAccountName || doc.name;
+      const fresh = await freshTestSubaccount(businessName, doc.phone || "+2348010000000", doc.managerEmail);
+      await stores.updateOne(
+        { _id: doc._id },
+        { $set: { ...testSubaccountFields(fresh.code, fresh.accountNumber, businessName), updatedAt: now } },
+      );
+      moved.push(`${doc.name}${doc.branchName ? ` (${doc.branchName})` : ""}: ${doc.subaccountCode} → ${fresh.code}`);
+    }
   }
 
   await client.close();
   console.log("Seeded 3 Gwarinpa stores:");
   for (const line of summary) console.log(`  - ${line}`);
+  if (moved.length) {
+    console.log(`\nMoved ${moved.length} other store(s) from a placeholder onto a Flutterwave test subaccount:`);
+    for (const line of moved) console.log(`  - ${line}`);
+  }
   console.log(
-    "\nTry it: set your recipient address to Gwarinpa, Abuja, create baskets on /my-list, pick these stores, and gift with PAYMENT_PROVIDER=fake.",
+    flwTestMode
+      ? "\nSubaccounts are real Flutterwave test-mode subaccounts, so test payments split to the store."
+      : "\nSubaccounts are placeholders: gift with PAYMENT_PROVIDER=fake (or set a Flutterwave TEST key and re-run).",
+  );
+  console.log(
+    "Try it: set your recipient address to Gwarinpa, Abuja, create baskets on /my-list, and pick these stores.",
   );
 }
 

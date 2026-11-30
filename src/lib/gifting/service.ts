@@ -1328,7 +1328,10 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
         deps.creditsDeps,
       );
     }
-    const deliveryCreditKobo = order.lineBreakdown.conciergeFeeKobo + order.lineBreakdown.deliveryCostKobo;
+    // Delivery credit is only what the store received for delivery: its share of the
+    // concierge fee plus the delivery cost. Gumdrup's concierge cut never reaches the
+    // store, so it is not credit the store owes her.
+    const deliveryCreditKobo = order.lineBreakdown.conciergeStoreShareKobo + order.lineBreakdown.deliveryCostKobo;
     if (deliveryCreditKobo > 0) {
       await recordPaymentCredit(
         {
@@ -1339,7 +1342,7 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
           amountKobo: deliveryCreditKobo,
           orderId,
           basketId: order.basketId,
-          note: "Concierge fee + delivery cost",
+          note: "Store's concierge share + delivery cost",
         },
         deps.creditsDeps,
       );

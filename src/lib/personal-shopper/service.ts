@@ -741,7 +741,7 @@ export async function createPersonalShopperOrderOnSettlement(
     distanceKm,
     paidOrderReference: params.paidOrderReference,
     payerType: params.payerType,
-    feePaidKobo: params.conciergeFeeKobo + params.quotedDeliveryCostKobo,
+    feePaidKobo: params.storeConciergeShareKobo + params.quotedDeliveryCostKobo,
     conciergeFeeKobo: params.conciergeFeeKobo,
     storeConciergeShareKobo: params.storeConciergeShareKobo,
     quotedDeliveryCostKobo: params.quotedDeliveryCostKobo,
@@ -777,6 +777,15 @@ export async function createPersonalShopperOrderOnSettlement(
 // ---------------------------------------------------------------------------
 // Partner side
 // ---------------------------------------------------------------------------
+
+/**
+ * What dispatch takes from her delivery credit: the store's share of the (locked)
+ * concierge fee plus the trip. Matches what was credited at payment, since Gumdrup's
+ * concierge cut is never her credit at the store.
+ */
+function deliveryCreditDueKobo(order: PersonalShopperOrderDocument, deliveryCostKobo: number): number {
+  return order.storeConciergeShareKobo + deliveryCostKobo;
+}
 
 function storeShareOf(doc: PersonalShopperOrderDocument): number {
   return (
@@ -1283,7 +1292,7 @@ export interface DispatchQuoteDto {
   distanceKm: number;
   /** Delivery cost recomputed for this address. */
   deliveryCostKobo: number;
-  /** Concierge fee (locked) + deliveryCostKobo. */
+  /** Store's concierge share (locked) + deliveryCostKobo: what dispatch takes from her delivery credit. */
   dueKobo: number;
   deliveryCreditKobo: number;
   /** What she pays before the store is alerted (0 when credit covers it). */
@@ -1444,7 +1453,7 @@ async function resolveDispatch(
 
   // Concierge fee was locked at payment. Only the trip is recomputed, from the real distance.
   const deliveryCostKobo = inRange ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)) : 0;
-  const dueKobo = order.conciergeFeeKobo + deliveryCostKobo;
+  const dueKobo = deliveryCreditDueKobo(order, deliveryCostKobo);
   const deliveryCreditKobo = await getBalanceKobo(
     { recipientId: ownerUserId, storeId: order.storeId, kind: "delivery" },
     deps.creditsDeps,
@@ -1645,7 +1654,7 @@ export async function completeDeliveryShortfallAndDispatch(
     const updated = await finishDispatch(
       {
         order: order as PersonalShopperOrderDocument & { _id: ObjectId },
-        dueKobo: order.conciergeFeeKobo + pending.deliveryCostKobo,
+        dueKobo: deliveryCreditDueKobo(order, pending.deliveryCostKobo),
         deliveryCostKobo: pending.deliveryCostKobo,
         distanceKm: pending.distanceKm,
         address: {

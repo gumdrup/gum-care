@@ -18,7 +18,17 @@ import {
 } from "@/lib/db/collections";
 import { haversineDistanceKm, slugifyLocationCity } from "@/lib/location/places";
 import type { NotificationChannel } from "@/lib/notifications/channel";
+import type { WhatsAppSender } from "@/lib/notifications/whatsapp";
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
+import { parseAndValidatePhone } from "@/lib/phone/validate";
+import {
+  checkWhatsAppChallenge,
+  createWhatsAppChallenge,
+  deliverWhatsAppCode,
+  newWhatsAppCode,
+  WhatsAppVerifyError,
+} from "@/lib/profile/whatsapp-verify";
+import { createMetaWhatsAppSender } from "@/lib/notifications/whatsapp";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 
 export class StoreServiceError extends Error {
@@ -378,6 +388,9 @@ export interface PartnerStoreServiceDeps {
   notifications?: Pick<NotificationChannel, "sendStoreSetupEmail">;
   /** Public origin used in invite and reminder links. */
   appOrigin?: string;
+  /** WhatsApp verification code delivery (tests stub these). */
+  whatsapp?: WhatsAppSender;
+  generateCode?: () => string;
 }
 
 function repoOf(deps: PartnerStoreServiceDeps): PartnerStoreRepository {
@@ -618,10 +631,25 @@ export const bankAccountSchema = z.object({
   accountNumber: z.string().trim().regex(/^\d{10}$/, "Enter your 10-digit account number."),
 });
 
+/** A valid Nigerian number, normalized to E.164 (same rules as a user's phone). */
+const nigerianPhone = (which: string) =>
+  z
+    .string()
+    .trim()
+    .max(25)
+    .transform((value, ctx) => {
+      const checked = parseAndValidatePhone(value);
+      if (!checked.ok) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${which}: ${checked.message}` });
+        return z.NEVER;
+      }
+      return checked.e164;
+    });
+
 export const completeStoreSetupSchema = z.object({
   address: storeAddressSchema,
-  phone: z.string().trim().min(7, "Enter the store phone number.").max(25),
-  whatsappPhone: z.string().trim().min(7, "Enter a WhatsApp number for delivery alerts.").max(25),
+  phone: nigerianPhone("Store phone"),
+  whatsappPhone: nigerianPhone("WhatsApp number"),
   bank: bankAccountSchema,
   /** The store saw the resolved account name and confirmed it is theirs. */
   confirmedAccountName: z.literal(true, {
@@ -699,6 +727,14 @@ export async function completeStoreSetup(
       "This store is already set up. Use the bank and address forms to change details.",
     );
   }
+  // Same as a user's WhatsApp: the number must be confirmed with the code sent to it.
+  if (existing.whatsappVerifiedPhone !== parsed.whatsappPhone) {
+    throw new StoreServiceError(
+      400,
+      "WHATSAPP_NOT_VERIFIED",
+      "Verify the WhatsApp number with the 6-digit code we send to it before submitting.",
+    );
+  }
   const now = clock(deps);
   const bank = await resolveAndEncrypt(parsed.bank, existing.name, deps);
 
@@ -737,6 +773,78 @@ export async function completeStoreSetup(
   });
 
   return toAdminDto(updated ?? existing, deps);
+}
+
+// ---------------------------------------------------------------------------
+// Store WhatsApp verification (same 6-digit code, expiry and attempts as users)
+// ---------------------------------------------------------------------------
+
+function storeWhatsAppError(error: unknown): never {
+  if (error instanceof WhatsAppVerifyError) {
+    throw new StoreServiceError(error.status, error.code, error.message);
+  }
+  throw error;
+}
+
+/** Sends a 6-digit code to the store's WhatsApp number (any setup-access status). */
+export async function sendStoreWhatsAppCode(
+  storeId: string,
+  rawPhone: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<{ pendingPhone: string; deliveryMode: "whatsapp" | "dev_fallback"; devCode?: string }> {
+  const checked = parseAndValidatePhone(rawPhone);
+  if (!checked.ok) throw new StoreServiceError(400, "INVALID_PHONE", `WhatsApp number: ${checked.message}`);
+  const repo = repoOf(deps);
+  await requireStore(repo, storeId);
+  const now = clock(deps);
+  const code = newWhatsAppCode(deps.generateCode);
+  await repo.update(storeId, { whatsappVerification: createWhatsAppChallenge(checked.e164, code, now), updatedAt: now });
+  try {
+    const sent = await deliverWhatsAppCode(deps.whatsapp ?? createMetaWhatsAppSender(), checked.e164, code);
+    return { pendingPhone: checked.e164, ...sent };
+  } catch (error) {
+    storeWhatsAppError(error);
+  }
+}
+
+/** Confirms the code; the store's WhatsApp number counts as verified from then on. */
+export async function verifyStoreWhatsAppCode(
+  storeId: string,
+  rawCode: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<{ whatsappPhone: string }> {
+  const repo = repoOf(deps);
+  const store = await requireStore(repo, storeId);
+  const now = clock(deps);
+  const challenge = store.whatsappVerification;
+  if (!challenge) {
+    throw new StoreServiceError(400, "NO_ACTIVE_CODE", "Request a WhatsApp verification code first.");
+  }
+  const result = checkWhatsAppChallenge(challenge, rawCode, now);
+  switch (result) {
+    case "invalid_format":
+      throw new StoreServiceError(400, "INVALID_CODE", "Enter the 6-digit verification code from WhatsApp.");
+    case "expired":
+      await repo.update(storeId, { whatsappVerification: null, updatedAt: now });
+      throw new StoreServiceError(400, "CODE_EXPIRED", "That verification code expired. Request a new code.");
+    case "too_many":
+      await repo.update(storeId, { whatsappVerification: null, updatedAt: now });
+      throw new StoreServiceError(400, "TOO_MANY_ATTEMPTS", "Too many incorrect attempts. Request a fresh code.");
+    case "wrong":
+      await repo.update(storeId, {
+        whatsappVerification: { ...challenge, attempts: challenge.attempts + 1 },
+        updatedAt: now,
+      });
+      throw new StoreServiceError(400, "WRONG_CODE", "That 6-digit code is incorrect.");
+    case "ok":
+      await repo.update(storeId, {
+        whatsappVerifiedPhone: challenge.pendingPhone,
+        whatsappVerifiedAt: now,
+        whatsappVerification: null,
+        updatedAt: now,
+      });
+      return { whatsappPhone: challenge.pendingPhone };
+  }
 }
 
 async function createSubaccountFor(

@@ -537,7 +537,8 @@ describe("delivery in the same checkout", () => {
     await f.pay(reference);
     const credits = f.ledger.entries.filter((e) => e.type === "credit");
     expect(credits.map((e) => [e.kind, e.amountKobo]).sort()).toEqual([
-      ["delivery", 500_000],
+      // Store's concierge share ₦1,500 + delivery ₦3,000 (Gumdrup's ₦500 cut is not her credit).
+      ["delivery", 450_000],
       ["goods", 1_200_000],
     ]);
     expect(f.psRepo.orders).toHaveLength(1);
@@ -561,8 +562,9 @@ describe("delivery in the same checkout", () => {
     const dispatched = f.psRepo.orders[0]!;
     expect(dispatched.conciergeFeeKobo).toBe(200_000);
     expect(dispatched.dispatchDeliveryCostKobo).toBe(200_000);
-    expect(dispatched.deliveryCreditSpentKobo).toBe(400_000);
-    // ₦5,000 delivery credit - ₦4,000 spent = ₦1,000 surplus stays as delivery credit.
+    // Store's concierge share ₦1,500 + recomputed delivery ₦2,000.
+    expect(dispatched.deliveryCreditSpentKobo).toBe(350_000);
+    // ₦4,500 delivery credit - ₦3,500 spent = ₦1,000 surplus stays as delivery credit.
     expect(await f.delivery()).toBe(100_000);
     // Delivery credit never paid for goods.
     expect(await f.goods()).toBe(2_000_000);

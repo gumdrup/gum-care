@@ -38,17 +38,35 @@ export interface RedemptionDto {
 export interface StoreReconciliationDto {
   storeId: string;
   storeName: string;
-  /** Sum of store shares settled to the store's subaccount. */
+  /** Sum of store shares settled to the store's subaccount (goods + concierge). */
   giftsSettledKobo: number;
+  /** The goods part of giftsSettledKobo: money customers spend at the till. */
+  goodsSettledKobo: number;
+  /**
+   * The Personal Shopper part of giftsSettledKobo: the store's concierge share plus
+   * delivery (including delivery shortfalls and rider top-ups), paid in advance.
+   */
+  conciergeSettledKobo: number;
   settledPaymentCount: number;
   /** Gumdrup's side of the same payments (service charge + 25% concierge). */
   gumdrupRevenueKobo: number;
   creditIssuedKobo: number;
   creditRedeemedKobo: number;
   creditAdjustedKobo: number;
-  /** What the store still owes customers in credit. */
+  /** Everything the store still owes customers (goods + concierge). */
   outstandingCreditKobo: number;
+  /** Goods credit customers can still spend at the till. */
+  goodsOwedKobo: number;
+  /** Concierge credit: Personal Shopper deliveries paid for but not yet sent. */
+  conciergeOwedKobo: number;
   recentPayments: SettledPaymentDto[];
+}
+
+/** Concierge part of a paid order's store share (store's concierge share + delivery). */
+function conciergeShareOf(order: OrderDocument): number {
+  const b = order.lineBreakdown;
+  if (!b) return 0;
+  return Math.min(order.storeShareKobo, (b.conciergeStoreShareKobo ?? 0) + (b.deliveryCostKobo ?? 0));
 }
 
 export interface ReconciliationRepository {
@@ -115,16 +133,22 @@ export function buildStoreReconciliation(
   const storeId = store._id!.toHexString();
   const storeOrders = orders.filter((o) => o.storeId === storeId);
   const totals = computeStoreLedgerTotals(storeId, entries.filter((e) => e.storeId === storeId));
+  const giftsSettledKobo = storeOrders.reduce((sum, o) => sum + o.storeShareKobo, 0);
+  const conciergeSettledKobo = storeOrders.reduce((sum, o) => sum + conciergeShareOf(o), 0);
   return {
     storeId,
     storeName: formatStoreDisplayName(store.name, store.branchName),
-    giftsSettledKobo: storeOrders.reduce((sum, o) => sum + o.storeShareKobo, 0),
+    giftsSettledKobo,
+    goodsSettledKobo: giftsSettledKobo - conciergeSettledKobo,
+    conciergeSettledKobo,
     settledPaymentCount: storeOrders.length,
     gumdrupRevenueKobo: storeOrders.reduce((sum, o) => sum + (o.totalKobo - o.storeShareKobo), 0),
     creditIssuedKobo: totals.creditedKobo,
     creditRedeemedKobo: totals.redeemedKobo,
     creditAdjustedKobo: totals.adjustedKobo,
     outstandingCreditKobo: totals.outstandingKobo,
+    goodsOwedKobo: totals.outstandingByKind.goods,
+    conciergeOwedKobo: totals.outstandingByKind.delivery,
     recentPayments: storeOrders.slice(0, recentLimit).map(toPayment),
   };
 }

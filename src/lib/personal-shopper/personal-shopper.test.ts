@@ -271,7 +271,8 @@ function fixture() {
           storeId,
           cycleId: pkgId.toHexString(),
           kind: "delivery",
-          amountKobo: 400_000,
+          // Store's concierge share ₦750 + delivery ₦3,000, as settlement credits it.
+          amountKobo: 375_000,
           orderId: "ord-1",
         },
         creditsDeps,
@@ -426,7 +427,7 @@ describe("Personal Shopper partner workflow", () => {
     );
     expect(dispatched.status).toBe("dispatched");
     expect(f.sentWhatsApps.length).toBeGreaterThan(0);
-    // ₦4,000 delivery credit spent: ₦1,000 concierge + ₦3,000 delivery; nothing left over.
+    // ₦3,750 delivery credit spent: ₦750 store concierge share + ₦3,000 delivery; nothing left over.
     expect(await f.delivery()).toBe(0);
 
     const poll = await getPartnerDeliveryAlerts(f.storeId, f.deps);
@@ -502,7 +503,7 @@ describe("Personal Shopper partner workflow", () => {
     await f.paidOrder();
     const overview = await getRecipientActionsOverview("user-zara", f.deps);
     expect(overview.canWalkInRedeem).toBe(true);
-    expect(overview.personalShopperOrders[0]?.deliveryCreditKobo).toBe(400_000);
+    expect(overview.personalShopperOrders[0]?.deliveryCreditKobo).toBe(375_000);
     expect(f.ledger.entries.filter((e) => e.type === "debit")).toHaveLength(0);
   });
 

@@ -56,6 +56,10 @@ export interface AdminFinancialOverviewDto {
   netRevenueKobo: number;
   /** Credit stores still owe customers (all stores, all kinds). */
   outstandingCreditKobo: number;
+  /** The goods part of outstandingCreditKobo: spendable at tills. */
+  goodsCreditOwedKobo: number;
+  /** The concierge part: Personal Shopper deliveries paid for, not yet sent. */
+  conciergeCreditKobo: number;
   avgNetRevenuePerBasketKobo: number;
   avgGrossPerBasketKobo: number;
   recentLedgerRows: FinancialLedgerRowDto[];
@@ -123,8 +127,10 @@ export function computeFinancialOverviewSnapshot(input: {
 
   let openBasketsFundedSumKobo = 0;
   let outstandingCreditKobo = 0;
+  let conciergeCreditKobo = 0;
   for (const entry of input.creditEntries ?? []) {
     outstandingCreditKobo += entry.amountKobo;
+    if (entry.kind === "delivery") conciergeCreditKobo += entry.amountKobo;
     if (entry.kind === "goods" && entry.type === "credit" && openPackageIds.has(entry.cycleId)) {
       openBasketsFundedSumKobo += entry.amountKobo;
     }
@@ -152,6 +158,8 @@ export function computeFinancialOverviewSnapshot(input: {
     processorChargeKobo,
     netRevenueKobo,
     outstandingCreditKobo,
+    goodsCreditOwedKobo: outstandingCreditKobo - conciergeCreditKobo,
+    conciergeCreditKobo,
     avgNetRevenuePerBasketKobo: fundedBasketsCount > 0 ? Math.round(netRevenueKobo / fundedBasketsCount) : 0,
     avgGrossPerBasketKobo: fundedBasketsCount > 0 ? Math.round(grossPaidKobo / fundedBasketsCount) : 0,
     recentLedgerRows: ledgerRows,

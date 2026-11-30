@@ -329,6 +329,11 @@ export interface PartnerStoreDocument {
   location: GeoPoint | null;
   phone: string;
   whatsappPhone: string;
+  /** The WhatsApp number the store confirmed with a 6-digit code (E.164). Setup requires it. */
+  whatsappVerifiedPhone?: string | null;
+  whatsappVerifiedAt?: Date | null;
+  /** Pending 6-digit WhatsApp code, same rules as a user's. */
+  whatsappVerification?: WhatsAppVerificationChallenge | null;
   managerEmail: string;
   /** Normalized lowercase emails allowed to operate /partner for this store. */
   staffEmails: string[];
@@ -724,7 +729,7 @@ export interface PersonalShopperOrderDocument {
   distanceKm: number;
   paidOrderReference: string;
   payerType: OrderPayerType;
-  /** Delivery credit written at payment: concierge fee + quoted delivery cost (integer kobo). */
+  /** Delivery credit written at payment: store concierge share + quoted delivery cost (integer kobo). */
   feePaidKobo: number;
   /** Concierge fee locked at payment from her list total at that time. Never recomputed. */
   conciergeFeeKobo: number;
@@ -734,7 +739,7 @@ export interface PersonalShopperOrderDocument {
   quotedDeliveryCostKobo: number;
   /** Delivery cost recomputed at dispatch from the real distance (integer kobo, null until dispatch). */
   dispatchDeliveryCostKobo: number | null;
-  /** Delivery credit spent at dispatch: concierge fee + dispatch delivery cost (integer kobo). */
+  /** Delivery credit spent at dispatch: store concierge share + dispatch delivery cost (integer kobo). */
   deliveryCreditSpentKobo: number;
   /** Optional receipt-backed rider fare top-up when the actual fare exceeded the delivery cost. */
   riderAdjustment?: RiderFareAdjustmentRecord | null;

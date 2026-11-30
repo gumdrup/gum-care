@@ -38,6 +38,71 @@ function constantTimeMatch(aHex: string, bHex: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
+// ---------------------------------------------------------------------------
+// Shared with store WhatsApp verification (lib/stores/service.ts)
+// ---------------------------------------------------------------------------
+
+export function newWhatsAppCode(generate?: () => string): string {
+  return (generate ?? (() => String(crypto.randomInt(100_000, 1_000_000))))();
+}
+
+export function createWhatsAppChallenge(e164: string, code: string, now: Date): WhatsAppVerificationChallenge {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return {
+    pendingPhone: e164,
+    codeHash: hashCode(code, salt),
+    salt,
+    expiresAt: new Date(now.getTime() + WHATSAPP_CODE_TTL_MS),
+    attempts: 0,
+  };
+}
+
+export type WhatsAppChallengeCheck = "ok" | "invalid_format" | "expired" | "wrong" | "too_many";
+
+/** Checks a typed code against a challenge (does not save anything). */
+export function checkWhatsAppChallenge(
+  challenge: WhatsAppVerificationChallenge,
+  rawCode: string,
+  now: Date,
+): WhatsAppChallengeCheck {
+  const cleaned = rawCode.replace(/\D/g, "");
+  if (cleaned.length !== 6) return "invalid_format";
+  if (now.getTime() > new Date(challenge.expiresAt).getTime()) return "expired";
+  if (constantTimeMatch(hashCode(cleaned, challenge.salt), challenge.codeHash)) return "ok";
+  return challenge.attempts + 1 >= WHATSAPP_MAX_ATTEMPTS ? "too_many" : "wrong";
+}
+
+/**
+ * Sends the 6-digit code on WhatsApp (approved template). Outside production,
+ * with Meta not configured, returns the code so it can be shown on screen.
+ */
+export async function deliverWhatsAppCode(
+  sender: WhatsAppSender,
+  e164: string,
+  code: string,
+): Promise<{ deliveryMode: "whatsapp" | "dev_fallback"; devCode?: string }> {
+  const res = await sender.send({
+    toPhone: e164,
+    templateName: WHATSAPP_TEMPLATES.whatsappVerifyCode,
+    templateParams: [code],
+    templateButtons: [{ index: 0, subType: "url", text: code }],
+    bodyText: `Your Gumdrup WhatsApp verification code is ${code}. It expires in 10 minutes.`,
+  });
+  if (res.sent) return { deliveryMode: "whatsapp" };
+  if (res.reason === "not_configured" && process.env.NODE_ENV !== "production") {
+    return { deliveryMode: "dev_fallback", devCode: code };
+  }
+  const devDetail =
+    process.env.NODE_ENV !== "production" && (res.errorDetail || res.reason)
+      ? ` (Meta API: ${res.errorDetail ?? res.reason})`
+      : "";
+  throw new WhatsAppVerifyError(
+    502,
+    "WHATSAPP_SEND_FAILED",
+    `Could not send WhatsApp code right now. Double-check the number or try again shortly.${devDetail}`,
+  );
+}
+
 export interface WhatsAppVerifyStore {
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   updateWhatsAppFields(

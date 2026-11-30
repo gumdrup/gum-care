@@ -360,6 +360,12 @@ export interface StoreLedgerTotals {
   adjustedKobo: number;
   /** What the store still owes customers: credited - redeemed + adjusted. */
   outstandingKobo: number;
+  /**
+   * The same outstanding amount by kind. `goods` is money she can spend at the till;
+   * `delivery` is "concierge credit": the Personal Shopper service (store's concierge
+   * share + delivery) paid in advance, owed as a delivery rather than as money.
+   */
+  outstandingByKind: Record<StoreCreditKind, number>;
 }
 
 export function computeStoreLedgerTotals(
@@ -369,10 +375,13 @@ export function computeStoreLedgerTotals(
   let creditedKobo = 0;
   let redeemedKobo = 0;
   let adjustedKobo = 0;
+  const outstandingByKind: Record<StoreCreditKind, number> = { goods: 0, delivery: 0 };
   for (const e of entries) {
     if (e.type === "credit") creditedKobo += e.amountKobo;
     else if (e.type === "debit") redeemedKobo += -e.amountKobo;
     else if (e.type === "adjustment") adjustedKobo += e.amountKobo;
+    else continue;
+    outstandingByKind[e.kind] += e.amountKobo;
   }
   return {
     storeId,
@@ -380,5 +389,6 @@ export function computeStoreLedgerTotals(
     redeemedKobo,
     adjustedKobo,
     outstandingKobo: creditedKobo - redeemedKobo + adjustedKobo,
+    outstandingByKind,
   };
 }
