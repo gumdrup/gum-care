@@ -146,10 +146,6 @@ export default async function MyListPage({
               <h1 className={styles.pageTitle}>
                 Create your <em>Gumdrup</em> basket
               </h1>
-              <p className={styles.pageSubtitle}>
-                Claim your link, enter your location and build your care
-                basket..
-              </p>
             </div>
 
             <GuestOnboardingFlow
@@ -191,7 +187,9 @@ export default async function MyListPage({
   const catalogueStoreIds = Array.from(
     new Set([
       ...nearbyResult.stores.map((s) => s.id),
-      ...profile.baskets.map((b) => b.storeId).filter((id): id is string => Boolean(id)),
+      ...profile.baskets
+        .map((b) => b.storeId)
+        .filter((id): id is string => Boolean(id)),
     ]),
   );
   const approvedStoreProducts =

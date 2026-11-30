@@ -606,10 +606,7 @@ export function GuestOnboardingFlow({
                     role="status"
                     aria-live="polite"
                   >
-                    <span
-                      className={styles.nearbySpinner}
-                      aria-hidden="true"
-                    />
+                    <span className={styles.nearbySpinner} aria-hidden="true" />
                     <span>
                       Finding partner stores near {selectedLocation.area}…
                     </span>
@@ -862,8 +859,8 @@ export function GuestOnboardingFlow({
           ) : fallbackCityItems.length > 0 ? (
             <div className={styles.basketEmptyState}>
               <p className={styles.hint}>
-                Tap below to pick care items available in {selectedLocation.city}
-                .
+                Tap below to pick care items available in{" "}
+                {selectedLocation.city}.
               </p>
               <button
                 type="button"
@@ -1008,11 +1005,7 @@ export function GuestOnboardingFlow({
 
       {step === "cycle" && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Your private cycle</h2>
-          <p className={styles.hint}>
-            Private to you. Givers see only your gifting deadline — never your
-            period dates.
-          </p>
+          <h2 className={styles.cardTitle}>Your cycle (private to you)</h2>
 
           <form onSubmit={handleCycleNext} className={styles.form}>
             <div className={styles.grid}>
@@ -1113,19 +1106,11 @@ export function GuestOnboardingFlow({
 
       {step === "details" && selectedLocation && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>
-            Your private phone &amp; delivery note
-          </h2>
-          <p className={styles.hint}>
-            These stay strictly private. Givers see only your area (
-            {selectedLocation.area}) — never your street address or phone
-            number.
-          </p>
+          <h2 className={styles.cardTitle}>Your details</h2>
 
           <div className={styles.locationSummaryBar}>
             <span>
-              <strong>Private location:</strong>{" "}
-              {selectedLocation.formattedAddress}
+              <strong>Location:</strong> {selectedLocation.formattedAddress}
             </span>
             <button
               type="button"
@@ -1139,7 +1124,7 @@ export function GuestOnboardingFlow({
           <form onSubmit={handleDetailsNext} className={styles.form}>
             <div className={styles.field}>
               <label htmlFor="guest-phone" className={styles.label}>
-                Phone number (private)
+                Phone number
               </label>
               <PhoneInput
                 id="guest-phone"
@@ -1150,9 +1135,7 @@ export function GuestOnboardingFlow({
                 onChange={setPhone}
               />
               <span className={styles.fieldHint}>
-                Used only to coordinate Personal Shopper delivery (if booked) —
-                never shown to givers. You can delete your data anytime from
-                History.
+                Used only to coordinate delivery (if booked)
               </span>
             </div>
 
@@ -1210,8 +1193,8 @@ export function GuestOnboardingFlow({
           </h2>
           <p className={styles.hint}>
             {basketFundingMode === "me"
-              ? "Everything is set — sign up below to save your private basket and schedule."
-              : "Everything is set — sign up below to save your list and share your link."}
+              ? "Everything is set — Sign up to save your basket."
+              : "Everything is set — Sign up to save your list."}
           </p>
 
           <dl className={styles.summaryStrip}>
