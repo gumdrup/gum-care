@@ -5,12 +5,21 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BasketFundingMode } from "@/lib/db/collections";
-import type { ProfileSummaryForOwner } from "@/lib/profile/service";
 import { formatKobo } from "@/lib/money";
+import type { OwnerBasketSummary, ProfileSummaryForOwner } from "@/lib/profile/service";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
 import { StoreBasketBrowser } from "./StoreBasketBrowser";
-import { saveBasketFundingAction, saveWishlistAction, selectListStoreAction } from "./actions";
+import {
+  createBasketAction,
+  deleteBasketAction,
+  moveBasketAction,
+  saveBasketFundingAction,
+  saveWishlistAction,
+  setBasketClosedAction,
+  setBasketStoreAction,
+  updateBasketAction,
+} from "./actions";
 import styles from "./my-list.module.css";
 
 interface BasketSectionClientProps {
@@ -20,106 +29,49 @@ interface BasketSectionClientProps {
   initialExtraSelectedProducts?: OwnerCatalogueItem[];
   initialNearbyStores?: NearbyPartnerStoreDto[];
   itemsPerListCap: number;
+  maxBaskets: number;
 }
 
-function buildSelectedMapFromProfile(
-  profile: ProfileSummaryForOwner,
-): Record<string, string | null> {
-  const map: Record<string, string | null> = {};
+type Selection = Record<string, string | null>;
+
+function selectionFor(profile: ProfileSummaryForOwner, basketId: string): { map: Selection; qty: Record<string, number> } {
+  const map: Selection = {};
+  const qty: Record<string, number> = {};
   for (const entry of profile.selectedItems ?? []) {
+    if (entry.basketId !== basketId) continue;
     map[entry.productId] = entry.brandId ?? null;
+    qty[entry.productId] = entry.quantity ?? 1;
   }
-  if (Object.keys(map).length === 0) {
-    for (const id of profile.selectedProductIds) {
-      map[id] = null;
-    }
-  }
-  return map;
-}
-
-function buildQuantityMapFromProfile(
-  profile: ProfileSummaryForOwner,
-): Record<string, number> {
-  const map: Record<string, number> = {};
-  for (const entry of profile.selectedItems ?? []) {
-    map[entry.productId] = entry.quantity ?? 1;
-  }
-  return map;
+  return { map, qty };
 }
 
 export function BasketSectionClient({
   initialProfile,
-  initialCityCatalogue,
   initialStoreProducts,
   initialExtraSelectedProducts = [],
   initialNearbyStores = [],
   itemsPerListCap,
+  maxBaskets,
 }: BasketSectionClientProps) {
   const router = useRouter();
-  const [profile, setProfile] =
-    useState<ProfileSummaryForOwner>(initialProfile);
+  const [profile, setProfile] = useState<ProfileSummaryForOwner>(initialProfile);
   const [isPending, startTransition] = useTransition();
   const saveSeqRef = useRef(0);
 
-  const [selectedMap, setSelectedMap] = useState<Record<string, string | null>>(
-    () => buildSelectedMapFromProfile(initialProfile),
-  );
-  const [quantityMap, setQuantityMap] = useState<Record<string, number>>(() =>
-    buildQuantityMapFromProfile(initialProfile),
-  );
-
-  // Full-screen "Add items" modal state (edits in a draft until "Save basket")
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [draftSelectedMap, setDraftSelectedMap] = useState<
-    Record<string, string | null>
-  >({});
-  const [draftQuantityMap, setDraftQuantityMap] = useState<
-    Record<string, number>
-  >({});
-  const [modalError, setModalError] = useState<string | null>(null);
-
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [storeDraftId, setStoreDraftId] = useState<string>(initialProfile.listStoreId ?? "");
-  const [pendingDrop, setPendingDrop] = useState<{ storeId: string; storeName: string; droppedNames: string[] } | null>(null);
 
-  // Her list is pinned to one store: only that store's products can go on it.
-  const listStoreId = profile.listStoreId;
-  const pinnedStoreProducts = useMemo(
-    () => initialStoreProducts.filter((p) => p.storeId === listStoreId),
-    [initialStoreProducts, listStoreId],
-  );
-  const pinnedStores = useMemo(
-    () => initialNearbyStores.filter((st) => st.id === listStoreId),
-    [initialNearbyStores, listStoreId],
-  );
+  const [newBasketName, setNewBasketName] = useState("");
+  const [storeDrafts, setStoreDrafts] = useState<Record<string, string>>({});
+  const [pendingDrop, setPendingDrop] = useState<{ basketId: string; storeId: string; storeName: string; droppedNames: string[] } | null>(null);
+  const [editing, setEditing] = useState<{ basketId: string; name: string; slug: string } | null>(null);
 
-  function chooseStore(storeId: string, confirmDropUnstocked = false) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    startTransition(async () => {
-      const res = await selectListStoreAction({ storeId, confirmDropUnstocked });
-      if (!res.ok) {
-        setErrorMessage(res.error);
-        setStoreDraftId(profile.listStoreId ?? "");
-        return;
-      }
-      if (res.result.status === "confirm_drop") {
-        setPendingDrop(res.result);
-        return;
-      }
-      setPendingDrop(null);
-      setProfile(res.profile);
-      setSelectedMap(buildSelectedMapFromProfile(res.profile));
-      setQuantityMap(buildQuantityMapFromProfile(res.profile));
-      setSuccessMessage(
-        res.result.droppedNames.length > 0
-          ? `Your list now uses ${res.result.storeName}. Removed: ${res.result.droppedNames.join(", ")}.`
-          : `Your list now uses ${res.result.storeName}.`,
-      );
-      router.refresh();
-    });
-  }
+  // Add-items modal for one basket at a time (edits a draft until "Save basket").
+  const [activeBasketId, setActiveBasketId] = useState<string | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [draftSelectedMap, setDraftSelectedMap] = useState<Selection>({});
+  const [draftQuantityMap, setDraftQuantityMap] = useState<Record<string, number>>({});
+  const [modalError, setModalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!addModalOpen) return;
@@ -138,78 +90,118 @@ export function BasketSectionClient({
     };
   }, [addModalOpen, isPending]);
 
-  const selectedIds = Object.keys(selectedMap);
+  const baskets = useMemo(() => [...profile.baskets].sort((a, b) => a.priority - b.priority), [profile.baskets]);
+  const openBasketCount = baskets.filter((b) => b.status !== "closed").length;
+  const activeBasket = baskets.find((b) => b.id === activeBasketId) ?? null;
   const draftSelectedIds = Object.keys(draftSelectedMap);
 
-  const allKnownItemsById = useMemo(() => {
+  const itemsById = useMemo(() => {
     const map = new Map<string, OwnerCatalogueItem>();
-    for (const item of initialCityCatalogue) {
-      map.set(item.id, item);
-    }
-    for (const item of initialExtraSelectedProducts) {
-      map.set(item.id, item);
-    }
-    for (const item of initialStoreProducts) {
-      map.set(item.id, item);
-    }
+    for (const item of initialExtraSelectedProducts) map.set(item.id, item);
+    for (const item of initialStoreProducts) map.set(item.id, item);
     return map;
-  }, [initialCityCatalogue, initialExtraSelectedProducts, initialStoreProducts]);
+  }, [initialExtraSelectedProducts, initialStoreProducts]);
 
-  const savedStoreMetaByProduct = useMemo(() => {
-    const map = new Map<
-      string,
-      { storeId: string | null; storeName: string | null }
-    >();
-    for (const entry of profile.selectedItems ?? []) {
-      map.set(entry.productId, {
-        storeId: entry.storeId ?? null,
-        storeName: entry.storeName ?? null,
-      });
-    }
-    return map;
-  }, [profile.selectedItems]);
+  const activeStoreProducts = useMemo(
+    () => initialStoreProducts.filter((p) => activeBasket && p.storeId === activeBasket.storeId),
+    [initialStoreProducts, activeBasket],
+  );
+  const activeStores = useMemo(
+    () => initialNearbyStores.filter((st) => activeBasket && st.id === activeBasket.storeId),
+    [initialNearbyStores, activeBasket],
+  );
 
-  const savedStoreByProduct = useMemo(() => {
-    const map: Record<string, string | null> = {};
-    for (const [productId, meta] of savedStoreMetaByProduct.entries()) {
-      map[productId] = meta.storeId;
-    }
-    return map;
-  }, [savedStoreMetaByProduct]);
-
-  const currentBasketItems = useMemo<OwnerCatalogueItem[]>(() => {
-    const items: OwnerCatalogueItem[] = [];
-    for (const productId of selectedIds) {
-      const found = allKnownItemsById.get(productId);
-      if (found) {
-        items.push(found);
-      }
-    }
-    return items;
-  }, [allKnownItemsById, selectedIds]);
-
-  function buildSelectionsPayload(
-    map: Record<string, string | null>,
-    qtyMap: Record<string, number>,
+  function run<T>(
+    task: () => Promise<{ ok: true; value: T; profile: ProfileSummaryForOwner } | { ok: false; error: string }>,
+    onOk: (value: T) => string | null,
   ) {
-    return Object.entries(map).map(([productId, brandId]) => {
-      const known = allKnownItemsById.get(productId);
-      const saved = savedStoreMetaByProduct.get(productId);
-      return {
-        productId,
-        quantity: qtyMap[productId] ?? 1,
-        brandId,
-        storeId: known?.storeId ?? saved?.storeId ?? null,
-        storeName: known?.storeName ?? saved?.storeName ?? null,
-      };
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    startTransition(async () => {
+      const res = await task();
+      if (!res.ok) {
+        setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setSuccessMessage(onOk(res.value));
+      router.refresh();
     });
   }
 
-  function openAddItemsModal() {
+  function addBasket() {
+    const name = newBasketName.trim();
+    if (!name) return;
+    run(() => createBasketAction({ name }), () => {
+      setNewBasketName("");
+      return `Added "${name}". Now pick its store.`;
+    });
+  }
+
+  function chooseStore(basket: OwnerBasketSummary, storeId: string, confirmDropUnstocked = false) {
+    run(
+      () => setBasketStoreAction({ basketId: basket.id, storeId, confirmDropUnstocked }),
+      (result) => {
+        if (result.status === "confirm_drop") {
+          setPendingDrop({ basketId: basket.id, storeId, storeName: result.storeName, droppedNames: result.droppedNames });
+          return null;
+        }
+        setPendingDrop(null);
+        return result.droppedNames.length > 0
+          ? `${basket.name} now uses ${result.basket.storeName}. Removed: ${result.droppedNames.join(", ")}.`
+          : `${basket.name} now uses ${result.basket.storeName}.`;
+      },
+    );
+  }
+
+  function saveEdit() {
+    if (!editing) return;
+    const basket = baskets.find((b) => b.id === editing.basketId);
+    run(
+      () =>
+        updateBasketAction({
+          basketId: editing.basketId,
+          name: editing.name,
+          ...(basket && !basket.slugLocked ? { slug: editing.slug } : {}),
+        }),
+      () => {
+        setEditing(null);
+        return "Saved.";
+      },
+    );
+  }
+
+  function persistItems(basketId: string, map: Selection, qty: Record<string, number>, message: string) {
+    const seq = ++saveSeqRef.current;
+    const selections = Object.entries(map).map(([productId, brandId]) => ({
+      basketId,
+      productId,
+      quantity: qty[productId] ?? 1,
+      brandId,
+    }));
     setErrorMessage(null);
+    setSuccessMessage(null);
+    startTransition(async () => {
+      const res = await saveWishlistAction(basketId, selections);
+      if (seq !== saveSeqRef.current) return;
+      if (!res.ok) {
+        if (addModalOpen) setModalError(res.error);
+        else setErrorMessage(res.error);
+        return;
+      }
+      setProfile(res.profile);
+      setAddModalOpen(false);
+      setSuccessMessage(message);
+      router.refresh();
+    });
+  }
+
+  function openAddItemsModal(basket: OwnerBasketSummary) {
+    const { map, qty } = selectionFor(profile, basket.id);
+    setActiveBasketId(basket.id);
+    setDraftSelectedMap(map);
+    setDraftQuantityMap(qty);
     setModalError(null);
-    setDraftSelectedMap({ ...selectedMap });
-    setDraftQuantityMap({ ...quantityMap });
     setAddModalOpen(true);
   }
 
@@ -219,59 +211,10 @@ export function BasketSectionClient({
     setModalError(null);
   }
 
-  function persistInlineBasketChange(
-    nextMap: Record<string, string | null>,
-    nextQtyMap: Record<string, number>,
-    prevMap: Record<string, string | null>,
-    prevQtyMap: Record<string, number>,
-  ) {
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    setSelectedMap(nextMap);
-    setQuantityMap(nextQtyMap);
-
-    const seq = ++saveSeqRef.current;
-    const selections = buildSelectionsPayload(nextMap, nextQtyMap);
-    startTransition(async () => {
-      const res = await saveWishlistAction(selections);
-      if (seq !== saveSeqRef.current) return;
-      if (!res.ok) {
-        setSelectedMap(prevMap);
-        setQuantityMap(prevQtyMap);
-        setErrorMessage(res.error);
-        return;
-      }
-      setProfile(res.profile);
-      setSelectedMap(buildSelectedMapFromProfile(res.profile));
-      setQuantityMap(buildQuantityMapFromProfile(res.profile));
-      setSuccessMessage("Updated your care basket.");
-      router.refresh();
-    });
-  }
-
   function handleSaveFromModal() {
+    if (!activeBasket) return;
     setModalError(null);
-    setErrorMessage(null);
-    setSuccessMessage(null);
-    const seq = ++saveSeqRef.current;
-    const selections = buildSelectionsPayload(
-      draftSelectedMap,
-      draftQuantityMap,
-    );
-    startTransition(async () => {
-      const res = await saveWishlistAction(selections);
-      if (seq !== saveSeqRef.current) return;
-      if (!res.ok) {
-        setModalError(res.error);
-        return;
-      }
-      setProfile(res.profile);
-      setSelectedMap(buildSelectedMapFromProfile(res.profile));
-      setQuantityMap(buildQuantityMapFromProfile(res.profile));
-      setAddModalOpen(false);
-      setSuccessMessage("Saved your care basket.");
-      router.refresh();
-    });
+    persistItems(activeBasket.id, draftSelectedMap, draftQuantityMap, `Saved ${activeBasket.name}.`);
   }
 
   function handleFundingChange(
@@ -309,6 +252,8 @@ export function BasketSectionClient({
       router.refresh();
     });
   }
+
+  const usedStoreIds = new Set(baskets.map((b) => b.storeId).filter(Boolean) as string[]);
 
   return (
     <div className={styles.stack}>
@@ -435,78 +380,6 @@ export function BasketSectionClient({
         </section>
       )}
 
-      {profile.city && !profile.waitlistedCity && (
-        <section className={styles.card} aria-labelledby="list-store-heading">
-          <h2 id="list-store-heading" className={styles.cardTitle}>
-            Your store
-          </h2>
-          <p className={styles.hint}>
-            {profile.listStoreName
-              ? `Gifts for your list are paid to ${profile.listStoreName}, and you redeem them there. You can change store until someone pays for a gift this cycle.`
-              : "Pick the store your list comes from. Friends' gifts are paid to that store, and you redeem them there."}
-          </p>
-          {initialNearbyStores.length === 0 ? (
-            <p className={styles.hint}>
-              No Gumdrup stores are live near {profile.location?.area ?? profile.city} yet.{" "}
-              <Link href="/my-list/location">Request your favourite store</Link>.
-            </p>
-          ) : (
-            <div className={styles.rowActions}>
-              <select
-                className={styles.input}
-                aria-label="Choose your store"
-                value={storeDraftId}
-                disabled={isPending}
-                onChange={(e) => setStoreDraftId(e.target.value)}
-              >
-                <option value="">Choose a store</option>
-                {initialNearbyStores.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.displayName} · {st.distanceKm.toFixed(1)} km
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className={styles.primaryButton}
-                disabled={isPending || !storeDraftId || storeDraftId === profile.listStoreId}
-                onClick={() => chooseStore(storeDraftId)}
-              >
-                {profile.listStoreId ? "Change store" : "Use this store"}
-              </button>
-            </div>
-          )}
-          {pendingDrop && (
-            <div role="alert" className={styles.bannerWarning}>
-              <p>
-                {pendingDrop.storeName} does not stock: {pendingDrop.droppedNames.join(", ")}. These
-                will be removed from your list.
-              </p>
-              <div className={styles.rowActions}>
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  disabled={isPending}
-                  onClick={() => chooseStore(pendingDrop.storeId, true)}
-                >
-                  Switch and remove them
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() => {
-                    setPendingDrop(null);
-                    setStoreDraftId(profile.listStoreId ?? "");
-                  }}
-                >
-                  Keep my store
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
       {profile.waitlistedCity ? (
         <section className={styles.waitlistCard} aria-label="City waitlist">
           <span className={styles.badgeWarning}>City waitlist</span>
@@ -534,81 +407,241 @@ export function BasketSectionClient({
           </Link>
         </section>
       ) : (
-        <section className={styles.card} aria-labelledby="list-builder-step">
-          <div className={styles.listHeader}>
-            <div>
-              <h2 id="list-builder-step" className={styles.cardTitle}>
-                Items in your basket ({selectedIds.length} / {itemsPerListCap})
-              </h2>
-              <p className={styles.hint}>
-                {currentBasketItems.length > 0
-                  ? `Every item in your basket at ${profile.listStoreName ?? "your store"}. Tap an item to remove it or adjust quantity.`
-                  : profile.listStoreId
-                    ? `Your basket is empty. Add items from ${profile.listStoreName ?? "your store"}.`
-                    : "Pick your store above, then add items from it."}
-              </p>
+        <>
+          <section className={styles.card} aria-labelledby="baskets-heading">
+            <div className={styles.listHeader}>
+              <div>
+                <h2 id="baskets-heading" className={styles.cardTitle}>
+                  Your baskets ({openBasketCount} / {maxBaskets})
+                </h2>
+                <p className={styles.hint}>
+                  Make a basket for each kind of care (for example Period care, Skincare,
+                  Hair), each from one store. Friends gift one basket at a time, and the
+                  money goes straight to that basket&apos;s store.
+                </p>
+              </div>
             </div>
-            <button
-              type="button"
-              className={styles.primaryButton}
-              disabled={isPending || !listStoreId}
-              onClick={openAddItemsModal}
-            >
-              Add items
-            </button>
-          </div>
+            {openBasketCount < maxBaskets ? (
+              <div className={styles.rowActions}>
+                <input
+                  className={styles.input}
+                  aria-label="New basket name"
+                  placeholder="New basket name, e.g. Skincare"
+                  maxLength={40}
+                  value={newBasketName}
+                  onChange={(e) => setNewBasketName(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={isPending || !newBasketName.trim()}
+                  onClick={addBasket}
+                >
+                  Add basket
+                </button>
+              </div>
+            ) : (
+              <p className={styles.hint}>You have the maximum of {maxBaskets} baskets.</p>
+            )}
+          </section>
 
-          {currentBasketItems.length > 0 ? (
-            <BasketItemGrid
-              items={currentBasketItems}
-              cityName={profile.city}
-              selectedMap={selectedMap}
-              quantityMap={quantityMap}
-              lockedPaidIds={profile.lockedPaidProductIds}
-              maxItems={itemsPerListCap}
-              onChange={(nextMap) => {
-                const nextQty: Record<string, number> = {};
-                for (const id of Object.keys(nextMap)) {
-                  nextQty[id] = quantityMap[id] ?? 1;
-                }
-                persistInlineBasketChange(
-                  nextMap,
-                  nextQty,
-                  selectedMap,
-                  quantityMap,
-                );
-              }}
-              onQuantityChange={(productId, nextQtyVal) => {
-                const nextQty = {
-                  ...quantityMap,
-                  [productId]: nextQtyVal,
-                };
-                persistInlineBasketChange(
-                  selectedMap,
-                  nextQty,
-                  selectedMap,
-                  quantityMap,
-                );
-              }}
-              onLimitError={(msg) => setErrorMessage(msg)}
-            />
-          ) : (
-            <div className={styles.basketEmptyState}>
-              <p className={styles.hint}>
-                No items in your basket yet. Browse your store and pick the
-                care items you want for this cycle.
-              </p>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                disabled={isPending || !listStoreId}
-                onClick={openAddItemsModal}
-              >
-                Browse your store
-              </button>
-            </div>
-          )}
-        </section>
+          {baskets.map((basket, index) => {
+            const items = Object.keys(selectionFor(profile, basket.id).map)
+              .map((id) => itemsById.get(id))
+              .filter((item): item is OwnerCatalogueItem => Boolean(item));
+            const { map, qty } = selectionFor(profile, basket.id);
+            const storeChoices = initialNearbyStores.filter((st) => st.id === basket.storeId || !usedStoreIds.has(st.id));
+            const isEditing = editing?.basketId === basket.id;
+            const closed = basket.status === "closed";
+            return (
+              <section key={basket.id} className={styles.card} aria-label={basket.name}>
+                <div className={styles.listHeader}>
+                  <div>
+                    <h2 className={styles.cardTitle}>
+                      {index + 1}. {basket.name}
+                      {closed ? " (closed)" : ""}
+                    </h2>
+                    <p className={styles.hint}>
+                      {basket.storeName ?? "No store yet"}
+                      {profile.username ? ` · gumdrup.com/${profile.username}/${basket.slug}` : ""}
+                      {basket.storeLocked ? " · store locked this cycle" : ""}
+                    </p>
+                  </div>
+                  <div className={styles.rowActions}>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      aria-label={`Move ${basket.name} up`}
+                      disabled={isPending || index === 0}
+                      onClick={() => run(() => moveBasketAction({ basketId: basket.id, direction: "up" }), () => null)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      aria-label={`Move ${basket.name} down`}
+                      disabled={isPending || index === baskets.length - 1}
+                      onClick={() => run(() => moveBasketAction({ basketId: basket.id, direction: "down" }), () => null)}
+                    >
+                      ↓
+                    </button>
+                  </div>
+                </div>
+
+                {isEditing ? (
+                  <div className={styles.form}>
+                    <input
+                      className={styles.input}
+                      aria-label="Basket name"
+                      maxLength={40}
+                      value={editing.name}
+                      onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                    />
+                    <input
+                      className={styles.input}
+                      aria-label="Basket link"
+                      disabled={basket.slugLocked}
+                      value={editing.slug}
+                      onChange={(e) => setEditing({ ...editing, slug: e.target.value })}
+                    />
+                    {basket.slugLocked && (
+                      <p className={styles.hint}>The link is fixed now that someone has gifted to this basket.</p>
+                    )}
+                    <div className={styles.rowActions}>
+                      <button type="button" className={styles.primaryButton} disabled={isPending} onClick={saveEdit}>
+                        Save
+                      </button>
+                      <button type="button" className={styles.secondaryButton} onClick={() => setEditing(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {!closed && (
+                  <div className={styles.rowActions}>
+                    <select
+                      className={styles.input}
+                      aria-label={`Store for ${basket.name}`}
+                      value={storeDrafts[basket.id] ?? basket.storeId ?? ""}
+                      disabled={isPending || basket.storeLocked}
+                      onChange={(e) => setStoreDrafts((prev) => ({ ...prev, [basket.id]: e.target.value }))}
+                    >
+                      <option value="">Choose a store</option>
+                      {storeChoices.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {st.displayName} · {st.distanceKm.toFixed(1)} km
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={
+                        isPending ||
+                        basket.storeLocked ||
+                        !storeDrafts[basket.id] ||
+                        storeDrafts[basket.id] === basket.storeId
+                      }
+                      onClick={() => chooseStore(basket, storeDrafts[basket.id]!)}
+                    >
+                      {basket.storeId ? "Change store" : "Use this store"}
+                    </button>
+                  </div>
+                )}
+
+                {pendingDrop?.basketId === basket.id && (
+                  <div role="alert" className={styles.bannerWarning}>
+                    <p>
+                      {pendingDrop.storeName} does not stock: {pendingDrop.droppedNames.join(", ")}. These will be
+                      removed from {basket.name}.
+                    </p>
+                    <div className={styles.rowActions}>
+                      <button
+                        type="button"
+                        className={styles.primaryButton}
+                        disabled={isPending}
+                        onClick={() => chooseStore(basket, pendingDrop.storeId, true)}
+                      >
+                        Switch and remove them
+                      </button>
+                      <button type="button" className={styles.secondaryButton} onClick={() => setPendingDrop(null)}>
+                        Keep current store
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {items.length > 0 ? (
+                  <BasketItemGrid
+                    items={items}
+                    cityName={profile.city ?? ""}
+                    selectedMap={map}
+                    quantityMap={qty}
+                    lockedPaidIds={profile.lockedPaidProductIds}
+                    maxItems={itemsPerListCap}
+                    hideStorePill
+                    onChange={(nextMap) => {
+                      const nextQty: Record<string, number> = {};
+                      for (const id of Object.keys(nextMap)) nextQty[id] = qty[id] ?? 1;
+                      persistItems(basket.id, nextMap, nextQty, `Updated ${basket.name}.`);
+                    }}
+                    onQuantityChange={(productId, nextQtyVal) =>
+                      persistItems(basket.id, map, { ...qty, [productId]: nextQtyVal }, `Updated ${basket.name}.`)
+                    }
+                    onLimitError={(msg) => setErrorMessage(msg)}
+                  />
+                ) : (
+                  <p className={styles.hint}>
+                    {basket.storeId ? `No items yet. Add some from ${basket.storeName}.` : "Pick a store, then add items from it."}
+                  </p>
+                )}
+
+                <div className={styles.rowActions}>
+                  {!closed && (
+                    <button
+                      type="button"
+                      className={styles.primaryButton}
+                      disabled={isPending || !basket.storeId}
+                      onClick={() => openAddItemsModal(basket)}
+                    >
+                      Add items
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() => setEditing({ basketId: basket.id, name: basket.name, slug: basket.slug })}
+                  >
+                    Rename
+                  </button>
+                  {basket.hasPaidGifts ? (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={isPending}
+                      onClick={() =>
+                        run(() => setBasketClosedAction(basket.id, !closed), () => (closed ? `Reopened ${basket.name}.` : `Closed ${basket.name}.`))
+                      }
+                    >
+                      {closed ? "Reopen" : "Close basket"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      disabled={isPending}
+                      onClick={() => run(() => deleteBasketAction(basket.id), () => `Deleted ${basket.name}.`)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </>
       )}
 
       {addModalOpen &&
@@ -631,8 +664,8 @@ export function BasketSectionClient({
                     Add items
                   </h2>
                   <span className={styles.basketModalMeta}>
-                    {draftSelectedIds.length} / {itemsPerListCap} selected
-                    {` · ${profile.listStoreName ?? profile.city}`}
+                    {activeBasket?.name ?? "Basket"} · {draftSelectedIds.length} / {itemsPerListCap} selected
+                    {` · ${activeBasket?.storeName ?? profile.city}`}
                   </span>
                 </div>
                 <button
@@ -657,13 +690,12 @@ export function BasketSectionClient({
 
                 <div className={styles.card}>
                   <StoreBasketBrowser
-                    storeProducts={pinnedStoreProducts}
-                    nearbyStores={pinnedStores}
-                    initialStoreId={listStoreId}
+                    storeProducts={activeStoreProducts}
+                    nearbyStores={activeStores}
+                    initialStoreId={activeBasket?.storeId ?? null}
                     cityName={profile.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}
-                    savedStoreByProduct={savedStoreByProduct}
                     lockedPaidIds={profile.lockedPaidProductIds}
                     maxItems={itemsPerListCap}
                     toastAboveFooter
@@ -688,7 +720,7 @@ export function BasketSectionClient({
                     onLimitError={(msg) => setModalError(msg)}
                     emptyState={
                       <p className={styles.hint}>
-                        {profile.listStoreName ?? "Your store"} has no live
+                        {activeBasket?.storeName ?? "This store"} has no live
                         products yet. Visit{" "}
                         <Link
                           href="/my-list/location"
@@ -708,7 +740,7 @@ export function BasketSectionClient({
               <div className={styles.basketModalFooterInner}>
                 <span className={styles.basketModalFooterCount}>
                   {draftSelectedIds.length} / {itemsPerListCap} item
-                  {draftSelectedIds.length === 1 ? "" : "s"} in basket
+                  {draftSelectedIds.length === 1 ? "" : "s"} in {activeBasket?.name ?? "basket"}
                 </span>
                 <button
                   type="button"

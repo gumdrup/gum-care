@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
 import type { StoreProductDto } from "@/lib/stores/products";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 
 /**
  * Load & concurrency test for holds, split checkout, and payment webhooks.
@@ -60,13 +61,16 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
       updatedAt: now,
     };
 
+    const basket = buildBasket({ recipientId: "user-zara", storeId, storeName: "Load Pharmacy" });
+    const basketId = basket._id!.toHexString();
     const { store: giftStore, db } = createMemoryGiftStore({
       profiles: [profile],
       stores: [store],
+      baskets: [basket],
       wishlists: new Map([
         [
           "user-zara",
-          { userId: "user-zara", storeId, items: products.map((p) => ({ productId: p.id, storeId, addedAt: now })), updatedAt: now },
+          { userId: "user-zara", items: products.map((p) => ({ basketId, productId: p.id, storeId, addedAt: now })), updatedAt: now },
         ],
       ]),
     });
@@ -126,7 +130,8 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
     const webhookTasks = checkouts.flatMap((c) => {
       const order = db.orders.find((o) => o.reference === c.reference)!;
       const signed = signFakeEvent(
-        { eventId: `evt_${c.reference}`, type: "payment.succeeded", reference: c.reference, amountKobo: order.totalKobo, providerPaymentId: `pay_${c.reference}` },
+        { eventId: `evt_${c.reference}`, type: "payment.succeeded", reference: c.reference, amountKobo: order.totalKobo, providerPaymentId: `pay_${c.reference}`,
+          split: { status: "applied", subaccountCode: order.splitSnapshot.subaccountCode, storeAmountKobo: order.storeShareKobo } },
         "load-test-secret",
       );
       const headers = new Headers({ [FAKE_SIGNATURE_HEADER]: signed.signature });

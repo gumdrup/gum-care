@@ -22,6 +22,7 @@ import {
 import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 import { escalateUnclaimedDeliveries, type DeliveryAlertsRepo } from "./alerts";
 import { createMemoryPersonalShopperRepository } from "./in-memory";
 import {
@@ -66,8 +67,6 @@ function fixture() {
     status: "locked",
     fulfilmentStatus: "open",
     totalValueKobo: 450_000,
-    storeId,
-    storeLockedAt: now,
     createdAt: now,
     updatedAt: now,
   };
@@ -114,12 +113,15 @@ function fixture() {
     createdAt: now,
     updatedAt: now,
   };
+  const basket = buildBasket({ recipientId: "user-zara", storeId, storeName: "H-Medix (Wuse II)" });
+  const basketId = basket._id!.toHexString();
   const { db } = createMemoryGiftStore({
     profiles: [profile],
     stores: [store],
+    baskets: [basket],
     packages: [pkg],
     wishlists: new Map([
-      ["user-zara", { userId: "user-zara", storeId, items: [{ productId: product._id!.toHexString(), storeId, addedAt: now }], updatedAt: now }],
+      ["user-zara", { userId: "user-zara", items: [{ basketId, productId: product._id!.toHexString(), storeId, addedAt: now }], updatedAt: now }],
     ]),
   });
   const repo = createMemoryPersonalShopperRepository(db, [product]);
@@ -207,6 +209,8 @@ function fixture() {
       const created = await createPersonalShopperOrderOnSettlement(
         {
           packageId: pkgId.toHexString(),
+          basketId,
+          basketName: "Period care",
           cycleStartDate: "2026-11-29",
           ownerUserId: "user-zara",
           storeId,
@@ -321,7 +325,7 @@ describe("Personal Shopper partner workflow", () => {
     await f.paidOrder();
     const overview = await getRecipientActionsOverview("user-zara", f.deps);
     expect(overview.canWalkInRedeem).toBe(true);
-    expect(overview.deliveryCreditKobo).toBe(400_000);
+    expect(overview.personalShopperOrders[0]?.deliveryCreditKobo).toBe(400_000);
     expect(f.ledger.entries.filter((e) => e.type === "debit")).toHaveLength(0);
   });
 
@@ -349,7 +353,7 @@ describe("Personal Shopper partner workflow", () => {
     expect(await f.delivery()).toBe(0);
 
     const overview = await getRecipientActionsOverview("user-zara", f.deps);
-    expect(overview.personalShopperOrder?.riderTopUpDueKobo).toBe(100_000);
+    expect(overview.personalShopperOrders[0]?.riderTopUpDueKobo).toBe(100_000);
 
     // Her split checkout settles: the payment is credited, then spent on the rider fare.
     await f.repo.setRiderOutstandingReference(orderId, "gd_rider_1", new Date());
@@ -357,6 +361,6 @@ describe("Personal Shopper partner workflow", () => {
     expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(true);
     expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(false);
     expect(await f.delivery()).toBe(0);
-    expect((await getRecipientActionsOverview("user-zara", f.deps)).personalShopperOrder?.riderTopUpDueKobo).toBe(0);
+    expect((await getRecipientActionsOverview("user-zara", f.deps)).personalShopperOrders[0]?.riderTopUpDueKobo).toBe(0);
   });
 });

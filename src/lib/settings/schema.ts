@@ -140,6 +140,12 @@ export const SETTING_SCHEMAS = {
     .min(0.5, "Distance step must be at least 0.5 km.")
     .max(20, "Distance step cannot exceed 20 km."),
   processingFeePaidBy: processingFeePaidBySchema,
+  providerFeePercent: percentageRate("Provider fee percent"),
+  providerFeeCapKobo: integerKobo("Provider fee cap", 10_000_000),
+  providerFeeFlatKobo: integerKobo("Provider flat fee", 1_000_000),
+  stampDutyKobo: integerKobo("Stamp duty amount", 1_000_000),
+  stampDutyThresholdKobo: integerKobo("Stamp duty threshold", 100_000_000),
+  feeSafetyMarginKobo: integerKobo("Fee safety margin", 1_000_000),
   storeSetupReminderFirstDays: z
     .number()
     .int("First setup reminder must be a whole number of days.")
@@ -179,6 +185,11 @@ export const SETTING_SCHEMAS = {
     .int("Baskets per cycle must be a whole number.")
     .min(1, "Baskets per cycle must be at least 1.")
     .max(10, "Baskets per cycle cannot exceed 10."),
+  maxBasketsPerCycle: z
+    .number()
+    .int("Max baskets must be a whole number.")
+    .min(1, "Allow at least 1 basket.")
+    .max(20, "Max baskets cannot exceed 20."),
   itemsPerList: z
     .number()
     .int("Items per list must be a whole number.")
@@ -238,6 +249,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   deliveryPerStepKobo: 50_000, // ₦500 per started step
   deliveryStepKm: 1.5,
   processingFeePaidBy: "gumdrup",
+  // Placeholder until the owner confirms the live Flutterwave schedule. Deliberately
+  // conservative (2%, no cap) so the guard errs towards blocking, never towards a lost split.
+  providerFeePercent: 2,
+  providerFeeCapKobo: 0, // 0 = uncapped
+  providerFeeFlatKobo: 0,
+  stampDutyKobo: 5_000, // ₦50
+  stampDutyThresholdKobo: 1_000_000, // ₦10,000
+  feeSafetyMarginKobo: 5_000, // ₦50
   storeSetupReminderFirstDays: 3,
   storeSetupReminderSecondDays: 7,
   riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
@@ -246,6 +265,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   giftingCutoffDaysBeforePeriod: 2,
   itemsPerBasket: 20,
   basketsPerCycle: 1,
+  maxBasketsPerCycle: 4,
   itemsPerList: 50,
   holdDurations: {
     initialMinutes: 10,
@@ -347,6 +367,44 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     description:
       "Who bears the payment provider's processing fee. Flutterwave has no per-payment fee-bearer field for split payments, so with Flutterwave the fee always comes out of Gumdrup's share.",
   },
+  providerFeePercent: {
+    key: "providerFeePercent",
+    label: "Provider fee percent",
+    appliesTo: "Split payment safety check",
+    description:
+      "Payment provider's percentage fee on the total (include VAT on the fee). Confirm from the live Flutterwave pricing.",
+  },
+  providerFeeCapKobo: {
+    key: "providerFeeCapKobo",
+    label: "Provider fee cap",
+    appliesTo: "Split payment safety check",
+    description: "Maximum percentage fee per payment (₦0 = no cap).",
+  },
+  providerFeeFlatKobo: {
+    key: "providerFeeFlatKobo",
+    label: "Provider flat fee",
+    appliesTo: "Split payment safety check",
+    description: "Flat fee per payment on top of the percentage, if the account has one.",
+  },
+  stampDutyKobo: {
+    key: "stampDutyKobo",
+    label: "Stamp duty amount",
+    appliesTo: "Split payment safety check",
+    description: "Stamp duty deducted from settlement on payments above the threshold. Default ₦50.",
+  },
+  stampDutyThresholdKobo: {
+    key: "stampDutyThresholdKobo",
+    label: "Stamp duty threshold",
+    appliesTo: "Split payment safety check",
+    description: "Stamp duty applies to payments above this amount. Default ₦10,000.",
+  },
+  feeSafetyMarginKobo: {
+    key: "feeSafetyMarginKobo",
+    label: "Fee safety margin",
+    appliesTo: "Split payment safety check",
+    description:
+      "Extra headroom Gumdrup's share must keep above the estimated fees, or the payment is blocked. Default ₦50.",
+  },
   storeSetupReminderFirstDays: {
     key: "storeSetupReminderFirstDays",
     label: "First store setup reminder (days)",
@@ -401,11 +459,17 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "New checkouts",
     description: "Number of baskets allowed per cycle (starts at 1).",
   },
+  maxBasketsPerCycle: {
+    key: "maxBasketsPerCycle",
+    label: "Max baskets per cycle",
+    appliesTo: "Her list",
+    description: "How many baskets (each with its own store) she can have. Default 4.",
+  },
   itemsPerList: {
     key: "itemsPerList",
     label: "Items per list",
     appliesTo: "New list edits",
-    description: "Maximum items a woman can add to her care list.",
+    description: "Maximum items in each basket on her list.",
   },
   holdDurations: {
     key: "holdDurations",

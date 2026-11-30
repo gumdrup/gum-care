@@ -6,6 +6,7 @@ import {
   setHoldCookie,
 } from "@/lib/gifting/hold-cookie";
 import {
+  clearCart,
   GiftingError,
   holdItem,
   releaseItem,
@@ -80,6 +81,22 @@ export async function handleDeleteHold(
   }
 
   const url = new URL(request.url);
+  // ?all=1 empties the cart so the giver can open a different basket.
+  if (url.searchParams.get("all") === "1") {
+    try {
+      const basketSlug = url.searchParams.get("basket")?.trim().slice(0, 40) || null;
+      const data = await clearCart(username, token, deps, { basketSlug });
+      return NextResponse.json(data, { status: 200, headers: NOINDEX_HEADERS });
+    } catch (error) {
+      if (error instanceof GiftingError) {
+        return NextResponse.json(
+          { error: error.message, code: error.code },
+          { status: error.status, headers: NOINDEX_HEADERS },
+        );
+      }
+      throw error;
+    }
+  }
   let productId = url.searchParams.get("productId")?.trim() ?? "";
 
   if (!productId) {

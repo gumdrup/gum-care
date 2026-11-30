@@ -63,7 +63,7 @@ function createPublicFixture(moderationStatus: "approved" | "pending" | "rejecte
 
   const wishlist: WishlistDocument = {
     userId: "u-ada",
-    items: [{ productId: "dark-chocolate", addedAt: new Date() }],
+    items: [{ basketId: "basket-1", productId: "dark-chocolate", addedAt: new Date() }],
     updatedAt: new Date(),
   };
 

@@ -1,11 +1,17 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { ZodError } from "zod";
 import {
-  ListStoreError,
-  selectListStore,
-  type SelectListStoreResult,
-} from "@/lib/lists/store-pin";
+  BasketError,
+  createBasket,
+  deleteBasket,
+  moveBasket,
+  setBasketClosed,
+  setBasketStore,
+  updateBasket,
+  type SetBasketStoreResult,
+} from "@/lib/lists/baskets";
 import { isAuthorizationError, requireActor } from "@/lib/auth/guard";
 import type {
   BasketFundingMode,
@@ -63,26 +69,58 @@ export async function saveCityAddressAction(input: {
   return runSaveCityAddressAction(input);
 }
 
-export async function saveWishlistAction(selections: WishlistSelectionInput[]) {
-  return runSaveWishlistAction(selections);
+export async function saveWishlistAction(basketId: string, selections: WishlistSelectionInput[]) {
+  return runSaveWishlistAction(basketId, selections);
 }
 
-/** Picks or changes the one store her list is pinned to. */
-export async function selectListStoreAction(input: { storeId: string; confirmDropUnstocked?: boolean }): Promise<
-  | { ok: true; result: SelectListStoreResult; profile: ProfileSummaryForOwner }
-  | { ok: false; error: string }
-> {
+export type BasketActionResult<T = undefined> =
+  | { ok: true; value: T; profile: ProfileSummaryForOwner }
+  | { ok: false; error: string };
+
+async function basketAction<T>(task: (userId: string) => Promise<T>, fallback: string): Promise<BasketActionResult<T>> {
   try {
     const actor = await requireActor();
-    const result = await selectListStore(actor.userId, input);
+    const value = await task(actor.userId);
     revalidatePath("/my-list");
-    return { ok: true, result, profile: await getOwnerProfileSummary(actor.userId) };
+    return { ok: true, value, profile: await getOwnerProfileSummary(actor.userId) };
   } catch (error) {
-    if (isAuthorizationError(error) || error instanceof ListStoreError) {
-      return { ok: false, error: error.message };
-    }
-    return { ok: false, error: "Could not change your store right now." };
+    if (isAuthorizationError(error) || error instanceof BasketError) return { ok: false, error: error.message };
+    if (error instanceof ZodError) return { ok: false, error: error.issues[0]?.message ?? fallback };
+    return { ok: false, error: fallback };
   }
+}
+
+export async function createBasketAction(input: { name: string }) {
+  return basketAction(async (userId) => {
+    await createBasket(userId, input);
+  }, "Could not add the basket right now.");
+}
+
+export async function updateBasketAction(input: { basketId: string; name?: string; slug?: string }) {
+  return basketAction(async (userId) => {
+    await updateBasket(userId, input);
+  }, "Could not save the basket right now.");
+}
+
+/** Picks or changes a basket's store (warns before dropping items the new store does not stock). */
+export async function setBasketStoreAction(input: { basketId: string; storeId: string; confirmDropUnstocked?: boolean }) {
+  return basketAction<SetBasketStoreResult>((userId) => setBasketStore(userId, input), "Could not change the store right now.");
+}
+
+export async function moveBasketAction(input: { basketId: string; direction: "up" | "down" }) {
+  return basketAction(async (userId) => {
+    await moveBasket(userId, input);
+  }, "Could not reorder your baskets right now.");
+}
+
+export async function deleteBasketAction(basketId: string) {
+  return basketAction((userId) => deleteBasket(userId, basketId), "Could not delete the basket right now.");
+}
+
+export async function setBasketClosedAction(basketId: string, closed: boolean) {
+  return basketAction(async (userId) => {
+    await setBasketClosed(userId, basketId, closed);
+  }, "Could not update the basket right now.");
 }
 
 export async function saveBasketFundingAction(input: {

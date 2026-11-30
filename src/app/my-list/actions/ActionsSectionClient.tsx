@@ -21,7 +21,7 @@ interface ActionsSectionClientProps {
 }
 
 const DELIVERY_STATUS_LABELS: Record<
-  NonNullable<RecipientActionsOverviewDto["personalShopperOrder"]>["status"],
+  RecipientActionsOverviewDto["personalShopperOrders"][number]["status"],
   string
 > = {
   awaiting_recipient: "Ready for you to initiate",
@@ -37,16 +37,9 @@ export function ActionsSectionClient({
   initialOverview,
   topUpPaidNotice = false,
 }: ActionsSectionClientProps) {
-  const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   const [overview, setOverview] = useState(initialOverview);
 
-  const [useDifferentLocation, setUseDifferentLocation] = useState(false);
-  const [customPlace, setCustomPlace] = useState<ResolvedPlace | null>(null);
-  const [quote, setQuote] = useState<DispatchQuoteDto | null>(null);
-  const [quoting, setQuoting] = useState(false);
-  const [closeEarlyConfirmed, setCloseEarlyConfirmed] = useState(false);
-  const [dispatching, setDispatching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(
     topUpPaidNotice
@@ -54,13 +47,130 @@ export function ActionsSectionClient({
       : null,
   );
 
-  const psOrder = overview.personalShopperOrder;
+  return (
+    <div className={styles.stack}>
+      {error && (
+        <div role="alert" className={styles.bannerWarning}>
+          {error}
+        </div>
+      )}
+      {success && (
+        <div role="status" className={styles.bannerSuccess}>
+          {success}
+        </div>
+      )}
+
+      {/* 1. Required WhatsApp verification gate */}
+      {!profile.whatsappConfirmed && (
+        <WhatsAppVerifyCard
+          profile={profile}
+          onProfileUpdated={(next) => {
+            setProfile(next);
+            setOverview((prev) => ({
+              ...prev,
+              whatsappConfirmed: next.whatsappConfirmed,
+              whatsappVerified: next.whatsappVerified,
+              noWhatsappConfirmed: next.noWhatsappConfirmed,
+            }));
+          }}
+        />
+      )}
+
+      {/* 2. One Personal Shopper delivery per basket */}
+      {overview.personalShopperOrders.map((psOrder) => (
+        <DeliveryOrderCard
+          key={psOrder.id}
+          psOrder={psOrder}
+          overview={overview}
+          setError={setError}
+          setSuccess={setSuccess}
+          onDispatched={() =>
+            setOverview((prev) => ({
+              ...prev,
+              personalShopperOrders: prev.personalShopperOrders.map((o) =>
+                o.id === psOrder.id ? { ...o, status: "open" } : o,
+              ),
+            }))
+          }
+        />
+      ))}
+
+      {/* 3. Walk-in in-store redemption card */}
+      {overview.availableCreditsKobo > 0 && (
+        <section className={styles.card} aria-labelledby="actions-walkin-title">
+          <div className={styles.listHeader}>
+            <div>
+              <h2 id="actions-walkin-title" className={styles.cardTitle}>
+                Walk-in store redemption
+              </h2>
+              <p className={styles.hint}>
+                You have{" "}
+                <strong>{formatKobo(overview.availableCreditsKobo)}</strong> of
+                credit ready to redeem at your store.
+              </p>
+            </div>
+            {overview.cycleReady && (
+              <span className={styles.badgeSuccess}>Cycle ready</span>
+            )}
+          </div>
+          <div className={styles.rowActions}>
+            <Link href="/my-list/care-pass" className={styles.primaryButton}>
+              Open Care Pass
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* 4. All caught up state */}
+      {profile.whatsappConfirmed &&
+        overview.personalShopperOrders.length === 0 &&
+        overview.availableCreditsKobo <= 0 && (
+          <section className={styles.card}>
+            <h2 className={styles.cardTitle}>You&apos;re all caught up</h2>
+            <p className={styles.hint}>
+              When your basket fills up or your cycle closes, you&apos;ll see
+              your walk-in redemption or delivery controls right here.
+            </p>
+            <div className={styles.rowActions}>
+              <Link href="/my-list" className={styles.secondaryButton}>
+                View My Basket
+              </Link>
+              <Link href="/my-list/link" className={styles.primaryButton}>
+                Share My Link
+              </Link>
+            </div>
+          </section>
+        )}
+    </div>
+  );
+}
+
+function DeliveryOrderCard({
+  psOrder,
+  overview,
+  setError,
+  setSuccess,
+  onDispatched,
+}: {
+  psOrder: RecipientActionsOverviewDto["personalShopperOrders"][number];
+  overview: RecipientActionsOverviewDto;
+  setError: (message: string | null) => void;
+  setSuccess: (message: string | null) => void;
+  onDispatched: () => void;
+}) {
+  const router = useRouter();
+  const [useDifferentLocation, setUseDifferentLocation] = useState(false);
+  const [customPlace, setCustomPlace] = useState<ResolvedPlace | null>(null);
+  const [quote, setQuote] = useState<DispatchQuoteDto | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [closeEarlyConfirmed, setCloseEarlyConfirmed] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
 
   async function handleSelectCustomPlace(place: ResolvedPlace | null) {
     setCustomPlace(place);
     setQuote(null);
     setError(null);
-    if (!place || !psOrder) return;
+    if (!place) return;
 
     setQuoting(true);
     try {
@@ -92,7 +202,6 @@ export function ActionsSectionClient({
   }
 
   async function handleDispatch(overrideOriginalAddress = false) {
-    if (!psOrder) return;
     setError(null);
     setSuccess(null);
 
@@ -142,27 +251,7 @@ export function ActionsSectionClient({
       setSuccess(
         `Sent to ${psOrder.storeName}! A store concierge will reach out to confirm your drop-off.`,
       );
-      setOverview((prev) => ({
-        ...prev,
-        cycleReady: true,
-        canInitiateDelivery: false,
-        canCloseEarlyAndDeliver: false,
-        personalShopperOrder: prev.personalShopperOrder
-          ? {
-              ...prev.personalShopperOrder,
-              status: "open",
-              deliveryAddress:
-                sendingCustom && customPlace
-                  ? customPlace.formattedAddress
-                  : prev.personalShopperOrder.deliveryAddress,
-              deliveryArea:
-                sendingCustom && customPlace
-                  ? customPlace.area
-                  : prev.personalShopperOrder.deliveryArea,
-              customLocationUsed: sendingCustom,
-            }
-          : null,
-      }));
+      onDispatched();
       router.refresh();
     } catch {
       setError("Network error while initiating delivery.");
@@ -201,46 +290,16 @@ export function ActionsSectionClient({
   const customOutOfRange = Boolean(useDifferentLocation && quote && !quote.inRange);
 
   return (
-    <div className={styles.stack}>
-      {error && (
-        <div role="alert" className={styles.bannerWarning}>
-          {error}
-        </div>
-      )}
-      {success && (
-        <div role="status" className={styles.bannerSuccess}>
-          {success}
-        </div>
-      )}
-
-      {/* 1. Required WhatsApp verification gate */}
-      {!profile.whatsappConfirmed && (
-        <WhatsAppVerifyCard
-          profile={profile}
-          onProfileUpdated={(next) => {
-            setProfile(next);
-            setOverview((prev) => ({
-              ...prev,
-              whatsappConfirmed: next.whatsappConfirmed,
-              whatsappVerified: next.whatsappVerified,
-              noWhatsappConfirmed: next.noWhatsappConfirmed,
-            }));
-          }}
-        />
-      )}
-
-      {/* 2. Personal Shopper Delivery initiation / live status */}
-      {psOrder && (
-        <section className={styles.card} aria-labelledby="actions-delivery-title">
+        <section className={styles.card} aria-labelledby={`actions-delivery-${psOrder.id}`}>
           <div className={styles.listHeader}>
             <div>
-              <h2 id="actions-delivery-title" className={styles.cardTitle}>
-                Personal Shopper delivery
+              <h2 id={`actions-delivery-${psOrder.id}`} className={styles.cardTitle}>
+                Personal Shopper delivery · {psOrder.basketName}
               </h2>
               <p className={styles.hint}>
                 {psOrder.storeName} ·{" "}
-                {formatKobo(overview.availableCreditsKobo)} credit ·{" "}
-                {formatKobo(overview.deliveryCreditKobo)} delivery credit
+                {formatKobo(psOrder.goodsCreditKobo)} credit ·{" "}
+                {formatKobo(psOrder.deliveryCreditKobo)} delivery credit
               </p>
             </div>
             <span
@@ -457,54 +516,5 @@ export function ActionsSectionClient({
             </div>
           )}
         </section>
-      )}
-
-      {/* 3. Walk-in in-store redemption card */}
-      {overview.availableCreditsKobo > 0 && (
-        <section className={styles.card} aria-labelledby="actions-walkin-title">
-          <div className={styles.listHeader}>
-            <div>
-              <h2 id="actions-walkin-title" className={styles.cardTitle}>
-                Walk-in store redemption
-              </h2>
-              <p className={styles.hint}>
-                You have{" "}
-                <strong>{formatKobo(overview.availableCreditsKobo)}</strong> of
-                credit ready to redeem at your store.
-              </p>
-            </div>
-            {overview.cycleReady && (
-              <span className={styles.badgeSuccess}>Cycle ready</span>
-            )}
-          </div>
-          <div className={styles.rowActions}>
-            <Link href="/my-list/care-pass" className={styles.primaryButton}>
-              Open Care Pass
-            </Link>
-          </div>
-        </section>
-      )}
-
-      {/* 4. All caught up state */}
-      {profile.whatsappConfirmed &&
-        !psOrder &&
-        overview.availableCreditsKobo <= 0 && (
-          <section className={styles.card}>
-            <h2 className={styles.cardTitle}>You&apos;re all caught up</h2>
-            <p className={styles.hint}>
-              When your basket fills up or your cycle closes, you&apos;ll see
-              your walk-in redemption or delivery controls right here.
-            </p>
-            <div className={styles.rowActions}>
-              <Link href="/my-list" className={styles.secondaryButton}>
-                View My Basket
-              </Link>
-              <Link href="/my-list/link" className={styles.primaryButton}>
-                Share My Link
-              </Link>
-            </div>
-          </section>
-        )}
-    </div>
   );
 }

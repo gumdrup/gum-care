@@ -2,6 +2,7 @@ import { ObjectId, type Filter } from "mongodb";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type BasketDocument,
   type FeeBearer,
   type GiftItemDocument,
   type OrderDocument,
@@ -59,16 +60,15 @@ export interface GiftStore {
 
   upsertPackage(input: UpsertPackageInput): Promise<PackageDocument>;
   findPackageById(id: string): Promise<PackageDocument | null>;
-  /** Points the cycle at `storeId` only while `storeLockedAt` is empty. Returns the current package. */
-  pinPackageStore(packageId: string, storeId: string, now: Date): Promise<PackageDocument | null>;
-  /** Sets `storeLockedAt` (and the store) on the first paid gift. No-op once locked. */
-  lockPackageStore(packageId: string, storeId: string, now: Date): Promise<void>;
-  /** Atomically claims Personal Shopper & Delivery on a package (at most once per cycle). Idempotent per order. */
-  claimPersonalShopper(
-    packageId: string,
-    orderId: string,
-    now: Date,
-  ): Promise<boolean>;
+  /** Her baskets, priority order. */
+  listBaskets(recipientId: string): Promise<BasketDocument[]>;
+  /**
+   * First paid gift to a basket in a cycle: locks its store for that cycle, fixes its
+   * slug forever, and marks it as having paid gifts. No-op for parts already set.
+   */
+  lockBasket(params: { recipientId: string; basketId: string; cycleId: string; now: Date }): Promise<void>;
+  /** Atomically claims Personal Shopper & Delivery for one basket in a cycle. Idempotent per order. */
+  claimPersonalShopper(packageId: string, basketId: string, orderId: string, now: Date): Promise<boolean>;
 
   ensureItems(packageId: string, productIds: string[], now: Date): Promise<void>;
   listItems(packageId: string): Promise<GiftItemDocument[]>;
@@ -202,9 +202,7 @@ export function createMongoGiftStore(): GiftStore {
             packagingOptionName: null,
             packagingPriceKobo: null,
             packagingImageUrl: null,
-            personalShopperCoveredByOrderId: null,
-            storeId: null,
-            storeLockedAt: null,
+            personalShopperCoverage: {},
             createdAt: input.now,
           },
         },
@@ -221,44 +219,34 @@ export function createMongoGiftStore(): GiftStore {
       return packages.findOne({ _id: new ObjectId(id) });
     },
 
-    async pinPackageStore(packageId, storeId, now) {
-      if (!ObjectId.isValid(packageId)) return null;
+    async listBaskets(recipientId) {
       const db = await getDb();
-      const { packages } = getCollections(db);
-      const _id = new ObjectId(packageId);
-      await packages.updateOne(
-        { _id, $or: [{ storeLockedAt: null }, { storeLockedAt: { $exists: false } }] },
-        { $set: { storeId, updatedAt: now } },
-      );
-      return packages.findOne({ _id });
+      return getCollections(db).baskets.find({ recipientId }).sort({ priority: 1, createdAt: 1 }).toArray();
     },
 
-    async lockPackageStore(packageId, storeId, now) {
-      if (!ObjectId.isValid(packageId)) return;
+    async lockBasket({ recipientId, basketId, cycleId, now }) {
+      if (!ObjectId.isValid(basketId)) return;
       const db = await getDb();
-      await getCollections(db).packages.updateOne(
-        {
-          _id: new ObjectId(packageId),
-          $or: [{ storeLockedAt: null }, { storeLockedAt: { $exists: false } }],
-        },
-        { $set: { storeId, storeLockedAt: now, updatedAt: now } },
+      const { baskets } = getCollections(db);
+      const _id = new ObjectId(basketId);
+      await baskets.updateOne(
+        { _id, recipientId, lockedCycleId: { $ne: cycleId } },
+        { $set: { lockedCycleId: cycleId, storeLockedAt: now, updatedAt: now } },
       );
+      await baskets.updateOne({ _id, recipientId, slugLockedAt: null }, { $set: { slugLockedAt: now } });
+      await baskets.updateOne({ _id, recipientId }, { $set: { hasPaidGifts: true } });
     },
 
-    async claimPersonalShopper(packageId, orderId, now) {
+    async claimPersonalShopper(packageId, basketId, orderId, now) {
       if (!ObjectId.isValid(packageId)) return false;
       const db = await getDb();
-      const { packages } = getCollections(db);
-      const result = await packages.findOneAndUpdate(
+      const field = `personalShopperCoverage.${basketId}`;
+      const result = await getCollections(db).packages.findOneAndUpdate(
         {
           _id: new ObjectId(packageId),
-          $or: [
-            { personalShopperCoveredByOrderId: null },
-            { personalShopperCoveredByOrderId: { $exists: false } },
-            { personalShopperCoveredByOrderId: orderId },
-          ],
+          $or: [{ [field]: { $exists: false } }, { [field]: orderId }],
         },
-        { $set: { personalShopperCoveredByOrderId: orderId, updatedAt: now } },
+        { $set: { [field]: orderId, updatedAt: now } },
       );
       return result !== null;
     },

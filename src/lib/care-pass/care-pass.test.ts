@@ -66,9 +66,9 @@ function createCarePassFixture() {
   // Curated exclusively at Store A (H-Medix Wuse II)
   const wishlist: WishlistDocument = {
     userId: "user-ada",
-    storeId: storeAId.toHexString(),
     items: [
       {
+        basketId: "basket-1",
         productId: "prod-1",
         storeId: storeAId.toHexString(),
         storeName: "H-Medix (Wuse II)",

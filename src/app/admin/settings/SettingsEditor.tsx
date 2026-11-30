@@ -29,6 +29,13 @@ interface FormDraft {
   deliveryStepKm: string;
   processingFeePaidBy: AppSettings["processingFeePaidBy"];
   storeSetupReminderFirstDays: string;
+  maxBasketsPerCycle: string;
+  providerFeePercent: string;
+  providerFeeCapKobo: string;
+  providerFeeFlatKobo: string;
+  stampDutyKobo: string;
+  stampDutyThresholdKobo: string;
+  feeSafetyMarginKobo: string;
   storeSetupReminderSecondDays: string;
   riderFareAdjustmentCapNaira: string;
   defaultStoreProductSlots: string;
@@ -64,6 +71,13 @@ function toDraft(settings: AppSettings): FormDraft {
     deliveryStepKm: String(settings.deliveryStepKm),
     processingFeePaidBy: settings.processingFeePaidBy,
     storeSetupReminderFirstDays: String(settings.storeSetupReminderFirstDays),
+    maxBasketsPerCycle: String(settings.maxBasketsPerCycle),
+    providerFeePercent: String(settings.providerFeePercent),
+    providerFeeCapKobo: String(koboToNaira(settings.providerFeeCapKobo)),
+    providerFeeFlatKobo: String(koboToNaira(settings.providerFeeFlatKobo)),
+    stampDutyKobo: String(koboToNaira(settings.stampDutyKobo)),
+    stampDutyThresholdKobo: String(koboToNaira(settings.stampDutyThresholdKobo)),
+    feeSafetyMarginKobo: String(koboToNaira(settings.feeSafetyMarginKobo)),
     storeSetupReminderSecondDays: String(settings.storeSetupReminderSecondDays),
     riderFareAdjustmentCapNaira: String(
       koboToNaira(settings.riderFareAdjustmentCapKobo),
@@ -94,6 +108,11 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
       key === "personalShopperConciergeMaxKobo" ||
       key === "riderFareAdjustmentCapKobo" ||
       key === "deliveryBaseKobo" ||
+      key === "providerFeeCapKobo" ||
+      key === "providerFeeFlatKobo" ||
+      key === "stampDutyKobo" ||
+      key === "stampDutyThresholdKobo" ||
+      key === "feeSafetyMarginKobo" ||
       key === "deliveryPerStepKobo") &&
     typeof value === "number"
   ) {
@@ -102,7 +121,8 @@ function formatAuditValue(key: SettingKey, value: unknown): string {
   if (
     (key === "serviceFeePercent" ||
       key === "personalShopperConciergePercent" ||
-      key === "personalShopperStoreSharePercent") &&
+      key === "personalShopperStoreSharePercent" ||
+      key === "providerFeePercent") &&
     typeof value === "number"
   ) {
     return `${value}%`;
@@ -202,6 +222,13 @@ export function SettingsEditor({
       deliveryStepKm: parseNumberField(draft.deliveryStepKm),
       processingFeePaidBy: draft.processingFeePaidBy,
       storeSetupReminderFirstDays: parseNumberField(draft.storeSetupReminderFirstDays),
+      maxBasketsPerCycle: parseNumberField(draft.maxBasketsPerCycle),
+      providerFeePercent: parseNumberField(draft.providerFeePercent),
+      providerFeeCapKobo: Number.isFinite(parseNumberField(draft.providerFeeCapKobo)) ? nairaToKobo(parseNumberField(draft.providerFeeCapKobo)) : Number.NaN,
+      providerFeeFlatKobo: Number.isFinite(parseNumberField(draft.providerFeeFlatKobo)) ? nairaToKobo(parseNumberField(draft.providerFeeFlatKobo)) : Number.NaN,
+      stampDutyKobo: Number.isFinite(parseNumberField(draft.stampDutyKobo)) ? nairaToKobo(parseNumberField(draft.stampDutyKobo)) : Number.NaN,
+      stampDutyThresholdKobo: Number.isFinite(parseNumberField(draft.stampDutyThresholdKobo)) ? nairaToKobo(parseNumberField(draft.stampDutyThresholdKobo)) : Number.NaN,
+      feeSafetyMarginKobo: Number.isFinite(parseNumberField(draft.feeSafetyMarginKobo)) ? nairaToKobo(parseNumberField(draft.feeSafetyMarginKobo)) : Number.NaN,
       storeSetupReminderSecondDays: parseNumberField(draft.storeSetupReminderSecondDays),
       riderFareAdjustmentCapKobo: Number.isFinite(riderAdjustmentCapNaira)
         ? nairaToKobo(riderAdjustmentCapNaira)
@@ -512,6 +539,95 @@ export function SettingsEditor({
                 </section>
               </div>
 
+              {/* Split payment safety check */}
+              <section className={styles.card}>
+                <div className={styles.cardHeader}>
+                  <div>
+                    <h2 className={styles.cardTitle}>Split payment safety check</h2>
+                    <p className={styles.cardDesc}>
+                      The provider takes its fee and stamp duty out of Gumdrup&apos;s share before
+                      the split. A payment is blocked, and Root is emailed, if Gumdrup&apos;s share
+                      cannot cover the estimated fees plus the margin. Confirm these values from the
+                      live Flutterwave pricing.
+                    </p>
+                  </div>
+                </div>
+                <div className={styles.fieldGrid}>
+                  <div className={styles.field}>
+                    <label htmlFor="providerFeePercent" className={styles.label}>Provider fee (%)</label>
+                    <input
+                      id="providerFeePercent"
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.providerFeePercent}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, providerFeePercent: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="providerFeeCapKobo" className={styles.label}>Provider fee cap (₦, 0 = none)</label>
+                    <input
+                      id="providerFeeCapKobo"
+                      type="number"
+                      step="1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.providerFeeCapKobo}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, providerFeeCapKobo: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="providerFeeFlatKobo" className={styles.label}>Provider flat fee (₦)</label>
+                    <input
+                      id="providerFeeFlatKobo"
+                      type="number"
+                      step="1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.providerFeeFlatKobo}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, providerFeeFlatKobo: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="stampDutyKobo" className={styles.label}>Stamp duty (₦)</label>
+                    <input
+                      id="stampDutyKobo"
+                      type="number"
+                      step="1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.stampDutyKobo}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, stampDutyKobo: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="stampDutyThresholdKobo" className={styles.label}>Stamp duty threshold (₦)</label>
+                    <input
+                      id="stampDutyThresholdKobo"
+                      type="number"
+                      step="1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.stampDutyThresholdKobo}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, stampDutyThresholdKobo: e.target.value }))}
+                    />
+                  </div>
+                  <div className={styles.field}>
+                    <label htmlFor="feeSafetyMarginKobo" className={styles.label}>Fee safety margin (₦)</label>
+                    <input
+                      id="feeSafetyMarginKobo"
+                      type="number"
+                      step="1"
+                      min="0"
+                      className={styles.input}
+                      value={draft.feeSafetyMarginKobo}
+                      onChange={(e) => setDraft((prev) => ({ ...prev, feeSafetyMarginKobo: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              </section>
+
               {/* Delivery cost card */}
               <section className={styles.card}>
                 <div className={styles.cardHeader}>
@@ -731,8 +847,23 @@ export function SettingsEditor({
                 </div>
 
                 <div className={styles.field}>
+                  <label htmlFor="max-baskets" className={styles.label}>
+                    Max baskets per cycle
+                  </label>
+                  <input
+                    id="max-baskets"
+                    type="number"
+                    min="1"
+                    max="20"
+                    className={styles.input}
+                    value={draft.maxBasketsPerCycle}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, maxBasketsPerCycle: e.target.value }))}
+                  />
+                </div>
+
+                <div className={styles.field}>
                   <label htmlFor="items-per-list" className={styles.label}>
-                    Max distinct items per care basket
+                    Max items per basket
                   </label>
                   <input
                     id="items-per-list"

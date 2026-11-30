@@ -8,6 +8,7 @@ import {
   type InitializePaymentRequest,
   type InitializePaymentResult,
   type PaymentProvider,
+  type PaymentSplitResult,
   type RefundRequest,
   type RefundResult,
   type WebhookVerification,
@@ -70,6 +71,37 @@ function readConfig(options: FlutterwaveOptions) {
 
 function isAlreadyExistsMessage(message: string | undefined): boolean {
   return /already exists/i.test(message ?? "");
+}
+
+/**
+ * Reads the split outcome from a verified Flutterwave transaction.
+ *
+ * NOT CONFIRMED: Flutterwave's split docs do not document where the verify response
+ * reports the subaccount settlement. We only report "applied" when a subaccount entry
+ * with an RS_ id and a readable amount is present; every other shape is "unknown",
+ * which sends the order to needs_review instead of crediting her. Confirm the real
+ * shape in the sandbox (including the case where settlement after fees is smaller
+ * than the flat store amount, which the split docs say results in no split) and
+ * tighten this parser.
+ */
+export function readFlutterwaveSplit(data: unknown): PaymentSplitResult {
+  if (!data || typeof data !== "object") return { status: "unknown" };
+  const d = data as Record<string, unknown>;
+  const candidates = [d.subaccounts, d.split, (d.meta as Record<string, unknown> | undefined)?.subaccounts];
+  for (const candidate of candidates) {
+    const list = Array.isArray(candidate) ? candidate : candidate && typeof candidate === "object" ? [candidate] : [];
+    for (const entry of list) {
+      if (!entry || typeof entry !== "object") continue;
+      const e = entry as Record<string, unknown>;
+      const id = [e.subaccount_id, e.id].find((v): v is string => typeof v === "string" && v.startsWith("RS_"));
+      const rawAmount = e.amount_settled ?? e.amount ?? e.transaction_charge;
+      const amountKobo = flutterwaveAmountToKobo(rawAmount);
+      if (id && amountKobo !== null) {
+        return { status: "applied", subaccountCode: id, storeAmountKobo: amountKobo };
+      }
+    }
+  }
+  return { status: "unknown" };
 }
 
 export function createFlutterwavePaymentProvider(
@@ -256,6 +288,7 @@ export function createFlutterwavePaymentProvider(
           amountKobo,
           providerPaymentId: String(verified.id),
           processorChargeKobo,
+          ...(status === "successful" ? { split: readFlutterwaveSplit(verified) } : {}),
         },
       };
     },

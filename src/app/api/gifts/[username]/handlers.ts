@@ -30,7 +30,8 @@ export async function handleGetGiftPage(
   }
 
   const token = readHoldTokenFromRequest(request);
-  const result = await getGiftPage(username, token, options.deps);
+  const basketSlug = new URL(request.url).searchParams.get("basket")?.trim().slice(0, 40) || null;
+  const result = await getGiftPage(username, token, options.deps, { basketSlug });
 
   if (result.kind === "redirect") {
     return NextResponse.json(

@@ -90,8 +90,8 @@ function makeReminderFixture(options: {
       {
         userId: "user-ada",
         items: [
-          { productId: "prod-1", addedAt: now },
-          { productId: "prod-2", addedAt: now },
+          { basketId: "basket-1", productId: "prod-1", addedAt: now },
+          { basketId: "basket-1", productId: "prod-2", addedAt: now },
         ],
         updatedAt: now,
       },

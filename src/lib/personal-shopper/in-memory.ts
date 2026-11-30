@@ -15,14 +15,20 @@ export function createMemoryPersonalShopperRepository(
 
   return {
     orders,
-    async findByPackageId(packageId) {
-      return copy(orders.find((o) => o.packageId === packageId));
+    async findByPackageAndBasket(packageId, basketId) {
+      return copy(orders.find((o) => o.packageId === packageId && o.basketId === basketId));
+    },
+    async listByPackage(packageId) {
+      return orders.filter((o) => o.packageId === packageId).map((o) => ({ ...o }));
+    },
+    async listBaskets(recipientId) {
+      return db.baskets.filter((b) => b.recipientId === recipientId).sort((a, b) => a.priority - b.priority);
     },
     async findById(id) {
       return copy(byId(id));
     },
     async insertOrder(doc) {
-      if (orders.some((o) => o.packageId === doc.packageId)) return { inserted: null, duplicate: true };
+      if (orders.some((o) => o.packageId === doc.packageId && o.basketId === doc.basketId)) return { inserted: null, duplicate: true };
       const inserted = { ...doc, _id: new ObjectId() };
       orders.push(inserted);
       return { inserted: { ...inserted }, duplicate: false };

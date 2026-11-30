@@ -18,6 +18,7 @@ export const COLLECTION_NAMES = {
   storeProducts: "store_products",
   storeRequests: "store_requests",
   wishlists: "wishlists",
+  baskets: "baskets",
   packages: "packages",
   giftItems: "gift_items",
   /** Store-bound credit ledger: what each store owes each recipient, per cycle and kind. */
@@ -407,6 +408,8 @@ export interface StoreRequestDocument {
 }
 
 export interface WishlistItemRecord {
+  /** The basket this item belongs to (exactly one). */
+  basketId: string;
   productId: string;
   quantity?: number;
   storeId?: string | null;
@@ -419,10 +422,37 @@ export interface WishlistItemRecord {
 export interface WishlistDocument {
   _id?: ObjectId;
   userId: string;
-  /** The one store her list is pinned to. Catalogue and prices come from this store only. */
-  storeId?: string | null;
-  storeName?: string | null;
   items: WishlistItemRecord[];
+  updatedAt: Date;
+}
+
+export type BasketStatus = "draft" | "open" | "funded" | "closed";
+
+/**
+ * A basket on her list ("Period care", "Skincare"), pinned to ONE store. Baskets carry
+ * over between cycles; the store lock is per cycle (`lockedCycleId`), so the next cycle
+ * starts unlocked. A store appears in at most one of her baskets.
+ */
+export interface BasketDocument {
+  _id?: ObjectId;
+  recipientId: string;
+  /** Max 40 characters. */
+  name: string;
+  /** Unique per recipient; used in /[username]/[slug]. Fixed after the first paid gift. */
+  slug: string;
+  /** 1 is first. Display order and default selection only; never moves money. */
+  priority: number;
+  storeId: string | null;
+  storeName: string | null;
+  /** Cycle (package id) the current store lock applies to. */
+  lockedCycleId: string | null;
+  storeLockedAt: Date | null;
+  /** Set by the very first paid gift ever; after that the slug never changes. */
+  slugLockedAt: Date | null;
+  /** True once any gift has been paid to this basket. Such a basket can be closed, not deleted. */
+  hasPaidGifts: boolean;
+  status: BasketStatus;
+  createdAt: Date;
   updatedAt: Date;
 }
 
@@ -474,8 +504,8 @@ export interface PackageDocument {
   deliveryCoveredByOrderId?: string | null;
   /** Order whose payment covered this package's packaging fee (charged once per package). */
   packagingCoveredByOrderId?: string | null;
-  /** Order whose payment claimed the optional Personal Shopper & Delivery upgrade (once per cycle). */
-  personalShopperCoveredByOrderId?: string | null;
+  /** basketId -> order that claimed Personal Shopper & Delivery for that basket this cycle. */
+  personalShopperCoverage?: Record<string, string>;
   /** Timestamp when recipient was emailed/WhatsApp'd that this cycle's basket is ready (idempotent). */
   recipientReadyNotifiedAt?: Date | null;
   /** Locked packaging selection once the first contributor's payment settles. */
@@ -483,10 +513,6 @@ export interface PackageDocument {
   packagingOptionName?: string | null;
   packagingPriceKobo?: number | null;
   packagingImageUrl?: string | null;
-  /** Store this cycle is pinned to (copied from her list when the cycle is created). */
-  storeId?: string | null;
-  /** Set by the first paid gift for this cycle. Once set, the store cannot change for this cycle. */
-  storeLockedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -524,6 +550,8 @@ export interface StoreCreditEntryDocument {
   storeId: string;
   /** The cycle (package id) this entry belongs to. */
   cycleId: string;
+  /** Basket the money was gifted to. Tracing only: balances are per store, not per basket. */
+  basketId?: string | null;
   kind: StoreCreditKind;
   type: StoreCreditEntryType;
   /** Signed integer kobo: positive adds to her balance at this store, negative spends it. */
@@ -653,8 +681,10 @@ export interface RiderFareAdjustmentRecord {
 
 export interface PersonalShopperOrderDocument {
   _id?: ObjectId;
-  /** Unique per cycle/package so Personal Shopper can never be booked twice. */
+  /** Unique per (package, basket): one Personal Shopper booking per basket per cycle. */
   packageId: string;
+  basketId: string;
+  basketName: string;
   cycleStartDate: string;
   ownerUserId: string;
   recipientName: string;
@@ -757,6 +787,13 @@ export interface OrderFeeSnapshot {
   deliveryBaseKobo: number;
   deliveryPerStepKobo: number;
   deliveryStepKm: number;
+  /** Fee settings the split safety check ran under. */
+  providerFeePercent: number;
+  providerFeeCapKobo: number;
+  providerFeeFlatKobo: number;
+  stampDutyKobo: number;
+  stampDutyThresholdKobo: number;
+  feeSafetyMarginKobo: number;
   itemsPerBasket: number;
   holdMinutes: number;
   paymentHoldMinutes: number;
@@ -767,6 +804,9 @@ export interface OrderDocument {
   reference: string;
   kind: OrderKind;
   packageId: string;
+  /** Every gift targets exactly one basket. */
+  basketId: string;
+  basketName: string;
   ownerUserId: string;
   /** The store whose subaccount receives `storeShareKobo`, and where her credit is redeemable. */
   storeId: string;
@@ -794,6 +834,8 @@ export interface OrderDocument {
   splitSnapshot: OrderSplitSnapshot;
   /** Linked Personal Shopper order for delivery_shortfall / rider_topup orders. */
   personalShopperOrderId?: string | null;
+  /** Provider fees + stamp duty estimated by the split safety check at checkout (integer kobo). */
+  estimatedProviderFeesKobo: number;
   /** Gumdrup's revenue from this order (service charge + its concierge share), recorded on settlement. */
   gumdrupRevenueKobo: number | null;
   /** Exact gross amount confirmed paid by the payment provider (integer kobo). */
@@ -823,8 +865,8 @@ export interface PaymentEventDocument {
   receivedAt: Date;
 }
 
-/** Only payments whose amount differs from the order are flagged. Every other paid amount becomes store credit. */
-export type RefundDueKind = "amount_mismatch";
+/** Payments Root must review: wrong amount, or the provider did not confirm the store split. */
+export type RefundDueKind = "amount_mismatch" | "split_not_applied";
 export type RefundDueStatus = "due" | "refunded";
 
 export interface RefundDueDocument {
@@ -853,6 +895,8 @@ export interface ReminderConsentDocument {
   ownerUserId: string;
   /** Product IDs the giver paid for last time, used for one-tap "Fill basket". */
   lastProductIds?: string[];
+  /** The basket the giver last funded; the "Fill basket" link points to it. */
+  lastBasketId?: string | null;
   textVersion: string;
   consentedAt: Date;
   cancelledAt?: Date | null;
@@ -999,6 +1043,7 @@ export function getCollections(db: Db): {
   storeProducts: Collection<StoreProductDocument>;
   storeRequests: Collection<StoreRequestDocument>;
   wishlists: Collection<WishlistDocument>;
+  baskets: Collection<BasketDocument>;
   packages: Collection<PackageDocument>;
   giftItems: Collection<GiftItemDocument>;
   storeCreditEntries: Collection<StoreCreditEntryDocument>;
@@ -1062,6 +1107,7 @@ export function getCollections(db: Db): {
       COLLECTION_NAMES.storeRequests,
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
+    baskets: db.collection<BasketDocument>(COLLECTION_NAMES.baskets),
     packages: db.collection<PackageDocument>(COLLECTION_NAMES.packages),
     giftItems: db.collection<GiftItemDocument>(COLLECTION_NAMES.giftItems),
     storeCreditEntries: db.collection<StoreCreditEntryDocument>(

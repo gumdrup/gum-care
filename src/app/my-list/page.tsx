@@ -188,11 +188,15 @@ export default async function MyListPage({
         }),
   ]);
 
+  const catalogueStoreIds = Array.from(
+    new Set([
+      ...nearbyResult.stores.map((s) => s.id),
+      ...profile.baskets.map((b) => b.storeId).filter((id): id is string => Boolean(id)),
+    ]),
+  );
   const approvedStoreProducts =
-    nearbyResult.stores.length > 0
-      ? await listApprovedProductsForStores(
-          nearbyResult.stores.map((s) => s.id),
-        ).catch(() => [])
+    catalogueStoreIds.length > 0
+      ? await listApprovedProductsForStores(catalogueStoreIds).catch(() => [])
       : [];
 
   const nearbyProductIdSet = new Set(approvedStoreProducts.map((p) => p.id));
@@ -244,6 +248,7 @@ export default async function MyListPage({
       initialExtraSelectedProducts={extraSelectedItems}
       initialNearbyStores={nearbyResult.stores}
       itemsPerListCap={settings.itemsPerList}
+      maxBaskets={settings.maxBasketsPerCycle}
     />
   );
 }

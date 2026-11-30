@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { getBalanceKobo, type StoreCreditDeps } from "@/lib/credits/ledger";
+import { listBalancesForRecipient, type StoreCreditDeps } from "@/lib/credits/ledger";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -87,7 +87,8 @@ export function createMongoRecipientReadyRepo(): RecipientReadyRepo {
     async findPersonalShopperByPackageId(packageId) {
       const db = await getDb();
       const { personalShopperOrders } = getCollections(db);
-      return personalShopperOrders.findOne({ packageId });
+      // Any basket's delivery still waiting for her (one booking per basket).
+      return personalShopperOrders.findOne({ packageId, status: "awaiting_recipient" });
     },
   };
 }
@@ -115,12 +116,9 @@ export async function notifyRecipientCycleReady(
     repo.findProfileByUserId(claimedPkg.userId),
     repo.findUserEmailById(claimedPkg.userId),
     repo.findPersonalShopperByPackageId(packageId),
-    claimedPkg.storeId
-      ? getBalanceKobo(
-          { recipientId: claimedPkg.userId, storeId: claimedPkg.storeId, kind: "goods" },
-          deps.creditsDeps,
-        ).catch(() => null)
-      : Promise.resolve(null),
+    listBalancesForRecipient(claimedPkg.userId, deps.creditsDeps)
+      .then((balances) => balances.filter((b) => b.kind === "goods").reduce((sum, b) => sum + Math.max(0, b.balanceKobo), 0))
+      .catch(() => null),
   ]);
 
   if (!profile) {
@@ -150,7 +148,7 @@ export async function notifyRecipientCycleReady(
     : [
         `Hi ${firstName},`,
         "",
-        `Your Gumdrup care basket is ready: ${balanceLabel} of credit at your store.`,
+        `Your Gumdrup care baskets are ready: ${balanceLabel} of credit at your stores.`,
         "",
         "Walk into your store anytime and show your Care Pass QR code + 4-digit PIN at the counter to redeem.",
         "",

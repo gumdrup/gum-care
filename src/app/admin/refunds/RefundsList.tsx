@@ -12,6 +12,7 @@ interface RefundsListProps {
 
 const KIND_LABELS: Record<AdminRefundDueDto["kind"], string> = {
   amount_mismatch: "Amount mismatch",
+  split_not_applied: "Store split not confirmed",
 };
 
 const STATUS_LABELS: Record<RefundDueStatus, string> = {

@@ -6,7 +6,7 @@ import {
 } from "@/lib/care-pass/service";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
-import { getRecipientPersonalShopperSummary } from "@/lib/personal-shopper/service";
+import { getRecipientPersonalShopperSummaries } from "@/lib/personal-shopper/service";
 import {
   findNearbyPartnerStores,
   type NearbyPartnerStoreDto,
@@ -24,11 +24,11 @@ export default async function CarePassPage() {
   const db = await getDb();
   const { recipientProfiles } = getCollections(db);
 
-  const [carePass, activeRequest, personalShopper, profileLocation] =
+  const [carePass, activeRequest, personalShoppers, profileLocation] =
     await Promise.all([
       getCarePassSummaryForOwner(actor.userId),
       getActiveRequestForRecipient(actor.userId),
-      getRecipientPersonalShopperSummary(actor.userId),
+      getRecipientPersonalShopperSummaries(actor.userId),
       recipientProfiles.findOne(
         { userId: actor.userId },
         { projection: { location: 1 } },
@@ -48,7 +48,7 @@ export default async function CarePassPage() {
     <CarePassPanel
       initialPass={carePass}
       initialActiveRequest={activeRequest}
-      initialPersonalShopper={personalShopper}
+      initialPersonalShoppers={personalShoppers}
       nearbyStores={nearbyStores}
     />
   );

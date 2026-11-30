@@ -2,8 +2,9 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { calculateCycleSchedule, type CycleSchedule } from "@/lib/cycle/calculator";
 import { formatProductWithBrand } from "@/lib/catalogue/brands";
-import { recordPaymentCredit, type StoreCreditDeps } from "@/lib/credits/ledger";
+import { createMongoStoreCreditStore, recordPaymentCredit, type StoreCreditDeps } from "@/lib/credits/ledger";
 import type {
+  BasketDocument,
   FeeBearer,
   GiftItemDocument,
   OrderDocument,
@@ -18,6 +19,9 @@ import type {
   RefundDueDocument,
 } from "@/lib/db/collections";
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
+import { checkSplitPayment, estimateProviderFeesKobo, isSplitConfirmed } from "@/lib/payments/split-guard";
+import type { RootAlertSender } from "@/lib/notifications/root-alerts";
+import { formatKobo } from "@/lib/money";
 import { computePaymentBreakdown, serviceRuleFromSettings } from "@/lib/pricing/fees";
 import {
   buildPersonalShopperSummary,
@@ -75,6 +79,24 @@ export interface GiftingDeps {
   randomId?: () => string;
   /** Optional hook invoked when a package's basket fills up and becomes Open. */
   onPackageFull?: (packageId: string) => Promise<void>;
+  /** Root admin alert sender (defaults to SMTP to ROOT_ADMIN_EMAILS). */
+  rootAlerts?: RootAlertSender;
+}
+
+async function alertRoot(deps: GiftingDeps, subject: string, lines: string[]): Promise<void> {
+  try {
+    const send = deps.rootAlerts ?? (await import("@/lib/notifications/root-alerts")).sendRootAlertEmail;
+    await send({ subject, lines });
+  } catch {
+    // Alerts are best-effort; the decision has already been made safely.
+  }
+}
+
+function logGuard(deps: GiftingDeps, event: string, context: Record<string, unknown>): void {
+  if (process.env.NODE_ENV === "test" || deps.store) return;
+  void import("@/lib/observability/telemetry").then(({ reportMonitoredError }) =>
+    reportMonitoredError(event, new Error(event), context),
+  );
 }
 
 function clock(deps: GiftingDeps): Date {
@@ -153,6 +175,7 @@ export function resolveTargetSchedule(params: {
 
 interface ListEntry {
   id: string;
+  basketId: string;
   name: string;
   description: string;
   photoUrl: string;
@@ -163,6 +186,15 @@ interface ListEntry {
   brandName: string | null;
 }
 
+/** One basket as gifting sees it: its store, and its items at that store's current prices. */
+interface BasketContext {
+  basket: BasketDocument;
+  basketId: string;
+  store: PartnerStoreDocument | null;
+  catalogue: Map<string, ListEntry>;
+  listedProductIds: string[];
+}
+
 interface GiftContext {
   profile: ReadyProfile;
   settings: AppSettings;
@@ -171,9 +203,9 @@ interface GiftContext {
   schedule: CycleSchedule;
   rolledForward: boolean;
   rolloverReason: "cycle_filled" | "cutoff_passed" | null;
-  /** The store this cycle is pinned to (null when she has not picked one yet). */
-  store: PartnerStoreDocument | null;
-  /** Items on her list stocked by that store, keyed by product id, at current store prices. */
+  /** Her open baskets in priority order. Closed baskets are hidden from givers. */
+  baskets: BasketContext[];
+  /** Union of every basket's items, keyed by product id (a product belongs to one basket). */
   catalogue: Map<string, ListEntry>;
   listedProductIds: string[];
 }
@@ -190,14 +222,8 @@ async function loadStoreProducts(ids: string[], deps: GiftingDeps): Promise<Stor
   return findApprovedStoreProductsByIds(ids);
 }
 
-async function upsertTargetPackage(
-  store: GiftStore,
-  profile: ReadyProfile,
-  schedule: CycleSchedule,
-  listStoreId: string | null,
-  now: Date,
-): Promise<PackageDocument> {
-  const pkg = await store.upsertPackage({
+async function upsertTargetPackage(store: GiftStore, profile: ReadyProfile, schedule: CycleSchedule, now: Date): Promise<PackageDocument> {
+  return store.upsertPackage({
     userId: profile.userId,
     cycleStartDate: schedule.predictedPeriodStart,
     shipDate: schedule.shipDate,
@@ -207,11 +233,6 @@ async function upsertTargetPackage(
     zone: profile.zone,
     now,
   });
-  // An unlocked cycle follows her list's store; a locked one keeps its store.
-  if (listStoreId && !pkg.storeLockedAt && pkg.storeId !== listStoreId) {
-    return (await store.pinPackageStore(packageIdOf(pkg), listStoreId, now)) ?? pkg;
-  }
-  return pkg;
 }
 
 async function loadContext(
@@ -242,29 +263,38 @@ async function loadContext(
 
   const now = clock(deps);
   const settings = await getSettings(deps.settingsDeps);
-  const wishlist = await store.findWishlist(readyProfile.userId);
-  const listStoreId = wishlist?.storeId ?? null;
+  const [wishlist, allBaskets] = await Promise.all([
+    store.findWishlist(readyProfile.userId),
+    store.listBaskets(readyProfile.userId),
+  ]);
+  const openBaskets = allBaskets.filter((b) => b.status !== "closed" && b.storeId);
 
   const target = resolveTargetSchedule({ profile: readyProfile, settings, now });
   let schedule = target.schedule;
   let rolledForward = target.rolledForward;
   let rolloverReason: GiftContext["rolloverReason"] = rolledForward ? "cutoff_passed" : null;
-  let pkg = await upsertTargetPackage(store, readyProfile, schedule, listStoreId, now);
+  let pkg = await upsertTargetPackage(store, readyProfile, schedule, now);
 
-  const products = await loadStoreProducts((wishlist?.items ?? []).map((i) => i.productId), deps);
+  const [products, stores] = await Promise.all([
+    loadStoreProducts((wishlist?.items ?? []).map((i) => i.productId), deps),
+    Promise.all(openBaskets.map((b) => store.findPartnerStore(b.storeId!))),
+  ]);
   const productById = new Map(products.map((p) => [p.id, p]));
 
-  function buildCatalogue(cycleStoreId: string | null) {
+  const baskets: BasketContext[] = openBaskets.map((basket, index) => {
+    const basketId = basket._id!.toHexString();
     const catalogue = new Map<string, ListEntry>();
     const listedProductIds: string[] = [];
     for (const entry of wishlist?.items ?? []) {
+      if (entry.basketId !== basketId) continue;
       const p = productById.get(entry.productId);
-      // Catalogue and prices come from the cycle's store only.
-      if (!p || !cycleStoreId || p.storeId !== cycleStoreId) continue;
+      // Each basket's catalogue and prices come from its own store only.
+      if (!p || p.storeId !== basket.storeId) continue;
       const qty = normalizeItemQuantity(entry.quantity);
       listedProductIds.push(p.id);
       catalogue.set(p.id, {
         id: p.id,
+        basketId,
         name: p.brandName ? formatProductWithBrand(p.name, p.brandName) : p.name,
         description: p.description,
         photoUrl: p.photoUrl,
@@ -274,28 +304,25 @@ async function loadContext(
         brandName: p.brandName,
       });
     }
-    return { catalogue, listedProductIds };
-  }
+    return { basket, basketId, store: stores[index] ?? null, catalogue, listedProductIds };
+  });
+  const catalogue = new Map<string, ListEntry>();
+  for (const b of baskets) for (const [id, entry] of b.catalogue) catalogue.set(id, entry);
+  const listedProductIds = baskets.flatMap((b) => b.listedProductIds);
 
-  let built = buildCatalogue(pkg.storeId ?? listStoreId);
-  await store.ensureItems(packageIdOf(pkg), built.listedProductIds, now);
-
-  if (!options.allowPrivateOwner && !rolledForward && built.listedProductIds.length > 0) {
+  await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
+  if (!options.allowPrivateOwner && !rolledForward && listedProductIds.length > 0) {
     const slots = await store.listItems(packageIdOf(pkg));
     const slotById = new Map(slots.map((slot) => [slot.productId, slot]));
-    if (built.listedProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
+    if (listedProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
       const next = resolveTargetSchedule({ profile: readyProfile, settings, now, afterCycleStart: schedule.predictedPeriodStart });
       schedule = next.schedule;
-      pkg = await upsertTargetPackage(store, readyProfile, schedule, listStoreId, now);
-      built = buildCatalogue(pkg.storeId ?? listStoreId);
-      await store.ensureItems(packageIdOf(pkg), built.listedProductIds, now);
+      pkg = await upsertTargetPackage(store, readyProfile, schedule, now);
+      await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
       rolledForward = true;
       rolloverReason = "cycle_filled";
     }
   }
-
-  const cycleStoreId = pkg.storeId ?? listStoreId;
-  const cycleStore = cycleStoreId ? await store.findPartnerStore(cycleStoreId) : null;
 
   return {
     kind: "ok",
@@ -307,9 +334,9 @@ async function loadContext(
       schedule,
       rolledForward,
       rolloverReason,
-      store: cycleStore,
-      catalogue: built.catalogue,
-      listedProductIds: built.listedProductIds,
+      baskets,
+      catalogue,
+      listedProductIds,
     },
   };
 }
@@ -323,6 +350,19 @@ function activeHoldsFor(items: GiftItemDocument[], token: string | null, now: Da
       item.holdExpiresAt !== null &&
       item.holdExpiresAt.getTime() > now.getTime(),
   );
+}
+
+function basketById(ctx: GiftContext, basketId: string | null | undefined): BasketContext | undefined {
+  return basketId ? ctx.baskets.find((b) => b.basketId === basketId) : undefined;
+}
+
+/** The basket the giver's current holds are in (a cart only ever spans one basket). */
+function cartBasketId(ctx: GiftContext, items: GiftItemDocument[], token: string | null, now: Date): string | null {
+  for (const hold of activeHoldsFor(items, token, now)) {
+    const entry = ctx.catalogue.get(hold.productId);
+    if (entry) return entry.basketId;
+  }
+  return null;
 }
 
 export type GiftItemState = "available" | "in_your_cart" | "being_gifted" | "gifted";
@@ -339,6 +379,8 @@ export interface GiftPageItem {
 }
 
 export interface CartSummary {
+  /** The one basket this cart belongs to (null when empty). */
+  basketId: string | null;
   productIds: string[];
   lines: Array<{ productId: string; name: string; priceKobo: number }>;
   itemsSubtotalKobo: number;
@@ -350,7 +392,24 @@ export interface CartSummary {
   maxItems: number;
 }
 
-/** Everything here is safe for a stranger to see. No address, phone, email, or cycle dates. */
+export interface GiftPageBasket {
+  id: string;
+  slug: string;
+  name: string;
+  storeName: string | null;
+  acceptingGifts: boolean;
+  items: GiftPageItem[];
+  /** Paid goods credit for this basket this cycle. */
+  fundedKobo: number;
+  /** Basket goods total at the store's current prices. */
+  totalKobo: number;
+  /** fundedKobo / totalKobo, capped at 100. */
+  progressPercent: number;
+  fullyFunded: boolean;
+  personalShopper: PersonalShopperSummaryDto;
+}
+
+/** Everything here is safe for a stranger to see. No address, phone, email, cycle dates or bank details. */
 export interface GiftPageData {
   username: string;
   displayName: string;
@@ -361,7 +420,16 @@ export interface GiftPageData {
   giftingCutoffDate: string;
   nextPackageNotice: boolean;
   rolloverReason?: "cycle_filled" | "cutoff_passed" | null;
-  /** The store gifts go to this cycle. */
+  /** Her baskets in priority order. */
+  baskets: GiftPageBasket[];
+  overallProgressPercent: number;
+  /** First basket not fully funded (the highlighted default). */
+  defaultBasketId: string | null;
+  /** The basket this page shows the gift form for: the cart's basket, the linked one, or the default. */
+  selectedBasketId: string | null;
+  /** True when the visitor came through /[username]/[slug] and the slug matched. */
+  basketLinked: boolean;
+  /** Selected basket's store, items and delivery (kept for the single-basket view). */
   store: { name: string; acceptingGifts: boolean } | null;
   personalShopper: PersonalShopperSummaryDto;
   holdMinutes: number;
@@ -369,23 +437,23 @@ export interface GiftPageData {
   cart: CartSummary;
 }
 
-function listTotalOf(ctx: GiftContext): number {
+function listTotalOf(b: BasketContext): number {
   let total = 0;
-  for (const entry of ctx.catalogue.values()) total += entry.priceKobo;
+  for (const entry of b.catalogue.values()) total += entry.priceKobo;
   return total;
 }
 
-async function personalShopperFor(ctx: GiftContext, deps: GiftingDeps) {
-  const coveredBy = ctx.pkg.personalShopperCoveredByOrderId ?? null;
+async function personalShopperFor(ctx: GiftContext, b: BasketContext, deps: GiftingDeps) {
+  const coveredBy = ctx.pkg.personalShopperCoverage?.[b.basketId] ?? null;
   const existingOrder =
     coveredBy && (!deps.store || deps.personalShopperDeps)
-      ? await (deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository()).findByPackageId(ctx.packageId)
+      ? await (deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository()).findByPackageAndBasket(ctx.packageId, b.basketId)
       : null;
   return buildPersonalShopperSummary({
     settings: ctx.settings,
-    store: ctx.store,
+    store: b.store,
     recipientLocation: ctx.profile.location ?? null,
-    listTotalKobo: listTotalOf(ctx),
+    listTotalKobo: listTotalOf(b),
     existingOrder,
     personalShopperCoveredByOrderId: coveredBy,
   });
@@ -393,16 +461,17 @@ async function personalShopperFor(ctx: GiftContext, deps: GiftingDeps) {
 
 function buildCart(params: {
   ctx: GiftContext;
+  basket: BasketContext | undefined;
   items: GiftItemDocument[];
   token: string | null;
   now: Date;
-  delivery: PersonalShopperSummaryDto;
+  delivery: PersonalShopperSummaryDto | null;
   deliveryStoreShareKobo: number;
 }): CartSummary {
-  const { ctx, items, token, now } = params;
-  const held = activeHoldsFor(items, token, now).filter((h) => ctx.catalogue.has(h.productId));
+  const { ctx, basket, items, token, now } = params;
+  const held = basket ? activeHoldsFor(items, token, now).filter((h) => basket.catalogue.has(h.productId)) : [];
   const lines = held.flatMap((h) => {
-    const entry = ctx.catalogue.get(h.productId);
+    const entry = basket!.catalogue.get(h.productId);
     return entry
       ? [{ productId: entry.id, name: entry.quantity > 1 ? `${entry.quantity}× ${entry.name}` : entry.name, priceKobo: entry.priceKobo }]
       : [];
@@ -410,7 +479,7 @@ function buildCart(params: {
   const goodsKobo = lines.reduce((sum, l) => sum + l.priceKobo, 0);
   const rule = serviceRuleFromSettings(ctx.settings);
   const goodsOnly = computePaymentBreakdown({ goodsKobo, rule });
-  const withDelivery = params.delivery.eligible
+  const withDelivery = params.delivery?.eligible
     ? computePaymentBreakdown({
         goodsKobo,
         delivery: {
@@ -422,6 +491,7 @@ function buildCart(params: {
       })
     : null;
   return {
+    basketId: lines.length > 0 && basket ? basket.basketId : null,
     productIds: lines.map((l) => l.productId),
     lines,
     itemsSubtotalKobo: goodsKobo,
@@ -432,38 +502,103 @@ function buildCart(params: {
   };
 }
 
-async function buildPageData(ctx: GiftContext, token: string | null, deps: GiftingDeps): Promise<GiftPageData> {
+/** Paid goods credit per basket this cycle, from the ledger (credit entries carry basketId). */
+async function fundedByBasket(ctx: GiftContext, deps: GiftingDeps): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  if (deps.store && !deps.creditsDeps) return result;
+  const ledger = deps.creditsDeps?.store ?? createMongoStoreCreditStore();
+  for (const e of await ledger.listForRecipient(ctx.profile.userId)) {
+    if (e.type !== "credit" || e.kind !== "goods" || e.cycleId !== ctx.packageId || !e.basketId) continue;
+    result.set(e.basketId, (result.get(e.basketId) ?? 0) + e.amountKobo);
+  }
+  return result;
+}
+
+function percent(part: number, whole: number): number {
+  if (whole <= 0) return part > 0 ? 100 : 0;
+  return Math.min(100, Math.floor((part / whole) * 100));
+}
+
+async function buildPageData(
+  ctx: GiftContext,
+  token: string | null,
+  deps: GiftingDeps,
+  options: { basketSlug?: string | null } = {},
+): Promise<GiftPageData> {
   const store = storeOf(deps);
   const now = clock(deps);
-  const items = await store.listItems(ctx.packageId);
+  const [items, funded] = await Promise.all([store.listItems(ctx.packageId), fundedByBasket(ctx, deps)]);
   const byProduct = new Map(items.map((i) => [i.productId, i]));
 
-  const pageItems: GiftPageItem[] = ctx.listedProductIds.flatMap((id) => {
-    const entry = ctx.catalogue.get(id);
-    if (!entry) return [];
-    const slot = byProduct.get(id);
-    let state: GiftItemState = "available";
-    if (slot?.status === "gifted") {
-      state = "gifted";
-    } else if (slot?.status === "held" && slot.holdExpiresAt && slot.holdExpiresAt.getTime() > now.getTime()) {
-      // Expiry is checked on read: an expired hold counts as free.
-      state = slot.holdToken !== null && slot.holdToken === token ? "in_your_cart" : "being_gifted";
-    }
-    return [{
-      id: entry.id,
-      name: entry.name,
-      description: entry.description,
-      photoUrl: entry.photoUrl,
-      quantity: entry.quantity,
-      unitPriceKobo: entry.unitPriceKobo,
-      priceKobo: entry.priceKobo,
-      state,
-    }];
-  });
+  const toItems = (b: BasketContext): GiftPageItem[] =>
+    b.listedProductIds.flatMap((id) => {
+      const entry = b.catalogue.get(id);
+      if (!entry) return [];
+      const slot = byProduct.get(id);
+      let state: GiftItemState = "available";
+      if (slot?.status === "gifted") {
+        state = "gifted";
+      } else if (slot?.status === "held" && slot.holdExpiresAt && slot.holdExpiresAt.getTime() > now.getTime()) {
+        // Expiry is checked on read: an expired hold counts as free.
+        state = slot.holdToken !== null && slot.holdToken === token ? "in_your_cart" : "being_gifted";
+      }
+      return [{
+        id: entry.id,
+        name: entry.name,
+        description: entry.description,
+        photoUrl: entry.photoUrl,
+        quantity: entry.quantity,
+        unitPriceKobo: entry.unitPriceKobo,
+        priceKobo: entry.priceKobo,
+        state,
+      }];
+    });
+
+  const pageBaskets: Array<GiftPageBasket & { deliveryStoreShareKobo: number }> = [];
+  for (const b of ctx.baskets) {
+    const { summary, quote } = await personalShopperFor(ctx, b, deps);
+    const totalKobo = listTotalOf(b);
+    const fundedKobo = funded.get(b.basketId) ?? 0;
+    pageBaskets.push({
+      id: b.basketId,
+      slug: b.basket.slug,
+      name: b.basket.name,
+      storeName: b.store ? formatStoreDisplayName(b.store.name, b.store.branchName) : null,
+      acceptingGifts: Boolean(b.store && isStoreSelectable(b.store)),
+      items: toItems(b),
+      fundedKobo,
+      totalKobo,
+      progressPercent: percent(fundedKobo, totalKobo),
+      fullyFunded: totalKobo > 0 && fundedKobo >= totalKobo,
+      personalShopper: summary,
+      deliveryStoreShareKobo: quote.conciergeStoreShareKobo,
+    });
+  }
+
+  const defaultBasketId = pageBaskets.find((b) => !b.fullyFunded)?.id ?? pageBaskets[0]?.id ?? null;
+  const slug = options.basketSlug?.toLowerCase() ?? null;
+  const linked = slug ? pageBaskets.find((b) => b.slug === slug) : undefined;
+  // The cart's basket always wins: a giver never sees two baskets in one checkout.
+  const selectedBasketId = cartBasketId(ctx, items, token, now) ?? linked?.id ?? defaultBasketId;
+  const selected = pageBaskets.find((b) => b.id === selectedBasketId);
+  const selectedCtx = basketById(ctx, selectedBasketId);
+  const overallFunded = pageBaskets.reduce((sum, b) => sum + Math.min(b.fundedKobo, b.totalKobo), 0);
+  const overallTotal = pageBaskets.reduce((sum, b) => sum + b.totalKobo, 0);
 
   const approvedHeader =
     ctx.profile.headerImage && ctx.profile.headerImage.moderationStatus === "approved" ? ctx.profile.headerImage.url : null;
-  const { summary: personalShopper, quote } = await personalShopperFor(ctx, deps);
+  const emptyShopper: PersonalShopperSummaryDto = {
+    eligible: false,
+    reason: "no_store",
+    alreadyCovered: false,
+    orderId: null,
+    orderStatus: null,
+    conciergeFeeKobo: 0,
+    deliveryFeeKobo: 0,
+    feeKobo: 0,
+    storeId: null,
+    storeName: null,
+  };
 
   return {
     username: ctx.profile.username ?? "",
@@ -475,13 +610,24 @@ async function buildPageData(ctx: GiftContext, token: string | null, deps: Gifti
     giftingCutoffDate: ctx.schedule.giftingCutoffDate,
     nextPackageNotice: ctx.rolledForward,
     rolloverReason: ctx.rolloverReason,
-    store: ctx.store
-      ? { name: formatStoreDisplayName(ctx.store.name, ctx.store.branchName), acceptingGifts: isStoreSelectable(ctx.store) }
-      : null,
-    personalShopper,
+    baskets: pageBaskets.map(({ deliveryStoreShareKobo: _omit, ...rest }) => rest),
+    overallProgressPercent: percent(overallFunded, overallTotal),
+    defaultBasketId,
+    selectedBasketId: selected?.id ?? null,
+    basketLinked: Boolean(linked),
+    store: selected && selected.storeName ? { name: selected.storeName, acceptingGifts: selected.acceptingGifts } : null,
+    personalShopper: selected?.personalShopper ?? emptyShopper,
     holdMinutes: ctx.settings.holdDurations.initialMinutes,
-    items: pageItems,
-    cart: buildCart({ ctx, items, token, now, delivery: personalShopper, deliveryStoreShareKobo: quote.conciergeStoreShareKobo }),
+    items: selected?.items ?? [],
+    cart: buildCart({
+      ctx,
+      basket: selectedCtx,
+      items,
+      token,
+      now,
+      delivery: selected?.personalShopper ?? null,
+      deliveryStoreShareKobo: selected?.deliveryStoreShareKobo ?? 0,
+    }),
   };
 }
 
@@ -490,10 +636,15 @@ export type GiftPageResult =
   | { kind: "redirect"; targetUsername: string }
   | { kind: "not_found" };
 
-export async function getGiftPage(username: string, token: string | null, deps: GiftingDeps = {}): Promise<GiftPageResult> {
+export async function getGiftPage(
+  username: string,
+  token: string | null,
+  deps: GiftingDeps = {},
+  options: { basketSlug?: string | null } = {},
+): Promise<GiftPageResult> {
   const result = await loadContext(username, deps);
   if (result.kind !== "ok") return result;
-  return { kind: "found", data: await buildPageData(result.ctx, token, deps) };
+  return { kind: "found", data: await buildPageData(result.ctx, token, deps, options) };
 }
 
 /** Lightweight data for the share preview. Name and approved banner only. */
@@ -520,25 +671,37 @@ async function requireContext(
   return result.ctx;
 }
 
-function requireSelectableStore(ctx: GiftContext): PartnerStoreDocument & { subaccountCode: string } {
-  if (!ctx.store || !isStoreSelectable(ctx.store) || !ctx.store.subaccountCode) {
-    throw new GiftingError(409, "STORE_UNAVAILABLE", "Her store is not taking gifts right now. Please try again later.");
+function requireSelectableStore(b: BasketContext | undefined): PartnerStoreDocument & { subaccountCode: string } {
+  if (!b?.store || !isStoreSelectable(b.store) || !b.store.subaccountCode) {
+    throw new GiftingError(409, "STORE_UNAVAILABLE", "This basket's store is not taking gifts right now. Please try again later.");
   }
-  return ctx.store as PartnerStoreDocument & { subaccountCode: string };
+  return b.store as PartnerStoreDocument & { subaccountCode: string };
 }
 
-/** Adds an item to the cart. The hold is ONE atomic conditional update: exactly one giver can win. */
+/**
+ * Adds an item to the cart. The hold is ONE atomic conditional update: exactly one giver
+ * can win. A cart only ever holds one basket: holding an item from a different basket is
+ * refused with BASKET_SWITCH, and the giver must clear the cart first.
+ */
 export async function holdItem(username: string, token: string, productId: string, deps: GiftingDeps = {}): Promise<GiftPageData> {
   const ctx = await requireContext(username, deps);
   const store = storeOf(deps);
   const now = clock(deps);
 
-  if (!ctx.catalogue.has(productId)) {
-    throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
-  }
-  requireSelectableStore(ctx);
+  const entry = ctx.catalogue.get(productId);
+  if (!entry) throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
+  const basket = basketById(ctx, entry.basketId);
+  requireSelectableStore(basket);
 
   const items = await store.listItems(ctx.packageId);
+  const currentBasketId = cartBasketId(ctx, items, token, now);
+  if (currentBasketId && currentBasketId !== entry.basketId) {
+    throw new GiftingError(
+      409,
+      "BASKET_SWITCH",
+      "Your cart has items from another basket. Clear your cart to switch baskets.",
+    );
+  }
   const mine = activeHoldsFor(items, token, now);
   const alreadyMine = mine.some((m) => m.productId === productId);
   if (!alreadyMine && mine.length >= ctx.settings.itemsPerBasket) {
@@ -563,6 +726,18 @@ export async function releaseItem(username: string, token: string, productId: st
   return buildPageData(ctx, token, deps);
 }
 
+/** Empties the giver's cart so they can open a different basket. */
+export async function clearCart(
+  username: string,
+  token: string,
+  deps: GiftingDeps = {},
+  options: { basketSlug?: string | null } = {},
+): Promise<GiftPageData> {
+  const ctx = await requireContext(username, deps);
+  await storeOf(deps).releaseAllHolds(ctx.packageId, token);
+  return buildPageData(ctx, token, deps, options);
+}
+
 export const checkoutInputSchema = z
   .object({
     anonymous: z.boolean(),
@@ -572,6 +747,8 @@ export const checkoutInputSchema = z
     /** Add the concierge fee + delivery cost lines to this same payment. */
     includePersonalShopper: z.boolean().default(false),
     email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254, "Email address is too long."),
+    /** The basket being gifted to (needed when only delivery is being gifted). */
+    basketId: z.string().trim().max(64).optional(),
     remindNextCycle: z.boolean().default(false),
     reminderWhatsappPhone: z
       .string()
@@ -590,6 +767,8 @@ export type CheckoutInput = z.infer<typeof checkoutInputSchema>;
 
 export interface ItemsCheckoutRequest {
   username: string;
+  /** The one basket this checkout funds. Required for delivery-only checkouts; must match the items otherwise. */
+  basketId?: string | null;
   /** Optional owner userId for private ("me"-only) self-buy checkouts. */
   ownerUserId?: string;
   productIds: string[];
@@ -621,6 +800,12 @@ function feeSnapshot(settings: AppSettings): OrderFeeSnapshot {
     deliveryBaseKobo: settings.deliveryBaseKobo,
     deliveryPerStepKobo: settings.deliveryPerStepKobo,
     deliveryStepKm: settings.deliveryStepKm,
+    providerFeePercent: settings.providerFeePercent,
+    providerFeeCapKobo: settings.providerFeeCapKobo,
+    providerFeeFlatKobo: settings.providerFeeFlatKobo,
+    stampDutyKobo: settings.stampDutyKobo,
+    stampDutyThresholdKobo: settings.stampDutyThresholdKobo,
+    feeSafetyMarginKobo: settings.feeSafetyMarginKobo,
     itemsPerBasket: settings.itemsPerBasket,
     holdMinutes: settings.holdDurations.initialMinutes,
     paymentHoldMinutes: settings.holdDurations.paymentExtensionMinutes,
@@ -637,6 +822,28 @@ async function startSplitPayment(params: {
 }): Promise<{ reference: string; checkoutUrl: string }> {
   const { order, provider } = params;
   const store = storeOf(params.deps);
+
+  // Rule 1: the provider takes its fee (and stamp duty) out of Gumdrup's remainder before
+  // the split. If the remainder cannot cover it, the split would silently not happen and
+  // the store would not be paid. Block instead, and never quietly raise the price.
+  const guard = checkSplitPayment({ totalKobo: order.totalKobo, storeShareKobo: order.storeShareKobo }, order.snapshot);
+  if (!guard.ok) {
+    if (order.kind === "gift") await store.releaseAllHolds(order.packageId, order.holdToken);
+    logGuard(params.deps, "split_guard_blocked", { reference: order.reference, ...guard });
+    await alertRoot(params.deps, "Payment blocked by split safety check", [
+      `A ${order.kind} payment at ${order.storeName} was blocked before it started.`,
+      `Total ${formatKobo(guard.totalKobo)}, store share ${formatKobo(guard.storeShareKobo)}, Gumdrup remainder ${formatKobo(guard.gumdrupRemainderKobo)}.`,
+      `Estimated provider fees ${formatKobo(guard.estimatedFeesKobo)}; required with margin ${formatKobo(guard.requiredKobo)}.`,
+      "This means the fee settings or the service charge are misconfigured. Check /admin/settings.",
+      `Reference: ${order.reference}`,
+    ]);
+    throw new GiftingError(
+      503,
+      "PAYMENT_GUARD",
+      "We can't take this payment right now. Our team has been told and is fixing it. Please try again later.",
+    );
+  }
+
   await store.insertOrder(order);
   try {
     const session = await provider.initializePayment({
@@ -673,6 +880,7 @@ function buildOrder(params: {
   reference: string;
   kind: OrderKind;
   ctx: { packageId: string; ownerUserId: string; settings: AppSettings };
+  basket: { basketId: string; name: string };
   store: PartnerStoreDocument & { subaccountCode: string };
   payerType: OrderPayerType;
   holdToken: string;
@@ -689,6 +897,8 @@ function buildOrder(params: {
     reference: params.reference,
     kind: params.kind,
     packageId: params.ctx.packageId,
+    basketId: params.basket.basketId,
+    basketName: params.basket.name,
     ownerUserId: params.ctx.ownerUserId,
     storeId: params.store._id!.toHexString(),
     storeName: formatStoreDisplayName(params.store.name, params.store.branchName),
@@ -703,6 +913,7 @@ function buildOrder(params: {
     totalKobo: params.breakdown.totalKobo,
     deliveryIncluded: params.breakdown.conciergeFeeKobo + params.breakdown.deliveryCostKobo > 0,
     lineBreakdown: params.breakdown,
+    estimatedProviderFeesKobo: estimateProviderFeesKobo(params.breakdown.totalKobo, params.ctx.settings),
     splitSnapshot: {
       subaccountCode: params.store.subaccountCode,
       storeShareKobo: params.breakdown.storeShareKobo,
@@ -737,25 +948,35 @@ export async function createCheckoutForItems(
   });
   const gstore = storeOf(deps);
   const now = clock(deps);
-  const store = requireSelectableStore(ctx);
 
   const uniqueProductIds = Array.from(new Set(request.productIds.filter(Boolean)));
   const includeDelivery = Boolean(request.includePersonalShopper);
   if (uniqueProductIds.length === 0 && !includeDelivery) {
     throw new GiftingError(400, "EMPTY_CART", "Your cart is empty or your hold has expired. Add an item again.");
   }
+  const itemBasketIds = new Set<string>();
   for (const productId of uniqueProductIds) {
-    if (!ctx.catalogue.has(productId)) throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
+    const entry = ctx.catalogue.get(productId);
+    if (!entry) throw new GiftingError(404, "ITEM_NOT_ON_LIST", "That item is not on her list.");
+    itemBasketIds.add(entry.basketId);
   }
+  // One basket per gift, so every payment is one split to one store.
+  if (itemBasketIds.size > 1 || (request.basketId && itemBasketIds.size === 1 && !itemBasketIds.has(request.basketId))) {
+    throw new GiftingError(400, "MULTIPLE_BASKETS", "A gift can only fund one basket. Clear your cart and pick items from one basket.");
+  }
+  const basketId = itemBasketIds.values().next().value ?? request.basketId ?? null;
+  const basketCtx = basketById(ctx, basketId);
+  if (!basketCtx) throw new GiftingError(404, "BASKET_NOT_FOUND", "That basket could not be found.");
+  const store = requireSelectableStore(basketCtx);
 
   let delivery: { conciergeFeeKobo: number; conciergeStoreShareKobo: number; deliveryCostKobo: number } | null = null;
   if (includeDelivery) {
-    const { summary, quote } = await personalShopperFor(ctx, deps);
+    const { summary, quote } = await personalShopperFor(ctx, basketCtx, deps);
     if (summary.alreadyCovered) {
-      throw new GiftingError(409, "PERSONAL_SHOPPER_ALREADY_COVERED", "Personal Shopper & Delivery has already been covered for this cycle.");
+      throw new GiftingError(409, "PERSONAL_SHOPPER_ALREADY_COVERED", "Personal Shopper & Delivery has already been covered for this basket this cycle.");
     }
     if (!quote.eligible) {
-      throw new GiftingError(400, "PERSONAL_SHOPPER_UNAVAILABLE", "Personal Shopper & Delivery is not available for this list yet.");
+      throw new GiftingError(400, "PERSONAL_SHOPPER_UNAVAILABLE", "Personal Shopper & Delivery is not available for this basket yet.");
     }
     delivery = {
       conciergeFeeKobo: quote.conciergeFeeKobo,
@@ -819,6 +1040,7 @@ export async function createCheckoutForItems(
     reference,
     kind: "gift",
     ctx: { packageId: ctx.packageId, ownerUserId: ctx.profile.userId, settings: ctx.settings },
+    basket: { basketId: basketCtx.basketId, name: basketCtx.basket.name },
     store,
     payerType: request.payerType,
     holdToken,
@@ -847,7 +1069,7 @@ export async function createCheckoutForItems(
     order,
     provider,
     email,
-    description: `Gumdrup gift for ${ctx.profile.name}`,
+    description: `Gumdrup gift for ${ctx.profile.name} (${basketCtx.basket.name})`,
     returnUrl: `${request.returnOrigin.replace(/\/+$/, "")}/order/${reference}`,
     deps,
   });
@@ -870,6 +1092,7 @@ export async function createCheckout(
   return createCheckoutForItems(
     {
       username,
+      basketId: input.basketId ?? null,
       productIds: heldProductIds,
       payerType: "giver",
       email: input.email,
@@ -895,6 +1118,8 @@ async function createDeliveryOnlyCheckout(params: {
   ownerEmail: string;
   psOrderId: string;
   packageId: string;
+  basketId: string;
+  basketName: string;
   storeId: string;
   amountKobo: number;
   reference: string;
@@ -923,6 +1148,7 @@ async function createDeliveryOnlyCheckout(params: {
     reference: params.reference,
     kind: params.kind,
     ctx: { packageId: params.packageId, ownerUserId: params.ownerUserId, settings },
+    basket: { basketId: params.basketId, name: params.basketName },
     store: store as PartnerStoreDocument & { subaccountCode: string },
     payerType: "owner",
     holdToken: `${params.kind}:${params.reference}`,
@@ -953,6 +1179,8 @@ export async function createDeliveryShortfallCheckout(
     ownerEmail: params.ownerEmail,
     psOrderId: order._id!.toHexString(),
     packageId: order.packageId,
+    basketId: order.basketId,
+    basketName: order.basketName,
     storeId: order.storeId,
     amountKobo: quote.shortfallKobo,
     reference,
@@ -983,6 +1211,8 @@ export async function createRiderTopUpCheckout(
     ownerEmail: params.ownerEmail,
     psOrderId: params.psOrderId,
     packageId: order.packageId,
+    basketId: order.basketId,
+    basketName: order.basketName,
     storeId: order.storeId,
     amountKobo: due,
     reference,
@@ -1072,8 +1302,8 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
   }
   await store.updateOrderLines(order.reference, { lines: updatedLines, packageId: targetPackageId });
 
-  // First paid gift locks this cycle's store.
-  await store.lockPackageStore(targetPackageId, order.storeId, now);
+  // First paid gift to this basket in this cycle locks its store (and fixes its link).
+  await store.lockBasket({ recipientId: order.ownerUserId, basketId: order.basketId, cycleId: targetPackageId, now });
 
   if (ledgerEnabled(deps)) {
     if (order.itemSubtotalKobo > 0) {
@@ -1085,6 +1315,7 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
           kind: "goods",
           amountKobo: order.itemSubtotalKobo,
           orderId,
+          basketId: order.basketId,
           note: order.giver.note,
         },
         deps.creditsDeps,
@@ -1100,6 +1331,7 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
           kind: "delivery",
           amountKobo: deliveryCreditKobo,
           orderId,
+          basketId: order.basketId,
           note: "Concierge fee + delivery cost",
         },
         deps.creditsDeps,
@@ -1110,11 +1342,13 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
   // Once per cycle. If another giver already covered delivery, this delivery credit
   // simply stays on her balance (and rolls over at the same store).
   if (order.deliveryIncluded) {
-    const claimed = await store.claimPersonalShopper(targetPackageId, orderId, now);
+    const claimed = await store.claimPersonalShopper(targetPackageId, order.basketId, orderId, now);
     if (claimed && (!deps.store || deps.personalShopperDeps)) {
       await createPersonalShopperOrderOnSettlement(
         {
           packageId: targetPackageId,
+          basketId: order.basketId,
+          basketName: order.basketName,
           cycleStartDate: targetCycleStartDate || lagosDate(now),
           ownerUserId: order.ownerUserId,
           storeId: order.storeId,
@@ -1137,6 +1371,7 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
       whatsappPhone: order.reminderConsent.whatsappPhone ?? null,
       ownerUserId: order.ownerUserId,
       lastProductIds: order.lines.map((l) => l.productId),
+      lastBasketId: order.basketId,
       textVersion: order.reminderConsent.textVersion,
       consentedAt: order.reminderConsent.at,
       cancelledAt: null,
@@ -1187,6 +1422,7 @@ async function settleDeliveryOnlyOrder(order: OrderDocument, deps: GiftingDeps):
         kind: "delivery",
         amountKobo: order.storeShareKobo,
         orderId,
+        basketId: order.basketId,
         note: order.kind === "rider_topup" ? "Rider fare top-up payment" : "Delivery shortfall payment",
       },
       deps.creditsDeps,
@@ -1252,6 +1488,26 @@ export async function handlePaymentWebhook(
     return { status: 200, body: { ok: true, flagged: "amount_mismatch" } };
   }
 
+  // Rule 2: credit is only written if the provider confirms the store's subaccount got its
+  // share. A succeeded payment with no confirmed split goes to Root, never to her ledger.
+  if (!isSplitConfirmed(event.split, order.splitSnapshot)) {
+    await store.markOrderNeedsReview(order.reference);
+    await recordRefundDue(deps, order, {
+      productId: "",
+      productName: "Store split not confirmed",
+      kind: "split_not_applied",
+      amountKobo: event.amountKobo,
+    });
+    logGuard(deps, "split_not_confirmed", { reference: order.reference, split: event.split ?? null });
+    await alertRoot(deps, "Paid, but the store split was not confirmed", [
+      `Payment ${order.reference} (${formatKobo(event.amountKobo)}) succeeded at the provider,`,
+      `but ${order.storeName}'s subaccount was not confirmed to have received ${formatKobo(order.storeShareKobo)}.`,
+      `Provider split report: ${event.split?.status ?? "missing"}. No credit was written; the order is in needs_review.`,
+      `Provider reference: ${event.providerPaymentId ?? "unknown"}`,
+    ]);
+    return { status: 200, body: { ok: true, flagged: "split_not_applied" } };
+  }
+
   // pending -> paid is atomic, and settling is idempotent, so a replayed or concurrent
   // webhook never writes a second credit entry.
   const paid =
@@ -1274,6 +1530,7 @@ export interface OrderView {
   ownerDisplayName: string;
   ownerUsername: string | null;
   storeName: string;
+  basketName: string;
   lines: Array<{ productId: string; name: string; priceKobo: number; status: OrderLine["status"] }>;
   itemsSubtotalKobo: number;
   serviceFeeKobo: number;
@@ -1300,6 +1557,7 @@ export async function getOrderView(reference: string, deps: GiftingDeps = {}): P
     ownerDisplayName: profile?.name ?? "her",
     ownerUsername: profile?.username ?? null,
     storeName: order.storeName,
+    basketName: order.basketName,
     lines: order.lines.map((l) => ({ productId: l.productId, name: l.name, priceKobo: l.priceKobo, status: l.status })),
     itemsSubtotalKobo: order.itemSubtotalKobo,
     serviceFeeKobo: order.serviceChargeKobo,

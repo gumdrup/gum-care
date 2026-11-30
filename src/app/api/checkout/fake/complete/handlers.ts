@@ -52,6 +52,16 @@ export async function handlePostFakeComplete(
     reference: order.reference,
     amountKobo: order.totalKobo,
     providerPaymentId: `fake_pay_${order.reference}`,
+    // The simulator settles the split exactly as initialised.
+    ...(parsed.data.outcome === "succeeded"
+      ? {
+          split: {
+            status: "applied" as const,
+            subaccountCode: order.splitSnapshot.subaccountCode,
+            storeAmountKobo: order.splitSnapshot.storeShareKobo,
+          },
+        }
+      : {}),
   });
 
   const headers = new Headers({

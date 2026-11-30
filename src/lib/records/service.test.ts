@@ -10,6 +10,7 @@ import type {
   WishlistDocument,
 } from "@/lib/db/collections";
 import { buildPaidOrder } from "@/lib/gifting/test-fixtures";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
@@ -20,6 +21,8 @@ import {
   type RecordsServiceDeps,
   type RecordsStore,
 } from "./service";
+
+const BASKET_HEX = "aaaaaaaaaaaaaaaaaaaaaaaa";
 
 function makeRecordsFixture() {
   const now = new Date("2026-11-16T10:00:00.000Z");
@@ -53,10 +56,9 @@ function makeRecordsFixture() {
   const storeId = "store-lekki";
   let wishlist: WishlistDocument | null = {
     userId: "user-ada",
-    storeId,
     items: [
-      { productId: prod1Id.toHexString(), addedAt: now },
-      { productId: prod2Id.toHexString(), addedAt: now },
+      { basketId: BASKET_HEX, productId: prod1Id.toHexString(), addedAt: now },
+      { basketId: BASKET_HEX, productId: prod2Id.toHexString(), addedAt: now },
     ],
     updatedAt: now,
   };
@@ -252,6 +254,9 @@ function makeRecordsFixture() {
     store,
     settingsDeps,
     findApprovedStoreProductsByIds: async (ids) => products.filter((p) => ids.includes(p.id)),
+    findBaskets: async () => [
+      buildBasket({ _id: new ObjectId(BASKET_HEX), recipientId: "user-ada", storeId, storeName: "Lekki Pharmacy" }),
+    ],
     now: () => now,
   };
 

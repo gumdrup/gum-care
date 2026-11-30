@@ -33,6 +33,17 @@ export interface InitializePaymentResult {
 
 export type PaymentEventType = "payment.succeeded" | "payment.failed";
 
+/**
+ * What the provider reports about the split. "unknown" means the provider data did not
+ * positively show the store's subaccount receiving its share; callers treat it as not applied.
+ */
+export interface PaymentSplitResult {
+  status: "applied" | "not_applied" | "unknown";
+  subaccountCode?: string;
+  /** Amount the store's subaccount received (integer kobo), when reported. */
+  storeAmountKobo?: number;
+}
+
 /** Provider-agnostic webhook event. Each provider adapter normalises into this. */
 export interface PaymentEvent {
   eventId: string;
@@ -43,6 +54,8 @@ export interface PaymentEvent {
   providerPaymentId: string | null;
   /** Processor fee reported by the provider (integer kobo). */
   processorChargeKobo?: number;
+  /** Split outcome as verified with the provider (success events only). */
+  split?: PaymentSplitResult;
 }
 
 export type WebhookVerification =

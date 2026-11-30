@@ -868,3 +868,114 @@
     top: var(--space-4);
   }
 }
+
+/* Baskets: list, progress and switching (flat tonal surfaces, pink progress). */
+.basketList {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+}
+
+@media (min-width: 768px) {
+  .basketList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.basketCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  font-family: var(--font-body);
+  border: none;
+  cursor: pointer;
+  min-height: var(--touch-target);
+}
+
+.basketCardHighlight {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.basketCardTop {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  align-items: baseline;
+}
+
+.basketName {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.15rem;
+}
+
+.basketMeta {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.progressTrack {
+  width: 100%;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  background-color: var(--color-primary);
+}
+
+.overallProgress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.basketBackBtn {
+  align-self: flex-start;
+  min-height: var(--touch-target);
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-surface);
+  color: var(--color-accent-link);
+  font-family: var(--font-body);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.switchBox {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+}
+
+.switchActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.secondaryAction {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-4);
+  border: none;
+  border-radius: 4px;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-weight: 700;
+  cursor: pointer;
+}

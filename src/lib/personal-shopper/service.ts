@@ -4,12 +4,14 @@ import { getOrCreateCarePass, type CarePassDeps } from "@/lib/care-pass/service"
 import {
   InsufficientCreditError,
   getBalanceKobo,
+  listBalancesForRecipient,
   recordDebit,
   type StoreCreditDeps,
 } from "@/lib/credits/ledger";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type BasketDocument,
   type GiftItemDocument,
   type OrderPayerType,
   type PackageDocument,
@@ -217,7 +219,9 @@ export interface PartnerAlertPollDto {
 }
 
 export interface PersonalShopperRepository {
-  findByPackageId(packageId: string): Promise<PersonalShopperOrderDocument | null>;
+  findByPackageAndBasket(packageId: string, basketId: string): Promise<PersonalShopperOrderDocument | null>;
+  listByPackage(packageId: string): Promise<PersonalShopperOrderDocument[]>;
+  listBaskets(recipientId: string): Promise<BasketDocument[]>;
   findById(id: string): Promise<PersonalShopperOrderDocument | null>;
   insertOrder(
     doc: PersonalShopperOrderDocument,
@@ -306,8 +310,17 @@ function isDuplicateKeyError(error: unknown): boolean {
 export function createMongoPersonalShopperRepository(): PersonalShopperRepository {
   const orders = async () => getCollections(await getDb()).personalShopperOrders;
   return {
-    async findByPackageId(packageId) {
-      return (await orders()).findOne({ packageId });
+    async findByPackageAndBasket(packageId, basketId) {
+      return (await orders()).findOne({ packageId, basketId });
+    },
+
+    async listByPackage(packageId) {
+      return (await orders()).find({ packageId }).sort({ createdAt: 1 }).toArray();
+    },
+
+    async listBaskets(recipientId) {
+      const db = await getDb();
+      return getCollections(db).baskets.find({ recipientId }).sort({ priority: 1 }).toArray();
     },
 
     async findById(id) {
@@ -626,40 +639,48 @@ export function buildPersonalShopperSummary(params: {
   };
 }
 
-async function listTotalForWishlist(wishlist: WishlistDocument | null, repo: PersonalShopperRepository): Promise<number> {
-  const items = wishlist?.items ?? [];
+async function listTotalForItems(items: WishlistDocument["items"], repo: PersonalShopperRepository): Promise<number> {
   if (items.length === 0) return 0;
   const products = await repo.listStoreProductsByIds(items.map((i) => i.productId));
   const priceById = new Map(products.filter((p) => p._id).map((p) => [p._id!.toHexString(), p.priceKobo]));
   return items.reduce((sum, item) => sum + (priceById.get(item.productId) ?? 0) * normalizeItemQuantity(item.quantity), 0);
 }
 
-export async function getRecipientPersonalShopperSummary(
+/** Personal Shopper quote for each of her baskets (each basket quotes its own concierge and delivery). */
+export async function getRecipientPersonalShopperSummaries(
   ownerUserId: string,
   deps: PersonalShopperDeps = {},
-): Promise<PersonalShopperSummaryDto> {
+): Promise<Array<PersonalShopperSummaryDto & { basketId: string; basketName: string }>> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const [settings, wishlist, pkg, profile] = await Promise.all([
+  const [settings, wishlist, pkg, profile, baskets] = await Promise.all([
     getSettings(deps.settingsDeps),
     repo.findWishlistByUserId(ownerUserId),
     repo.findActivePackageByUserId(ownerUserId),
     repo.findProfileByUserId(ownerUserId),
+    repo.listBaskets(ownerUserId),
   ]);
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
-  const storeId = pkg?.storeLockedAt ? pkg.storeId : wishlist?.storeId;
-  const [existingOrder, store, listTotalKobo] = await Promise.all([
-    packageId ? repo.findByPackageId(packageId) : Promise.resolve(null),
-    storeId ? repo.findPartnerStoreById(storeId) : Promise.resolve(null),
-    listTotalForWishlist(wishlist, repo),
-  ]);
-  return buildPersonalShopperSummary({
-    settings,
-    store,
-    recipientLocation: profile?.location ?? null,
-    listTotalKobo,
-    existingOrder,
-    personalShopperCoveredByOrderId: pkg?.personalShopperCoveredByOrderId ?? null,
-  }).summary;
+  const result: Array<PersonalShopperSummaryDto & { basketId: string; basketName: string }> = [];
+  for (const basket of baskets) {
+    if (basket.status === "closed" || !basket.storeId) continue;
+    const basketId = basket._id!.toHexString();
+    const items = (wishlist?.items ?? []).filter((i) => i.basketId === basketId);
+    const [existingOrder, store, listTotalKobo] = await Promise.all([
+      packageId ? repo.findByPackageAndBasket(packageId, basketId) : Promise.resolve(null),
+      repo.findPartnerStoreById(basket.storeId),
+      listTotalForItems(items, repo),
+    ]);
+    const { summary } = buildPersonalShopperSummary({
+      settings,
+      store,
+      recipientLocation: profile?.location ?? null,
+      listTotalKobo,
+      existingOrder,
+      personalShopperCoveredByOrderId: pkg?.personalShopperCoverage?.[basketId] ?? null,
+    });
+    result.push({ ...summary, basketId, basketName: basket.name });
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -674,6 +695,8 @@ export async function getRecipientPersonalShopperSummary(
 export async function createPersonalShopperOrderOnSettlement(
   params: {
     packageId: string;
+    basketId: string;
+    basketName: string;
     cycleStartDate: string;
     ownerUserId: string;
     storeId: string;
@@ -700,6 +723,8 @@ export async function createPersonalShopperOrderOnSettlement(
 
   const doc: PersonalShopperOrderDocument = {
     packageId: params.packageId,
+    basketId: params.basketId,
+    basketName: params.basketName,
     cycleStartDate: params.cycleStartDate,
     ownerUserId: params.ownerUserId,
     recipientName: profile.name,
@@ -741,7 +766,7 @@ export async function createPersonalShopperOrderOnSettlement(
 
   const { inserted, duplicate } = await repo.insertOrder(doc);
   if (duplicate || !inserted) {
-    return { created: false, order: await repo.findByPackageId(params.packageId) };
+    return { created: false, order: await repo.findByPackageAndBasket(params.packageId, params.basketId) };
   }
   return { created: true, order: inserted };
 }
@@ -783,7 +808,7 @@ async function hydratePartnerDeliveryOrder(
     availableCreditsKobo = goodsKobo;
 
     const paidIds = new Set(giftItems.filter((g) => g.status === "gifted").map((g) => g.productId));
-    const wishlistItems = wishlist?.items ?? [];
+    const wishlistItems = (wishlist?.items ?? []).filter((item) => item.basketId === doc.basketId);
     const qtyById = new Map(wishlistItems.map((item) => [item.productId, normalizeItemQuantity(item.quantity)]));
     const products = await repo.listStoreProductsByIds(wishlistItems.map((i) => i.productId));
     const prodById = new Map(products.filter((p) => p._id).map((p) => [p._id!.toHexString(), p]));
@@ -1178,6 +1203,12 @@ export async function settleRiderTopUp(
 export interface RecipientActionsOrderDto {
   id: string;
   packageId: string;
+  basketId: string;
+  basketName: string;
+  /** Her goods credit at this order's store. */
+  goodsCreditKobo: number;
+  /** Her delivery credit at this order's store. */
+  deliveryCreditKobo: number;
   status: PersonalShopperOrderStatus;
   storeId: string;
   storeName: string;
@@ -1212,11 +1243,11 @@ export interface RecipientActionsOverviewDto {
   giftingCutoffDate: string | null;
   listedItemCount: number;
   giftedItemCount: number;
-  /** Goods credit at her current store. */
+  /** Goods credit across all her stores (each spendable only at its own store). */
   availableCreditsKobo: number;
-  /** Delivery credit at her current store. */
-  deliveryCreditKobo: number;
-  personalShopperOrder: RecipientActionsOrderDto | null;
+  /** One Personal Shopper booking per basket this cycle. */
+  personalShopperOrders: RecipientActionsOrderDto[];
+  /** Any basket's delivery waits for her and the cycle is ready. */
   canInitiateDelivery: boolean;
   canCloseEarlyAndDeliver: boolean;
   canWalkInRedeem: boolean;
@@ -1249,17 +1280,14 @@ export async function getRecipientActionsOverview(
 
   const whatsappConfirmed = profile ? isWhatsAppConfirmed(profile) : false;
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
-  const [giftItems, psOrder] = packageId
-    ? await Promise.all([repo.listGiftItemsForPackage(packageId), repo.findByPackageId(packageId)])
-    : [[] as GiftItemDocument[], null];
-
-  const storeId = psOrder?.storeId ?? (pkg?.storeLockedAt ? pkg.storeId : wishlist?.storeId) ?? null;
-  const [availableCreditsKobo, deliveryCreditKobo] = storeId
-    ? await Promise.all([
-        getBalanceKobo({ recipientId: ownerUserId, storeId, kind: "goods" }, deps.creditsDeps),
-        getBalanceKobo({ recipientId: ownerUserId, storeId, kind: "delivery" }, deps.creditsDeps),
-      ])
-    : [0, 0];
+  const [giftItems, psOrders, balances] = await Promise.all([
+    packageId ? repo.listGiftItemsForPackage(packageId) : Promise.resolve([] as GiftItemDocument[]),
+    packageId ? repo.listByPackage(packageId) : Promise.resolve([] as PersonalShopperOrderDocument[]),
+    listBalancesForRecipient(ownerUserId, deps.creditsDeps),
+  ]);
+  const balanceAt = (storeId: string, kind: "goods" | "delivery") =>
+    balances.find((b) => b.storeId === storeId && b.kind === kind)?.balanceKobo ?? 0;
+  const availableCreditsKobo = balances.filter((b) => b.kind === "goods").reduce((sum, b) => sum + Math.max(0, b.balanceKobo), 0);
 
   const listedItemCount = wishlist?.items.length ?? 0;
   const giftedItemCount = giftItems.filter((g) => g.status === "gifted").length;
@@ -1270,52 +1298,54 @@ export async function getRecipientActionsOverview(
         (listedItemCount > 0 && giftedItemCount >= listedItemCount)),
   );
 
-  const rider = psOrder?.riderAdjustment;
-  const riderTopUpDueKobo =
-    rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0;
+  const orderDtos: RecipientActionsOrderDto[] = psOrders
+    .filter((o) => o._id)
+    .map((psOrder) => {
+      const rider = psOrder.riderAdjustment;
+      return {
+        id: psOrder._id!.toHexString(),
+        packageId: psOrder.packageId,
+        basketId: psOrder.basketId,
+        basketName: psOrder.basketName,
+        goodsCreditKobo: balanceAt(psOrder.storeId, "goods"),
+        deliveryCreditKobo: balanceAt(psOrder.storeId, "delivery"),
+        status: psOrder.status,
+        storeId: psOrder.storeId,
+        storeName: psOrder.storeName,
+        deliveryAddress: psOrder.deliveryAddress,
+        deliveryArea: psOrder.deliveryArea,
+        deliveryCity: psOrder.deliveryCity,
+        distanceKm: psOrder.distanceKm,
+        conciergeFeeKobo: psOrder.conciergeFeeKobo,
+        quotedDeliveryCostKobo: psOrder.quotedDeliveryCostKobo,
+        dispatchDeliveryCostKobo: psOrder.dispatchDeliveryCostKobo,
+        feePaidKobo: psOrder.feePaidKobo,
+        customLocationUsed: Boolean(psOrder.customLocationUsed),
+        dispatchedAt: psOrder.dispatchedAt ? psOrder.dispatchedAt.toISOString() : null,
+        deliveredAt: psOrder.deliveredAt ? psOrder.deliveredAt.toISOString() : null,
+        pendingShortfall: psOrder.pendingShortfall
+          ? {
+              reference: psOrder.pendingShortfall.reference,
+              amountKobo: psOrder.pendingShortfall.amountKobo,
+              deliveryCostKobo: psOrder.pendingShortfall.deliveryCostKobo,
+              deliveryAddress: psOrder.pendingShortfall.deliveryAddress,
+              deliveryArea: psOrder.pendingShortfall.deliveryArea,
+            }
+          : null,
+        riderTopUpDueKobo: rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0,
+      };
+    });
 
-  const orderDto: RecipientActionsOrderDto | null =
-    psOrder && psOrder._id
-      ? {
-          id: psOrder._id.toHexString(),
-          packageId: psOrder.packageId,
-          status: psOrder.status,
-          storeId: psOrder.storeId,
-          storeName: psOrder.storeName,
-          deliveryAddress: psOrder.deliveryAddress,
-          deliveryArea: psOrder.deliveryArea,
-          deliveryCity: psOrder.deliveryCity,
-          distanceKm: psOrder.distanceKm,
-          conciergeFeeKobo: psOrder.conciergeFeeKobo,
-          quotedDeliveryCostKobo: psOrder.quotedDeliveryCostKobo,
-          dispatchDeliveryCostKobo: psOrder.dispatchDeliveryCostKobo,
-          feePaidKobo: psOrder.feePaidKobo,
-          customLocationUsed: Boolean(psOrder.customLocationUsed),
-          dispatchedAt: psOrder.dispatchedAt ? psOrder.dispatchedAt.toISOString() : null,
-          deliveredAt: psOrder.deliveredAt ? psOrder.deliveredAt.toISOString() : null,
-          pendingShortfall: psOrder.pendingShortfall
-            ? {
-                reference: psOrder.pendingShortfall.reference,
-                amountKobo: psOrder.pendingShortfall.amountKobo,
-                deliveryCostKobo: psOrder.pendingShortfall.deliveryCostKobo,
-                deliveryAddress: psOrder.pendingShortfall.deliveryAddress,
-                deliveryArea: psOrder.pendingShortfall.deliveryArea,
-              }
-            : null,
-          riderTopUpDueKobo,
-        }
-      : null;
-
-  const isAwaitingRecipient = orderDto?.status === "awaiting_recipient";
-  const canInitiateDelivery = Boolean(isAwaitingRecipient && cycleReady);
-  const canCloseEarlyAndDeliver = Boolean(isAwaitingRecipient && !cycleReady && availableCreditsKobo > 0);
-  const canWalkInRedeem = Boolean(availableCreditsKobo > 0 && (!orderDto || isAwaitingRecipient));
+  const awaiting = orderDtos.filter((o) => o.status === "awaiting_recipient");
+  const canInitiateDelivery = awaiting.length > 0 && cycleReady;
+  const canCloseEarlyAndDeliver = awaiting.length > 0 && !cycleReady && availableCreditsKobo > 0;
+  const canWalkInRedeem = availableCreditsKobo > 0;
 
   let pendingActionCount = 0;
   if (profile && !whatsappConfirmed) pendingActionCount += 1;
-  if (canInitiateDelivery) pendingActionCount += 1;
-  else if (cycleReady && availableCreditsKobo > 0 && !orderDto) pendingActionCount += 1;
-  if (riderTopUpDueKobo > 0) pendingActionCount += 1;
+  if (canInitiateDelivery) pendingActionCount += awaiting.length;
+  else if (cycleReady && availableCreditsKobo > 0 && orderDtos.length === 0) pendingActionCount += 1;
+  pendingActionCount += orderDtos.filter((o) => o.riderTopUpDueKobo > 0).length;
 
   return {
     whatsappConfirmed,
@@ -1327,8 +1357,7 @@ export async function getRecipientActionsOverview(
     listedItemCount,
     giftedItemCount,
     availableCreditsKobo,
-    deliveryCreditKobo,
-    personalShopperOrder: orderDto,
+    personalShopperOrders: orderDtos,
     canInitiateDelivery,
     canCloseEarlyAndDeliver,
     canWalkInRedeem,
@@ -1501,7 +1530,8 @@ export async function initiatePersonalShopperDispatch(
   if (!overview.cycleReady && !input.closeCycleEarly) {
     throw new PersonalShopperError(409, "CYCLE_NOT_READY", "Your cycle is still open for gifting. Choose 'Close cycle early' if you want delivery now.");
   }
-  if (overview.availableCreditsKobo <= 0) {
+  const thisOrder = overview.personalShopperOrders.find((o) => o.id === input.orderId);
+  if (!thisOrder || thisOrder.goodsCreditKobo <= 0) {
     throw new PersonalShopperError(409, "NO_CREDITS", "Wait until at least one gift is paid for before sending a delivery.");
   }
   const resolved = await resolveDispatch(ownerUserId, input, deps);

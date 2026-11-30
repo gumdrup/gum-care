@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "seed:stores": "node --env-file-if-exists=.env.local scripts/seed-dev-stores.mjs"
   },
   "dependencies": {
     "@auth/mongodb-adapter": "^3.8.0",

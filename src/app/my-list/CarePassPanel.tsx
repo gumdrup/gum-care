@@ -15,7 +15,8 @@ import styles from "./care-pass.module.css";
 interface CarePassPanelProps {
   initialPass: CarePassSummaryDto;
   initialActiveRequest: RecipientActiveRequestDto | null;
-  initialPersonalShopper: PersonalShopperSummaryDto;
+  /** One quote per basket: each basket has its own concierge fee and delivery cost. */
+  initialPersonalShoppers: Array<PersonalShopperSummaryDto & { basketId: string; basketName: string }>;
   nearbyStores: NearbyPartnerStoreDto[];
 }
 
@@ -41,7 +42,7 @@ function formatCountdown(secondsLeft: number): string {
 export function CarePassPanel({
   initialPass,
   initialActiveRequest,
-  initialPersonalShopper,
+  initialPersonalShoppers,
   nearbyStores,
 }: CarePassPanelProps) {
   const [pass, setPass] = useState<CarePassSummaryDto>(initialPass);
@@ -50,8 +51,8 @@ export function CarePassPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const [bookingShopper, setBookingShopper] = useState(false);
-  const [shopperError, setShopperError] = useState<string | null>(null);
+  const [bookingShopper, setBookingShopper] = useState<string | null>(null);
+  const [shopperError, setShopperError] = useState<{ basketId: string; message: string } | null>(null);
 
   // Poll every 2 seconds while the Care Pass tab is open.
   useEffect(() => {
@@ -119,27 +120,30 @@ export function CarePassPanel({
     }
   }
 
-  async function handleBookPersonalShopper() {
+  async function handleBookPersonalShopper(basketId: string) {
     setShopperError(null);
-    setBookingShopper(true);
+    setBookingShopper(basketId);
     try {
       const res = await fetch("/api/me/personal-shopper/checkout", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ basketId }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setShopperError(
-          data.error ?? "Could not start Personal Shopper checkout right now.",
-        );
+        setShopperError({
+          basketId,
+          message: data.error ?? "Could not start Personal Shopper checkout right now.",
+        });
         return;
       }
       if (typeof data.checkoutUrl === "string" && data.checkoutUrl.length > 0) {
         window.location.assign(data.checkoutUrl);
       }
     } catch {
-      setShopperError("Network issue starting checkout. Please try again.");
+      setShopperError({ basketId, message: "Network issue starting checkout. Please try again." });
     } finally {
-      setBookingShopper(false);
+      setBookingShopper(null);
     }
   }
 
@@ -303,31 +307,32 @@ export function CarePassPanel({
         </div>
       </section>
 
-      <section className={styles.storesCard} aria-label="Personal Shopper & Delivery">
+      {initialPersonalShoppers.map((ps) => (
+      <section key={ps.basketId} className={styles.storesCard} aria-label={`Personal Shopper & Delivery for ${ps.basketName}`}>
         <div className={styles.shopperHeader}>
           <div>
             <span className={styles.microLabel}>Optional delivery</span>
-            <h2 className={styles.cardTitle}>Personal Shopper &amp; Delivery</h2>
+            <h2 className={styles.cardTitle}>Personal Shopper &amp; Delivery · {ps.basketName}</h2>
           </div>
-          {initialPersonalShopper.alreadyCovered &&
-            initialPersonalShopper.orderStatus && (
+          {ps.alreadyCovered &&
+            ps.orderStatus && (
               <span className={styles.distanceBadge}>
                 {
                   PERSONAL_SHOPPER_STATUS_LABELS[
-                    initialPersonalShopper.orderStatus
+                    ps.orderStatus
                   ]
                 }
               </span>
             )}
         </div>
 
-        {initialPersonalShopper.alreadyCovered ? (
-          initialPersonalShopper.orderStatus === "awaiting_recipient" ? (
+        {ps.alreadyCovered ? (
+          ps.orderStatus === "awaiting_recipient" ? (
             <>
               <p className={styles.hint}>
                 Booked for this cycle
-                {initialPersonalShopper.storeName
-                  ? ` with ${initialPersonalShopper.storeName}`
+                {ps.storeName
+                  ? ` with ${ps.storeName}`
                   : ""}
                 . Open Actions when you&apos;re available to confirm your
                 drop-off location and notify the store.
@@ -345,77 +350,78 @@ export function CarePassPanel({
           ) : (
             <p className={styles.hint}>
               Booked for this cycle
-              {initialPersonalShopper.storeName
-                ? ` with ${initialPersonalShopper.storeName}`
+              {ps.storeName
+                ? ` with ${ps.storeName}`
                 : ""}
               . A store concierge will reach out to confirm delivery.
             </p>
           )
-        ) : initialPersonalShopper.eligible ? (
+        ) : ps.eligible ? (
           <>
             <p className={styles.hint}>
               Have a concierge at{" "}
-              <strong>{initialPersonalShopper.storeName}</strong> shop and
+              <strong>{ps.storeName}</strong> shop and
               deliver your basket to your door.
             </p>
             <dl className={styles.shopperBreakdown}>
               <div className={styles.shopperBreakdownRow}>
                 <dt>Personal Shopper concierge</dt>
-                <dd>{formatKobo(initialPersonalShopper.conciergeFeeKobo)}</dd>
+                <dd>{formatKobo(ps.conciergeFeeKobo)}</dd>
               </div>
               <div className={styles.shopperBreakdownRow}>
                 <dt>Doorstep delivery</dt>
-                <dd>{formatKobo(initialPersonalShopper.deliveryFeeKobo)}</dd>
+                <dd>{formatKobo(ps.deliveryFeeKobo)}</dd>
               </div>
               <div className={styles.shopperBreakdownTotal}>
                 <dt>Total upgrade</dt>
-                <dd>{formatKobo(initialPersonalShopper.feeKobo)}</dd>
+                <dd>{formatKobo(ps.feeKobo)}</dd>
               </div>
             </dl>
-            {shopperError && (
+            {shopperError && shopperError.basketId === ps.basketId && (
               <p className={styles.crossStoreNotice} role="alert">
-                {shopperError}
+                {shopperError.message}
               </p>
             )}
             <div>
               <button
                 type="button"
                 className={styles.shopperBtn}
-                disabled={bookingShopper}
-                onClick={handleBookPersonalShopper}
+                disabled={bookingShopper !== null}
+                onClick={() => handleBookPersonalShopper(ps.basketId)}
               >
-                {bookingShopper
+                {bookingShopper === ps.basketId
                   ? "Starting checkout…"
-                  : `Book Personal Shopper · ${formatKobo(initialPersonalShopper.feeKobo)}`}
+                  : `Book Personal Shopper · ${formatKobo(ps.feeKobo)}`}
               </button>
             </div>
           </>
-        ) : initialPersonalShopper.reason === "no_location" ? (
+        ) : ps.reason === "no_location" ? (
           <p className={styles.hint}>
             Add your delivery address to see the delivery price.
           </p>
-        ) : initialPersonalShopper.reason === "store_no_delivery" ? (
+        ) : ps.reason === "store_no_delivery" ? (
           <p className={styles.hint}>
-            {initialPersonalShopper.storeName ?? "This store"} is walk-in only —
+            {ps.storeName ?? "This store"} is walk-in only —
             redeem in-store with your Care Pass above.
           </p>
-        ) : initialPersonalShopper.reason === "out_of_delivery_range" ? (
+        ) : ps.reason === "out_of_delivery_range" ? (
           <p className={styles.hint}>
             Your address is outside{" "}
-            {initialPersonalShopper.storeName ?? "this store"}&apos;s delivery
+            {ps.storeName ?? "this store"}&apos;s delivery
             radius — redeem in-store with your Care Pass.
           </p>
         ) : (
           <p className={styles.hint}>
-            Add items from a partner store to unlock doorstep delivery.
+            Add items to this basket to unlock doorstep delivery.
           </p>
         )}
       </section>
+      ))}
 
       <section className={styles.storesCard}>
         <h2 className={styles.cardTitle}>Partner stores near you</h2>
         <p className={styles.hint}>
-          Redeem at any participating store — prices may vary by branch.
+          Your credit can only be spent at the store that holds it.
         </p>
 
         {nearbyStores.length === 0 ? (

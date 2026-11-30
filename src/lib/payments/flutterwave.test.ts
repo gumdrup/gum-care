@@ -147,6 +147,8 @@ describe("Flutterwave adapter", () => {
         amountKobo: 1_085_000,
         providerPaymentId: "77",
         processorChargeKobo: 15_250,
+        // No documented split field in this payload, so it is reported as unconfirmed.
+        split: { status: "unknown" },
       },
     });
   });

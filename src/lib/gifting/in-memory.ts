@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import type {
+  BasketDocument,
   GiftItemDocument,
   OrderDocument,
   PackageDocument,
@@ -16,6 +17,7 @@ export interface MemoryGiftDb {
   redirects: Map<string, string>;
   wishlists: Map<string, WishlistDocument>;
   stores: PartnerStoreDocument[];
+  baskets: BasketDocument[];
   packages: PackageDocument[];
   giftItems: GiftItemDocument[];
   orders: OrderDocument[];
@@ -33,6 +35,7 @@ export function createMemoryGiftStore(seed: Partial<MemoryGiftDb> = {}): { store
     redirects: seed.redirects ?? new Map(),
     wishlists: seed.wishlists ?? new Map(),
     stores: seed.stores ?? [],
+    baskets: seed.baskets ?? [],
     packages: seed.packages ?? [],
     giftItems: seed.giftItems ?? [],
     orders: seed.orders ?? [],
@@ -85,9 +88,7 @@ export function createMemoryGiftStore(seed: Partial<MemoryGiftDb> = {}): { store
         status: "open",
         fulfilmentStatus: "collecting",
         totalValueKobo: 0,
-        personalShopperCoveredByOrderId: null,
-        storeId: null,
-        storeLockedAt: null,
+        personalShopperCoverage: {},
         createdAt: input.now,
         updatedAt: input.now,
       };
@@ -98,21 +99,23 @@ export function createMemoryGiftStore(seed: Partial<MemoryGiftDb> = {}): { store
       const p = pkgById(id);
       return p ? { ...p } : null;
     },
-    async pinPackageStore(packageId, storeId, now) {
-      const p = pkgById(packageId);
-      if (!p) return null;
-      if (!p.storeLockedAt) Object.assign(p, { storeId, updatedAt: now });
-      return { ...p };
+    async listBaskets(recipientId) {
+      return db.baskets.filter((b) => b.recipientId === recipientId).sort((a, b) => a.priority - b.priority);
     },
-    async lockPackageStore(packageId, storeId, now) {
-      const p = pkgById(packageId);
-      if (p && !p.storeLockedAt) Object.assign(p, { storeId, storeLockedAt: now, updatedAt: now });
+    async lockBasket({ recipientId, basketId, cycleId, now }) {
+      const b = db.baskets.find((x) => x.recipientId === recipientId && x._id?.toHexString() === basketId);
+      if (!b) return;
+      if (b.lockedCycleId !== cycleId) Object.assign(b, { lockedCycleId: cycleId, storeLockedAt: now });
+      if (!b.slugLockedAt) b.slugLockedAt = now;
+      b.hasPaidGifts = true;
     },
-    async claimPersonalShopper(packageId, orderId, now) {
+    async claimPersonalShopper(packageId, basketId, orderId, now) {
       const p = pkgById(packageId);
       if (!p) return false;
-      if (p.personalShopperCoveredByOrderId && p.personalShopperCoveredByOrderId !== orderId) return false;
-      Object.assign(p, { personalShopperCoveredByOrderId: orderId, updatedAt: now });
+      const coverage = p.personalShopperCoverage ?? {};
+      if (coverage[basketId] && coverage[basketId] !== orderId) return false;
+      p.personalShopperCoverage = { ...coverage, [basketId]: orderId };
+      p.updatedAt = now;
       return true;
     },
     async ensureItems(packageId, productIds, now) {

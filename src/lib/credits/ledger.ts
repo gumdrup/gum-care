@@ -177,12 +177,15 @@ export async function recordPaymentCredit(
     kind: StoreCreditKind;
     amountKobo: number;
     orderId: string;
+    /** Tracing only: balances stay per store. */
+    basketId?: string | null;
     note?: string | null;
   },
   deps: StoreCreditDeps = {},
 ): Promise<boolean> {
   assertPositiveKobo(params.amountKobo);
   return storeOf(deps).insertIdempotent({
+    basketId: params.basketId ?? null,
     idempotencyKey: `credit:${params.orderId}:${params.kind}`,
     recipientId: params.recipientId,
     storeId: params.storeId,

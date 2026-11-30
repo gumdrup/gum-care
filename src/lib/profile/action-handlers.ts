@@ -1,4 +1,5 @@
-import { selectListStore } from "@/lib/lists/store-pin";
+import { createBasket, setBasketStore, type BasketDeps } from "@/lib/lists/baskets";
+import { getSettings } from "@/lib/settings/service";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import {
@@ -131,12 +132,13 @@ export async function runSaveCityAddressAction(
 }
 
 export async function runSaveWishlistAction(
+  basketId: string,
   selections: WishlistSelectionInput[],
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult> {
   try {
     const actor = await requireActor({}, deps.auth);
-    await saveWishlistSelection(actor.userId, selections, deps.profile);
+    await saveWishlistSelection(actor.userId, basketId, selections, deps.profile);
     const profile = await getOwnerProfileSummary(actor.userId, deps.profile);
     if (!deps.profile?.store) revalidatePath("/my-list", "layout");
     return { ok: true, profile };
@@ -195,7 +197,7 @@ export async function runCompleteOnboardingAction(
   deps: {
     auth?: AuthGuardDeps;
     profile?: ProfileServiceDeps;
-    selectListStore?: typeof selectListStore;
+    baskets?: BasketDeps;
   } = {},
 ): Promise<OwnerActionResult> {
   try {
@@ -235,17 +237,23 @@ export async function runCompleteOnboardingAction(
         ? draft.wishlistItems
         : draft.productIds;
     if (cityResult.status === "open" && initialSelections.length > 0) {
-      // Her list is pinned to one store: use the store most of her picks came from,
-      // and keep only that store's items.
-      const counts = new Map<string, number>();
+      // One basket per store she picked from, busiest store first, up to the basket limit.
+      const byStore = new Map<string, { storeName: string; items: NonNullable<OnboardingDraftPayload["wishlistItems"]> }>();
       for (const item of draft.wishlistItems ?? []) {
-        if (item.storeId) counts.set(item.storeId, (counts.get(item.storeId) ?? 0) + 1);
+        if (!item.storeId) continue;
+        const group = byStore.get(item.storeId) ?? { storeName: item.storeName ?? "My basket", items: [] };
+        group.items.push(item);
+        byStore.set(item.storeId, group);
       }
-      const pinned = Array.from(counts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
-      if (pinned) {
-        await (deps.selectListStore ?? selectListStore)(actor.userId, { storeId: pinned, confirmDropUnstocked: true });
-        const sameStore = (draft.wishlistItems ?? []).filter((item) => item.storeId === pinned);
-        await saveWishlistSelection(actor.userId, sameStore, deps.profile);
+      const settings = await getSettings(deps.profile?.settingsDeps);
+      const groups = Array.from(byStore.entries())
+        .sort((a, b) => b[1].items.length - a[1].items.length)
+        .slice(0, settings.maxBasketsPerCycle);
+      for (const [storeId, group] of groups) {
+        const basket = await createBasket(actor.userId, { name: group.storeName.slice(0, 40) }, deps.baskets);
+        const basketId = basket._id!.toHexString();
+        await setBasketStore(actor.userId, { basketId, storeId, confirmDropUnstocked: true }, deps.baskets);
+        await saveWishlistSelection(actor.userId, basketId, group.items, deps.profile);
       }
     }
 

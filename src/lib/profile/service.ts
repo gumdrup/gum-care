@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { formatStoreDisplayName } from "@/lib/stores/service";
+import { isBasketLocked, listBaskets } from "@/lib/lists/baskets";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -12,6 +13,7 @@ import {
   type RecipientProfileDocument,
   type RestockIntervalCycles,
   type WishlistDocument,
+  type BasketDocument,
 } from "@/lib/db/collections";
 import {
   calculateCycleSchedule,
@@ -231,6 +233,7 @@ export function normalizeItemQuantity(raw?: number | null): number {
 }
 
 export interface SelectedWishlistItem {
+  basketId: string;
   productId: string;
   quantity?: number;
   brandId?: string | null;
@@ -240,6 +243,7 @@ export interface SelectedWishlistItem {
 }
 
 export type WishlistSelectionInput = string | {
+  basketId?: string;
   productId: string;
   quantity?: number;
   brandId?: string | null;
@@ -278,11 +282,26 @@ export interface ProfileSummaryForOwner {
   selectedItems: SelectedWishlistItem[];
   /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
   lockedPaidProductIds: string[];
-  /** The one store her list is pinned to. */
-  listStoreId: string | null;
-  listStoreName: string | null;
+  /** Her baskets in priority order, each pinned to one store. */
+  baskets: OwnerBasketSummary[];
   /** Her credit at each store ("Credit at <store>"), goods and delivery kept separate. */
   storeCredits: StoreCreditSummary[];
+}
+
+export interface OwnerBasketSummary {
+  id: string;
+  name: string;
+  slug: string;
+  priority: number;
+  storeId: string | null;
+  storeName: string | null;
+  status: BasketDocument["status"];
+  /** Store is locked for the cycle gifts currently go to. */
+  storeLocked: boolean;
+  /** Link is fixed (a gift has been paid). */
+  slugLocked: boolean;
+  hasPaidGifts: boolean;
+  itemCount: number;
 }
 
 export interface StoreCreditSummary {
@@ -440,16 +459,11 @@ function createMongoProfileStore(): ProfileStore {
       const { wishlists } = getCollections(db);
       const records = rawItems.map((entry) =>
         typeof entry === "string"
-          ? {
-              productId: entry,
-              quantity: 1,
-              brandId: null,
-              brandName: null,
-              storeId: null,
-              storeName: null,
-              addedAt: now,
-            }
+          ? (() => {
+              throw new Error("Wishlist items must belong to a basket.");
+            })()
           : {
+              basketId: entry.basketId,
               productId: entry.productId,
               quantity: normalizeItemQuantity(entry.quantity),
               brandId: entry.brandId ?? null,
@@ -531,6 +545,10 @@ export interface ProfileServiceDeps {
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   findLockedPaidProductIds?: (userId: string) => Promise<string[]>;
   creditsDeps?: StoreCreditDeps;
+  /** Her baskets (defaults to MongoDB). */
+  findBaskets?: (userId: string) => Promise<BasketDocument[]>;
+  /** The cycle gifts currently go to (defaults to MongoDB). */
+  findCurrentCycleId?: (userId: string, now: Date) => Promise<string | null>;
   /** Resolves display names for store ids (defaults to MongoDB). */
   findStoreNames?: (storeIds: string[]) => Promise<Map<string, string>>;
   now?: () => Date;
@@ -677,6 +695,7 @@ export async function getOwnerProfileSummary(
 
   const selectedItems: SelectedWishlistItem[] = (wishlist?.items ?? []).map(
     (i) => ({
+      basketId: i.basketId,
       productId: i.productId,
       quantity: normalizeItemQuantity(i.quantity),
       brandId: i.brandId ?? null,
@@ -715,8 +734,7 @@ export async function getOwnerProfileSummary(
       selectedProductIds,
       selectedItems,
       lockedPaidProductIds: [],
-      listStoreId: wishlist?.storeId ?? null,
-      listStoreName: wishlist?.storeName ?? null,
+      baskets: [],
       storeCredits: [],
     };
   }
@@ -810,10 +828,52 @@ export async function getOwnerProfileSummary(
     selectedProductIds,
     selectedItems,
     lockedPaidProductIds,
-    listStoreId: wishlist?.storeId ?? null,
-    listStoreName: wishlist?.storeName ?? null,
+    baskets: await summarizeBaskets(userId, wishlist, deps),
     storeCredits,
   };
+}
+
+async function resolveBaskets(userId: string, deps: ProfileServiceDeps): Promise<BasketDocument[]> {
+  if (deps.findBaskets) return deps.findBaskets(userId);
+  if (deps.store) return [];
+  return listBaskets(userId);
+}
+
+async function resolveBasket(userId: string, basketId: string, deps: ProfileServiceDeps): Promise<BasketDocument | null> {
+  return (await resolveBaskets(userId, deps)).find((b) => b._id?.toHexString() === basketId) ?? null;
+}
+
+async function summarizeBaskets(
+  userId: string,
+  wishlist: WishlistDocument | null,
+  deps: ProfileServiceDeps,
+): Promise<OwnerBasketSummary[]> {
+  const baskets = await resolveBaskets(userId, deps);
+  if (baskets.length === 0) return [];
+  const currentCycleId = deps.store && !deps.findCurrentCycleId ? null : await (deps.findCurrentCycleId ?? findMongoCurrentCycleId)(userId, (deps.now ?? (() => new Date()))());
+  return baskets.map((b) => ({
+    id: b._id!.toHexString(),
+    name: b.name,
+    slug: b.slug,
+    priority: b.priority,
+    storeId: b.storeId,
+    storeName: b.storeName,
+    status: b.status,
+    storeLocked: isBasketLocked(b, currentCycleId),
+    slugLocked: Boolean(b.slugLockedAt),
+    hasPaidGifts: b.hasPaidGifts,
+    itemCount: (wishlist?.items ?? []).filter((i) => i.basketId === b._id!.toHexString()).length,
+  }));
+}
+
+async function findMongoCurrentCycleId(userId: string, now: Date): Promise<string | null> {
+  const db = await getDb();
+  const today = new Date(now.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+  const pkg = await getCollections(db).packages.findOne(
+    { userId, giftingCutoffDate: { $gte: today } },
+    { sort: { cycleStartDate: 1 } },
+  );
+  return pkg?._id ? pkg._id.toHexString() : null;
 }
 
 async function resolveStoreNames(storeIds: string[], deps: ProfileServiceDeps): Promise<Map<string, string>> {
@@ -1074,6 +1134,7 @@ export async function saveCityAndAddress(
     await syncPackageRecordIfReady(
       updatedProfile,
       wishlist?.items.map((i) => ({
+        basketId: i.basketId,
         productId: i.productId,
         quantity: normalizeItemQuantity(i.quantity),
         brandId: i.brandId ?? null,
@@ -1158,6 +1219,7 @@ export async function saveCityAndAddress(
   await syncPackageRecordIfReady(
     updatedProfile,
     wishlist?.items.map((i) => ({
+      basketId: i.basketId,
       productId: i.productId,
       brandId: i.brandId ?? null,
       brandName: i.brandName ?? null,
@@ -1175,8 +1237,13 @@ export async function saveCityAndAddress(
   };
 }
 
+/**
+ * Saves the items of ONE basket. Items must come from that basket's store; other
+ * baskets' items are left untouched. The items-per-list cap applies per basket.
+ */
 export async function saveWishlistSelection(
   userId: string,
+  basketId: string,
   rawSelections: WishlistSelectionInput[],
   deps: ProfileServiceDeps = {},
 ): Promise<{ items: CityCatalogueItem[]; maxItems: number }> {
@@ -1214,7 +1281,7 @@ export async function saveWishlistSelection(
     throw new ProfileDomainError(
       400,
       "LIST_CAP_EXCEEDED",
-      `You can pick at most ${settings.itemsPerList} items on your list.`,
+      `You can pick at most ${settings.itemsPerList} items in one basket.`,
     );
   }
 
@@ -1224,13 +1291,16 @@ export async function saveWishlistSelection(
     resolveLockedPaidProductIds(userId, deps),
     store.findWishlist(userId),
   ]);
+  const otherBasketItems = (existingWishlist?.items ?? []).filter((item) => item.basketId !== basketId);
+  const thisBasketItems = (existingWishlist?.items ?? []).filter((item) => item.basketId === basketId);
+  const thisBasketIds = new Set(thisBasketItems.map((item) => item.productId));
   const existingQtyById = new Map(
-    (existingWishlist?.items ?? []).map((item) => [
+    thisBasketItems.map((item) => [
       item.productId,
       normalizeItemQuantity(item.quantity),
     ]),
   );
-  const missingOrMutatedLockedId = lockedPaidIds.find((lockedId) => {
+  const missingOrMutatedLockedId = lockedPaidIds.filter((id) => thisBasketIds.has(id)).find((lockedId) => {
     const nextSel = deduped.get(lockedId);
     if (!nextSel) return true;
     const prevQty = existingQtyById.get(lockedId);
@@ -1244,13 +1314,17 @@ export async function saveWishlistSelection(
     );
   }
 
-  // Her list is pinned to one store: catalogue and prices come from that store only.
-  const pinnedStoreId = existingWishlist?.storeId ?? null;
+  // Each basket is pinned to one store: catalogue and prices come from that store only.
+  const basket = await resolveBasket(userId, basketId, deps);
+  if (!basket || basket.status === "closed") {
+    throw new ProfileDomainError(404, "BASKET_NOT_FOUND", "That basket was not found.");
+  }
+  const pinnedStoreId = basket.storeId;
   if (!pinnedStoreId && normalizedSelections.length > 0) {
     throw new ProfileDomainError(
       400,
       "STORE_REQUIRED",
-      "Pick your store first, then add items from it.",
+      "Pick this basket's store first, then add items from it.",
     );
   }
   const approvedStoreProducts = await resolveStoreProductsByIds(
@@ -1267,7 +1341,7 @@ export async function saveWishlistSelection(
       throw new ProfileDomainError(
         400,
         "ITEM_NOT_AT_STORE",
-        "One or more items are not available at your store.",
+        "One or more items are not available at this basket's store.",
       );
     }
     const catItem = storeProductToCityCatalogueItem(storeProduct);
@@ -1276,6 +1350,7 @@ export async function saveWishlistSelection(
       priceKobo: catItem.priceKobo * sel.quantity,
     });
     toPersist.push({
+      basketId,
       productId: storeProduct.id,
       quantity: sel.quantity,
       brandId: null,
@@ -1286,7 +1361,22 @@ export async function saveWishlistSelection(
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  await store.saveWishlist(userId, toPersist, now);
+  await store.saveWishlist(
+    userId,
+    [
+      ...otherBasketItems.map((item) => ({
+        basketId: item.basketId,
+        productId: item.productId,
+        quantity: item.quantity,
+        brandId: item.brandId ?? null,
+        brandName: item.brandName ?? null,
+        storeId: item.storeId ?? null,
+        storeName: item.storeName ?? null,
+      })),
+      ...toPersist,
+    ],
+    now,
+  );
   await syncPackageRecordIfReady(profile, toPersist, deps);
 
   return { items: selectedItems, maxItems: settings.itemsPerList };

@@ -1,3 +1,5 @@
+import { listBaskets } from "@/lib/lists/baskets";
+import type { BasketDocument } from "@/lib/db/collections";
 import { ObjectId } from "mongodb";
 import { getDb } from "@/lib/db/client";
 import {
@@ -217,6 +219,13 @@ export interface ReminderServiceDeps {
   tokenSecret?: string;
   appOrigin?: string;
   now?: () => Date;
+  /** Her baskets, to point "Fill basket" links at the basket the giver last funded. */
+  listBaskets?: (userId: string) => Promise<BasketDocument[]>;
+}
+
+/** Tests with an injected store never touch MongoDB: no basket lookup there. */
+function defaultListBaskets(deps: ReminderServiceDeps): (userId: string) => Promise<BasketDocument[]> {
+  return deps.store ? async () => [] : listBaskets;
 }
 
 function originOf(override?: string): string {
@@ -415,7 +424,16 @@ export async function processDueReminders(
           recipientDisplayName: readyProfile.name,
         });
 
-        const fillBasketUrl = `${origin}/${encodeURIComponent(readyProfile.username)}?fill=${encodeURIComponent(fillToken)}`;
+        // The link opens the basket this giver last funded, when it still exists.
+        const lastBasketId =
+          consent.lastBasketId ??
+          ownerOrders
+            .filter((o) => o.payerType === "giver" && o.giver.email.toLowerCase() === emailNorm)
+            .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.basketId ??
+          null;
+        const baskets = lastBasketId ? await (deps.listBaskets ?? defaultListBaskets(deps))(profile.userId) : [];
+        const basketSlug = baskets.find((b) => b._id?.toHexString() === lastBasketId && b.status !== "closed")?.slug;
+        const fillBasketUrl = `${origin}/${encodeURIComponent(readyProfile.username)}${basketSlug ? `/${encodeURIComponent(basketSlug)}` : ""}?fill=${encodeURIComponent(fillToken)}`;
         const cancelUrl = `${origin}/reminders/cancel?token=${encodeURIComponent(cancelToken)}`;
 
         const firstEmail = await store.recordDeliveryOnce({

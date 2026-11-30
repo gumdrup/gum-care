@@ -23,8 +23,14 @@ export async function POST(request: Request): Promise<NextResponse> {
         { status: 401 },
       );
     }
+    const body = (await request.json().catch(() => ({}))) as { basketId?: unknown };
+    const basketId = typeof body.basketId === "string" ? body.basketId : null;
+    if (!basketId) {
+      return NextResponse.json({ error: "Choose which basket to deliver." }, { status: 400 });
+    }
     const result = await createCheckoutForItems({
       username: "",
+      basketId,
       ownerUserId: actor.userId,
       productIds: [],
       includePersonalShopper: true,

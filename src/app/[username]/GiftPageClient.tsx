@@ -38,6 +38,15 @@ export function GiftPageClient({
   prefillProductIds = [],
 }: GiftPageClientProps) {
   const [data, setData] = useState<GiftPageData>(initialData);
+  // With one basket it opens straight away; with several, givers pick from the list
+  // (a basket link or an existing cart opens that basket directly).
+  const [view, setView] = useState<"list" | "basket">(
+    initialData.baskets.length <= 1 || initialData.basketLinked || initialData.cart.lines.length > 0 ? "basket" : "list",
+  );
+  const [pendingSwitch, setPendingSwitch] = useState<GiftPageData["baskets"][number] | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const selectedBasket = data.baskets.find((b) => b.id === data.selectedBasketId) ?? null;
+  const multipleBaskets = data.baskets.length > 1;
   const [busyProductId, setBusyProductId] = useState<string | null>(null);
   const [fillingLastItems, setFillingLastItems] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -134,10 +143,54 @@ export function GiftPageClient({
     }
   }
 
-  async function refreshList() {
+  async function loadBasket(slug: string | null): Promise<GiftPageData | null> {
+    const query = slug ? `?basket=${encodeURIComponent(slug)}` : "";
+    const response = await fetch(`/api/gifts/${encodeURIComponent(data.username)}${query}`, { cache: "no-store" });
+    return response.ok ? ((await response.json()) as GiftPageData) : null;
+  }
+
+  /** Opens a basket. A cart never spans two baskets, so switching asks to clear it first. */
+  async function openBasket(basket: GiftPageData["baskets"][number]) {
+    setStatusMessage(null);
+    setFormError(null);
+    if (data.cart.lines.length > 0 && data.cart.basketId !== basket.id) {
+      setPendingSwitch(basket);
+      return;
+    }
+    const next = await loadBasket(basket.slug).catch(() => null);
+    if (next) setData(next);
+    setIncludePersonalShopper(false);
+    setView("basket");
+  }
+
+  async function confirmSwitch() {
+    if (!pendingSwitch) return;
+    setSwitching(true);
     try {
       const response = await fetch(
-        `/api/gifts/${encodeURIComponent(data.username)}`,
+        `/api/gifts/${encodeURIComponent(data.username)}/holds?all=1&basket=${encodeURIComponent(pendingSwitch.slug)}`,
+        { method: "DELETE" },
+      );
+      if (response.ok) {
+        setData((await response.json()) as GiftPageData);
+        setIncludePersonalShopper(false);
+        setView("basket");
+        setPendingSwitch(null);
+      } else {
+        setStatusMessage("Could not clear your cart. Please try again.");
+      }
+    } catch {
+      setStatusMessage("Network issue. Please try again.");
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  async function refreshList() {
+    try {
+      const slugQuery = selectedBasket ? `?basket=${encodeURIComponent(selectedBasket.slug)}` : "";
+      const response = await fetch(
+        `/api/gifts/${encodeURIComponent(data.username)}${slugQuery}`,
         {
           cache: "no-store",
         },
@@ -251,6 +304,7 @@ export function GiftPageClient({
             giverName: anonymous ? undefined : giverName.trim(),
             note: note.trim() || undefined,
             includePersonalShopper: wantsPersonalShopper,
+            basketId: data.selectedBasketId ?? undefined,
             email: email.trim(),
             remindNextCycle,
             reminderWhatsappPhone:
@@ -396,19 +450,130 @@ export function GiftPageClient({
           </p>
         )}
 
+        {multipleBaskets && (
+          <section className={styles.overallProgress} aria-label="Overall progress">
+            <div className={styles.basketCardTop}>
+              <strong>All baskets</strong>
+              <span className={styles.basketMeta}>{data.overallProgressPercent}% gifted</span>
+            </div>
+            <div
+              className={styles.progressTrack}
+              role="progressbar"
+              aria-valuenow={data.overallProgressPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div className={styles.progressFill} style={{ width: `${data.overallProgressPercent}%` }} />
+            </div>
+          </section>
+        )}
+
+        {pendingSwitch && (
+          <section className={styles.switchBox} role="alertdialog" aria-label="Switch basket">
+            <strong>Your gift box has items from {selectedBasket?.name ?? "another basket"}.</strong>
+            <p className={styles.basketMeta}>
+              A gift can only go to one basket. Clear your gift box to open {pendingSwitch.name}, or keep
+              gifting {selectedBasket?.name ?? "your current basket"}.
+            </p>
+            <div className={styles.switchActions}>
+              <button type="button" className={styles.primaryBtn} disabled={switching} onClick={confirmSwitch}>
+                {switching ? "Clearing…" : `Clear and open ${pendingSwitch.name}`}
+              </button>
+              <button
+                type="button"
+                className={styles.secondaryAction}
+                onClick={() => {
+                  setPendingSwitch(null);
+                  setView("basket");
+                }}
+              >
+                Keep my gift box
+              </button>
+            </div>
+          </section>
+        )}
+
+        {multipleBaskets && view === "list" ? (
+          <section className={styles.itemsSection} aria-labelledby="baskets-heading">
+            <div className={styles.sectionHeader}>
+              <h2 id="baskets-heading" className={styles.sectionTitle}>
+                Her baskets
+              </h2>
+              <span className={styles.sectionMeta}>Pick one to gift</span>
+            </div>
+            <div className={styles.basketList}>
+              {data.baskets.map((basket) => (
+                <button
+                  key={basket.id}
+                  type="button"
+                  className={`${styles.basketCard} ${basket.id === data.defaultBasketId ? styles.basketCardHighlight : ""}`}
+                  onClick={() => void openBasket(basket)}
+                >
+                  <div className={styles.basketCardTop}>
+                    <h3 className={styles.basketName}>{basket.name}</h3>
+                    <span className={styles.basketMeta}>{basket.progressPercent}%</span>
+                  </div>
+                  <p className={styles.basketMeta}>
+                    {basket.storeName ?? "Store coming soon"} · {basket.items.length}{" "}
+                    {basket.items.length === 1 ? "item" : "items"}
+                    {basket.fullyFunded ? " · fully gifted" : ""}
+                  </p>
+                  <div
+                    className={styles.progressTrack}
+                    role="progressbar"
+                    aria-label={`${basket.name} progress`}
+                    aria-valuenow={basket.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <div className={styles.progressFill} style={{ width: `${basket.progressPercent}%` }} />
+                  </div>
+                  {basket.personalShopper.eligible && (
+                    <p className={styles.basketMeta}>
+                      Optional delivery for this basket: {formatKobo(basket.personalShopper.feeKobo)}
+                    </p>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : (
         <div className={styles.workspace}>
           <section
             className={styles.itemsSection}
             aria-labelledby="items-heading"
           >
+            {multipleBaskets && (
+              <button type="button" className={styles.basketBackBtn} onClick={() => setView("list")}>
+                ← All baskets
+              </button>
+            )}
             <div className={styles.sectionHeader}>
               <h2 id="items-heading" className={styles.sectionTitle}>
-                Items she picked
+                {selectedBasket ? selectedBasket.name : "Items she picked"}
               </h2>
               <span className={styles.sectionMeta}>
                 {data.items.length} {data.items.length === 1 ? "item" : "items"}
               </span>
             </div>
+
+            {selectedBasket && (
+              <div className={styles.overallProgress}>
+                <p className={styles.basketMeta}>
+                  From {selectedBasket.storeName ?? "her store"} · {selectedBasket.progressPercent}% gifted
+                </p>
+                <div
+                  className={styles.progressTrack}
+                  role="progressbar"
+                  aria-label={`${selectedBasket.name} progress`}
+                  aria-valuenow={selectedBasket.progressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div className={styles.progressFill} style={{ width: `${selectedBasket.progressPercent}%` }} />
+                </div>
+              </div>
+            )}
 
             {data.items.length === 0 ? (
               <div className={styles.emptyCard}>
@@ -856,6 +1021,7 @@ export function GiftPageClient({
             )}
           </aside>
         </div>
+        )}
       </main>
     </div>
   );

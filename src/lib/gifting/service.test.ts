@@ -4,6 +4,8 @@ import { createInMemoryStoreCreditStore, getBalanceKobo } from "@/lib/credits/le
 import type { RecipientProfileDocument, StoreProductDocument } from "@/lib/db/collections";
 import { haversineDistanceKm } from "@/lib/location/places";
 import { createFakePaymentProvider, signFakeEvent, FAKE_SIGNATURE_HEADER } from "@/lib/payments/fake";
+import type { PaymentSplitResult } from "@/lib/payments/provider";
+import type { RootAlert } from "@/lib/notifications/root-alerts";
 import { createMemoryPersonalShopperRepository } from "@/lib/personal-shopper/in-memory";
 import { initiatePersonalShopperDispatch } from "@/lib/personal-shopper/service";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
@@ -11,7 +13,9 @@ import type { SettingsServiceDeps } from "@/lib/settings/service";
 import type { StoreProductDto } from "@/lib/stores/products";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
 import { createMemoryGiftStore } from "./in-memory";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 import {
+  clearCart,
   createCheckoutForItems,
   createDeliveryShortfallCheckout,
   getGiftPage,
@@ -38,7 +42,7 @@ const STORE_LNG = 7.4828;
 // ~4.0 km north of the store.
 const HOME = { lat: 9.1125, lng: STORE_LNG };
 
-function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: number; lng: number } } = {}) {
+function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: number; lng: number }; secondBasket?: boolean } = {}) {
   const settings: AppSettings = { ...DEFAULT_SETTINGS, ...opts.settings };
   let now = new Date("2026-11-10T10:00:00.000Z");
   const store = buildActiveStore({ name: "H-Medix", lat: STORE_LAT, lng: STORE_LNG, subaccountCode: "RS_HMEDIX" });
@@ -62,6 +66,17 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
   const pads = mkProduct("Organic Cotton Pads", 1_200_000);
   const patch = mkProduct("Warming Patch", 800_000);
   const products = [pads, patch];
+
+  // Optional second basket ("Skincare") at a different store, 2 km away.
+  const store2 = buildActiveStore({ name: "Glow Beauty", lat: STORE_LAT + 0.018, lng: STORE_LNG, subaccountCode: "RS_GLOW" });
+  const store2Id = store2._id!.toHexString();
+  const faceWash = { ...mkProduct("Face Wash", 600_000), storeId: store2Id };
+  if (opts.secondBasket) products.push(faceWash);
+
+  const basketA = buildBasket({ recipientId: "user-ada", name: "Period care", priority: 1, storeId, storeName: "H-Medix" });
+  const basketB = buildBasket({ recipientId: "user-ada", name: "Skincare", priority: 2, storeId: store2Id, storeName: "Glow Beauty" });
+  const basketAId = basketA._id!.toHexString();
+  const basketBId = basketB._id!.toHexString();
 
   const profile: RecipientProfileDocument = {
     _id: new ObjectId(),
@@ -95,15 +110,19 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
 
   const { store: giftStore, db } = createMemoryGiftStore({
     profiles: [profile],
-    stores: [store],
+    stores: opts.secondBasket ? [store, store2] : [store],
+    baskets: opts.secondBasket ? [basketA, basketB] : [basketA],
     wishlists: new Map([
       [
         "user-ada",
         {
           userId: "user-ada",
-          storeId,
-          storeName: "H-Medix",
-          items: products.map((p) => ({ productId: p._id!.toHexString(), storeId, addedAt: now })),
+          items: products.map((p) => ({
+            basketId: p.storeId === storeId ? basketAId : basketBId,
+            productId: p._id!.toHexString(),
+            storeId: p.storeId,
+            addedAt: now,
+          })),
           updatedAt: now,
         },
       ],
@@ -122,12 +141,13 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
   const ledger = createInMemoryStoreCreditStore();
   const provider = createFakePaymentProvider({ secret: "test-secret", baseUrl: "http://localhost:3000" });
   const psRepo = createMemoryPersonalShopperRepository(db, products);
+  const rootAlerts: RootAlert[] = [];
   let seq = 0;
 
   const toDto = (p: StoreProductDocument): StoreProductDto => ({
     id: p._id!.toHexString(),
     storeId: p.storeId,
-    storeName: "H-Medix",
+    storeName: p.storeId === storeId ? "H-Medix" : "Glow Beauty",
     categoryId: p.categoryId,
     categoryName: "Care",
     name: p.name,
@@ -153,9 +173,15 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     provider,
     now: clock,
     randomId: () => `ord_ref_${++seq}`,
+    rootAlerts: async (alert) => {
+      rootAlerts.push(alert);
+    },
   };
 
-  async function pay(reference: string, opts: { amountKobo?: number; eventId?: string } = {}) {
+  async function pay(
+    reference: string,
+    opts: { amountKobo?: number; eventId?: string; split?: PaymentSplitResult } = {},
+  ) {
     const order = db.orders.find((o) => o.reference === reference)!;
     const signed = signFakeEvent(
       {
@@ -164,6 +190,11 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
         reference,
         amountKobo: opts.amountKobo ?? order.totalKobo,
         providerPaymentId: `flw_${reference}`,
+        split: opts.split ?? {
+          status: "applied",
+          subaccountCode: order.splitSnapshot.subaccountCode,
+          storeAmountKobo: order.splitSnapshot.storeShareKobo,
+        },
       },
       "test-secret",
     );
@@ -192,8 +223,15 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     ledger,
     provider,
     psRepo,
+    rootAlerts,
     store,
     storeId,
+    store2Id,
+    basketA,
+    basketB,
+    basketAId,
+    basketBId,
+    faceWashId: faceWash._id!.toHexString(),
     pads,
     patch,
     padsId: pads._id!.toHexString(),
@@ -277,13 +315,15 @@ describe("store-bound gift checkout", () => {
     }
   });
 
-  it("locks the cycle's store on the first paid gift", async () => {
+  it("locks the basket's store for this cycle and fixes its link on the first paid gift", async () => {
     const f = makeFixture();
     const { reference } = await f.giftItems([f.padsId]);
-    expect(f.db.packages[0]!.storeLockedAt ?? null).toBeNull();
+    expect(f.db.baskets[0]!.storeLockedAt).toBeNull();
     await f.pay(reference);
-    expect(f.db.packages[0]!.storeLockedAt).toBeInstanceOf(Date);
-    expect(f.db.packages[0]!.storeId).toBe(f.storeId);
+    expect(f.db.baskets[0]!.storeLockedAt).toBeInstanceOf(Date);
+    expect(f.db.baskets[0]!.lockedCycleId).toBe(f.db.packages[0]!._id!.toHexString());
+    expect(f.db.baskets[0]!.slugLockedAt).toBeInstanceOf(Date);
+    expect(f.db.baskets[0]!.hasPaidGifts).toBe(true);
   });
 
   it("credit is naira: a later price change never changes it, and a lost item slot still becomes credit", async () => {
@@ -310,7 +350,7 @@ describe("store-bound gift checkout", () => {
     await expect(holdItem("adaeze", "tokB", f.padsId, f.deps)).rejects.toBeInstanceOf(GiftingError);
   });
 
-  it("only offers items stocked by her pinned store", async () => {
+  it("only offers items stocked by the basket's store", async () => {
     const f = makeFixture();
     const otherStore = new ObjectId().toHexString();
     f.pads.storeId = otherStore;
@@ -320,6 +360,129 @@ describe("store-bound gift checkout", () => {
       expect(page.data.items.map((i) => i.id)).toEqual([f.patchId]);
       expect(page.data.store).toEqual({ name: "H-Medix", acceptingGifts: true });
     }
+  });
+});
+
+describe("multiple baskets", () => {
+  it("shows every basket in priority order with its own store, items and progress, defaulting to the first not fully funded", async () => {
+    const f = makeFixture({ secondBasket: true });
+    // Fund all of Period care (₦20,000) so Skincare becomes the default.
+    const { reference } = await f.giftItems([f.padsId, f.patchId]);
+    await f.pay(reference);
+    const page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("not found");
+    expect(page.data.baskets.map((b) => [b.name, b.storeName, b.progressPercent])).toEqual([
+      ["Period care", "H-Medix", 100],
+      ["Skincare", "Glow Beauty", 0],
+    ]);
+    expect(page.data.defaultBasketId).toBe(f.basketBId);
+    expect(page.data.selectedBasketId).toBe(f.basketBId);
+    // ₦20,000 of ₦26,000 across both baskets.
+    expect(page.data.overallProgressPercent).toBe(76);
+    expect(JSON.stringify(page.data)).not.toContain("RS_");
+  });
+
+  it("reordering changes the default selection and display order only", async () => {
+    const f = makeFixture({ secondBasket: true });
+    f.basketA.priority = 2;
+    f.basketB.priority = 1;
+    const page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("not found");
+    expect(page.data.baskets.map((b) => b.name)).toEqual(["Skincare", "Period care"]);
+    expect(page.data.defaultBasketId).toBe(f.basketBId);
+  });
+
+  it("a basket link pre-selects that basket; an unknown slug is not a match", async () => {
+    const f = makeFixture({ secondBasket: true });
+    const linked = await getGiftPage("adaeze", null, f.deps, { basketSlug: "skincare" });
+    if (linked.kind !== "found") throw new Error("not found");
+    expect(linked.data.basketLinked).toBe(true);
+    expect(linked.data.selectedBasketId).toBe(f.basketBId);
+    expect(linked.data.items.map((i) => i.id)).toEqual([f.faceWashId]);
+    const unknown = await getGiftPage("adaeze", null, f.deps, { basketSlug: "nope" });
+    if (unknown.kind !== "found") throw new Error("not found");
+    expect(unknown.data.basketLinked).toBe(false);
+  });
+
+  it("rejects a checkout whose items span two baskets", async () => {
+    const f = makeFixture({ secondBasket: true });
+    await expect(f.giftItems([f.padsId, f.faceWashId])).rejects.toMatchObject({ code: "MULTIPLE_BASKETS" });
+    expect(f.provider.payments).toHaveLength(0);
+  });
+
+  it("selecting a second basket requires clearing the cart first, then works", async () => {
+    const f = makeFixture({ secondBasket: true });
+    await holdItem("adaeze", "tok", f.padsId, f.deps);
+    await expect(holdItem("adaeze", "tok", f.faceWashId, f.deps)).rejects.toMatchObject({ code: "BASKET_SWITCH" });
+    const cleared = await clearCart("adaeze", "tok", f.deps, { basketSlug: "skincare" });
+    expect(cleared.cart.lines).toHaveLength(0);
+    expect(cleared.selectedBasketId).toBe(f.basketBId);
+    const held = await holdItem("adaeze", "tok", f.faceWashId, f.deps);
+    expect(held.cart.basketId).toBe(f.basketBId);
+    expect(held.cart.productIds).toEqual([f.faceWashId]);
+  });
+
+  it("a paid gift to one basket splits to that basket's store only, and the ledger entry carries its basketId", async () => {
+    const f = makeFixture({ secondBasket: true });
+    const { reference } = await f.giftItems([f.faceWashId]);
+    expect(f.provider.payments[0]!.split).toEqual({ subaccountCode: "RS_GLOW", storeShareKobo: 600_000 });
+    await f.pay(reference);
+    expect(f.ledger.entries).toEqual([
+      expect.objectContaining({ storeId: f.store2Id, basketId: f.basketBId, kind: "goods", amountKobo: 600_000 }),
+    ]);
+    // Only Skincare's store is locked.
+    expect(f.basketB.storeLockedAt).toBeInstanceOf(Date);
+    expect(f.basketA.storeLockedAt).toBeNull();
+  });
+
+  it("each basket quotes its own concierge fee and delivery cost", async () => {
+    const f = makeFixture({ secondBasket: true });
+    const page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("not found");
+    const [a, b] = page.data.baskets;
+    // Period care: ₦20,000 list → ₦2,000; 4 km → ₦3,000. Skincare: ₦6,000 → ₦1,000 floor; 2 km → ₦2,500.
+    expect([a!.personalShopper.conciergeFeeKobo, a!.personalShopper.deliveryFeeKobo]).toEqual([200_000, 300_000]);
+    expect([b!.personalShopper.conciergeFeeKobo, b!.personalShopper.deliveryFeeKobo]).toEqual([100_000, 250_000]);
+  });
+});
+
+describe("split payment safety guard in checkout and webhook", () => {
+  it("blocks a payment whose remainder cannot cover the fees: no payment, no order, Root emailed", async () => {
+    // Misconfiguration: a 0.5% service charge with no floor cannot cover a 2% provider fee.
+    const f = makeFixture({ settings: { serviceFeePercent: 0.5, serviceFeeMinKobo: 0 } });
+    await expect(f.giftItems([f.padsId])).rejects.toMatchObject({ status: 503, code: "PAYMENT_GUARD" });
+    expect(f.provider.payments).toHaveLength(0);
+    expect(f.db.orders).toHaveLength(0);
+    expect(f.rootAlerts[0]?.subject).toContain("split safety check");
+    // The held item is released for the next giver.
+    expect(f.db.giftItems.find((g) => g.productId === f.padsId)?.status).toBe("free");
+  });
+
+  it("a succeeded payment whose split was not applied goes to needs_review, writes no credit, and emails Root", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId]);
+    const res = await f.pay(reference, { split: { status: "not_applied" } });
+    expect(res.body).toMatchObject({ flagged: "split_not_applied" });
+    expect(f.db.orders.find((o) => o.reference === reference)!.status).toBe("needs_review");
+    expect(f.ledger.entries).toHaveLength(0);
+    expect(f.db.refundDues[0]).toMatchObject({ kind: "split_not_applied" });
+    expect(f.rootAlerts.at(-1)?.subject).toContain("split was not confirmed");
+  });
+
+  it("an unreported split is treated as not applied", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId]);
+    await f.pay(reference, { split: { status: "unknown" } });
+    expect(f.ledger.entries).toHaveLength(0);
+  });
+
+  it("snapshots the fee settings and the estimate on the order", async () => {
+    const f = makeFixture({ settings: { providerFeePercent: 1.5 } });
+    const { reference } = await f.giftItems([f.padsId]);
+    const order = f.db.orders.find((o) => o.reference === reference)!;
+    expect(order.snapshot.providerFeePercent).toBe(1.5);
+    // 1.5% of ₦13,020 = ₦195.30 (rounded up) + ₦50 stamp duty above ₦10,000.
+    expect(order.estimatedProviderFeesKobo).toBe(19_530 + 5_000);
   });
 });
 

@@ -1,5 +1,7 @@
+import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import type { StoreProductDto } from "@/lib/stores/products";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 import type {
   CatalogueProductDocument,
   CityDocument,
@@ -21,6 +23,8 @@ import {
   type ProfileServiceDeps,
   type ProfileStore,
 } from "./service";
+
+const BASKET = "bbbbbbbbbbbbbbbbbbbbbbbb";
 
 function createTestDeps() {
   const profiles = new Map<string, RecipientProfileDocument>();
@@ -110,12 +114,11 @@ function createTestDeps() {
     async saveWishlist(userId, rawItems, now) {
       const doc: WishlistDocument = {
         userId,
-        // Like Mongo's $set on items: the pinned store survives a save.
-        storeId: wishlists.get(userId)?.storeId ?? null,
         items: rawItems.map((entry) =>
           typeof entry === "string"
-            ? { productId: entry, quantity: 1, brandId: null, brandName: null, addedAt: now }
+            ? { basketId: BASKET, productId: entry, quantity: 1, brandId: null, brandName: null, addedAt: now }
             : {
+                basketId: entry.basketId,
                 productId: entry.productId,
                 quantity: entry.quantity ?? 1,
                 brandId: entry.brandId ?? null,
@@ -175,10 +178,7 @@ function createTestDeps() {
 
   let currentTime = new Date("2026-11-26T10:00:00Z");
 
-  // Every test user's list is pinned to the Abuja store; the Lagos store stocks the tea.
-  for (const userId of ["u1", "u2", "u3"]) {
-    wishlists.set(userId, { userId, storeId: "store-abuja", items: [], updatedAt: currentTime });
-  }
+  // Every test user has one basket at the Abuja store; the Lagos store stocks the tea.
   const storeProduct = (id: string, storeId: string): StoreProductDto => ({
     id,
     storeId,
@@ -204,6 +204,10 @@ function createTestDeps() {
     catalogueDeps: { store: catalogueStore },
     findApprovedStoreProductsByIds: async (ids) => storeProducts.filter((p) => ids.includes(p.id)),
     findStoreNames: async () => new Map(),
+    findBaskets: async (userId) => [
+      buildBasket({ _id: new ObjectId(BASKET), recipientId: userId, storeId: "store-abuja", storeName: "Abuja Store" }),
+    ],
+    findCurrentCycleId: async () => null,
     settingsDeps: { store: settingsStore, useCache: false },
     now: () => currentTime,
   };
@@ -287,11 +291,11 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
 
     // Rejects an item from a store her list is not pinned to
     await expect(
-      saveWishlistSelection("u1", ["lagos-only-tea"], deps),
+      saveWishlistSelection("u1", BASKET, ["lagos-only-tea"], deps),
     ).rejects.toMatchObject({ code: "ITEM_NOT_AT_STORE" });
 
     // Accepts an item from her pinned store
-    const saved = await saveWishlistSelection("u1", ["dark-chocolate"], deps);
+    const saved = await saveWishlistSelection("u1", BASKET, ["dark-chocolate"], deps);
     expect(saved.items).toHaveLength(1);
 
     // Public link stays inactive until WhatsApp is verified or opted out
@@ -320,7 +324,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
       { city: "Abuja", area: "Maitama", street: "5 Aguiyi Ironsi" },
       deps,
     );
-    await saveWishlistSelection("u2", ["dark-chocolate"], deps);
+    await saveWishlistSelection("u2", BASKET, ["dark-chocolate"], deps);
 
     // Must NOT be public without name & phone
     const incompleteSummary = await getOwnerProfileSummary("u2", deps);
@@ -395,8 +399,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
       deps,
     );
 
-    await saveWishlistSelection(
-      "u3",
+    await saveWishlistSelection("u3", BASKET,
       [{ productId: "dark-chocolate", quantity: 5 }],
       deps,
     );
@@ -405,8 +408,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     expect(summary.selectedItems[0]?.quantity).toBe(5);
 
     // Clamps quantities outside 1..10
-    await saveWishlistSelection(
-      "u3",
+    await saveWishlistSelection("u3", BASKET,
       [{ productId: "dark-chocolate", quantity: 99 }],
       deps,
     );
@@ -420,16 +422,14 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     };
 
     await expect(
-      saveWishlistSelection(
-        "u3",
+      saveWishlistSelection("u3", BASKET,
         [{ productId: "dark-chocolate", quantity: 2 }],
         lockedDeps,
       ),
     ).rejects.toMatchObject({ status: 409, code: "PAID_ITEM_LOCKED" });
 
     // Keeping the locked item's quantity unchanged succeeds
-    await saveWishlistSelection(
-      "u3",
+    await saveWishlistSelection("u3", BASKET,
       [{ productId: "dark-chocolate", quantity: 10 }],
       lockedDeps,
     );

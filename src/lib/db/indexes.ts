@@ -40,6 +40,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     storeProducts,
     storeRequests,
     wishlists,
+    baskets,
     packages,
     giftItems,
     storeCreditEntries,
@@ -244,9 +245,17 @@ async function createAllIndexes(db: Db): Promise<void> {
       { name: "care_pass_redemptions_store_status_created" },
     ),
     personalShopperOrders.createIndex(
-      { packageId: 1 },
-      { unique: true, name: "personal_shopper_orders_package_unique" },
+      { packageId: 1, basketId: 1 },
+      { unique: true, name: "personal_shopper_orders_package_basket_unique" },
     ),
+    // One basket per store per recipient (baskets carry across cycles, so this also
+    // guarantees one basket per store per cycle), and slugs unique per recipient.
+    baskets.createIndex(
+      { recipientId: 1, storeId: 1 },
+      { unique: true, partialFilterExpression: { storeId: { $type: "string" } }, name: "baskets_recipient_store_unique" },
+    ),
+    baskets.createIndex({ recipientId: 1, slug: 1 }, { unique: true, name: "baskets_recipient_slug_unique" }),
+    baskets.createIndex({ recipientId: 1, priority: 1 }, { name: "baskets_recipient_priority" }),
     personalShopperOrders.createIndex(
       { storeId: 1, status: 1, createdAt: -1 },
       { name: "personal_shopper_orders_store_status_created" },

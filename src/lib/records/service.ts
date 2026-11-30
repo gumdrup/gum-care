@@ -18,6 +18,8 @@ import {
   normalizeItemQuantity,
 } from "@/lib/profile/service";
 import { computePaymentBreakdown, serviceRuleFromSettings } from "@/lib/pricing/fees";
+import { listBaskets } from "@/lib/lists/baskets";
+import type { BasketDocument } from "@/lib/db/collections";
 import {
   createMongoStoreCreditStore,
   type StoreCreditDeps,
@@ -78,6 +80,7 @@ export interface OwnerHistoryView {
 }
 
 export interface SelfBuyItemView {
+  basketId: string;
   productId: string;
   name: string;
   description: string;
@@ -108,6 +111,8 @@ export interface SelfBuyCheckoutView {
   packagingOptions: ActivePackagingOptionDto[];
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
+  /** Her open baskets that still have unpaid items. She checks out one basket at a time. */
+  baskets: Array<{ basketId: string; name: string; storeName: string | null }>;
   unpaidItems: SelfBuyItemView[];
   /** Default totals when all unpaid items are ticked. */
   defaultTotals: {
@@ -292,6 +297,7 @@ export interface RecordsServiceDeps {
   catalogueDeps?: CatalogueServiceDeps;
   packagingDeps?: PackagingServiceDeps;
   creditsDeps?: StoreCreditDeps;
+  findBaskets?: (userId: string) => Promise<BasketDocument[]>;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   now?: () => Date;
 }
@@ -567,8 +573,10 @@ export async function getSelfBuyCheckoutView(
     store.listGiftItems(packageId),
   ]);
 
-  // Catalogue and prices come from her pinned store only.
-  const cycleStoreId = (pkg.storeLockedAt ? pkg.storeId : wishlist?.storeId) ?? null;
+  // Each basket's catalogue and prices come from its own store only.
+  const baskets = (deps.findBaskets ? await deps.findBaskets(profile.userId) : deps.store ? [] : await listBaskets(profile.userId))
+    .filter((b) => b.status !== "closed" && b.storeId);
+  const storeByBasket = new Map(baskets.map((b) => [b._id!.toHexString(), b.storeId]));
   const missingStoreIds = (wishlist?.items ?? []).map((entry) => entry.productId);
   const storeProducts =
     missingStoreIds.length > 0
@@ -586,8 +594,9 @@ export async function getSelfBuyCheckoutView(
   for (const entry of wishlist?.items ?? []) {
     const quantity = normalizeItemQuantity(entry.quantity);
     const storeProd = storeProdById.get(entry.productId);
-    if (storeProd && storeProd.storeId === cycleStoreId) {
+    if (storeProd && storeProd.storeId === storeByBasket.get(entry.basketId)) {
       resolvedBasketItems.push({
+        basketId: entry.basketId,
         productId: storeProd.id,
         name: storeProd.brandName
           ? formatProductWithBrand(storeProd.name, storeProd.brandName)
@@ -637,6 +646,9 @@ export async function getSelfBuyCheckoutView(
     packagingOptions: [],
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    baskets: baskets
+      .filter((b) => unpaidItems.some((i) => i.basketId === b._id!.toHexString()))
+      .map((b) => ({ basketId: b._id!.toHexString(), name: b.name, storeName: b.storeName })),
     unpaidItems,
     defaultTotals: {
       itemsSubtotalKobo: totals.goodsKobo,

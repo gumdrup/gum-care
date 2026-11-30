@@ -24,8 +24,11 @@ export function SelfBuyClient({
   initialSelfBuyWhatsappOptedIn,
   onGoToHistory,
 }: SelfBuyClientProps) {
+  // One basket per checkout: she pays for one basket at a time.
+  const [basketId, setBasketId] = useState<string | null>(view.baskets[0]?.basketId ?? null);
+  const basketItems = view.unpaidItems.filter((item) => item.basketId === basketId);
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    view.unpaidItems.map((item) => item.productId),
+    view.unpaidItems.filter((item) => item.basketId === (view.baskets[0]?.basketId ?? null)).map((item) => item.productId),
   );
   const [showWhy, setShowWhy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -176,8 +179,32 @@ export function SelfBuyClient({
           <h2 className={styles.sectionTitle}>
             Uncovered items in your basket
           </h2>
+          {view.baskets.length > 1 && (
+            <div className={styles.stack} style={{ gap: "6px" }}>
+              <label className={styles.label} htmlFor="self-buy-basket">
+                You pay for one basket at a time
+              </label>
+              <select
+                id="self-buy-basket"
+                className={styles.input}
+                value={basketId ?? ""}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setBasketId(next);
+                  setSelectedIds(view.unpaidItems.filter((i) => i.basketId === next).map((i) => i.productId));
+                }}
+              >
+                {view.baskets.map((b) => (
+                  <option key={b.basketId} value={b.basketId}>
+                    {b.name}
+                    {b.storeName ? ` · ${b.storeName}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className={styles.stack} style={{ gap: "10px" }}>
-            {view.unpaidItems.map((item) => {
+            {basketItems.map((item) => {
               const checked = selectedIds.includes(item.productId);
               return (
                 <label key={item.productId} className={styles.selectItemRow}>
