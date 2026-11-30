@@ -19,9 +19,9 @@
   --font-body: var(--font-onest), var(--font-currency-fallback);
 
   /* Backgrounds & surfaces */
-  --color-bg: #fff9fa;
+  --color-bg: #fbf0f2;
   --color-surface: #ffffff;
-  --color-panel: #ffedf1;
+  --color-panel: #fee6ec;
   --color-border: #f2c9d3;
 
   /* Primary (blush-white text on brand pink buttons) */

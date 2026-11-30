@@ -19,7 +19,7 @@ const FALLBACK_PACK_ITEMS = [
     id: "fallback-pads",
     name: "Soft cotton pads",
     description:
-      "Gentle day & overnight comfort from trusted partner stores near you.",
+      "Gentle day & overnight comfort from trusted partner stores around you.",
     photoUrl: "",
   },
   {
@@ -159,14 +159,14 @@ export default async function HomePage() {
   const actorEmailNorm = actor?.email.trim().toLowerCase() ?? "";
   const isPartnerStaff = Boolean(
     actor &&
-      (actor.role === "root" ||
-        partnerStores.some(
-          (store) =>
-            store.managerEmail.toLowerCase() === actorEmailNorm ||
-            store.staffEmails.some(
-              (email) => email.toLowerCase() === actorEmailNorm,
-            ),
-        )),
+    (actor.role === "root" ||
+      partnerStores.some(
+        (store) =>
+          store.managerEmail.toLowerCase() === actorEmailNorm ||
+          store.staffEmails.some(
+            (email) => email.toLowerCase() === actorEmailNorm,
+          ),
+      )),
   );
   const showcaseItems =
     approvedStoreProducts.length > 0
@@ -354,8 +354,8 @@ export default async function HomePage() {
             <DelicateBow tone="pink" />
             <p className={styles.editorialBody}>
               Everyday period essentials, soothing warmth, and sweet treats from
-              verified partner stores near you—picked by you, redeemable at any
-              participating store with your Care Pass.
+              verified partner stores around you—picked by you, redeemable at
+              any participating store with your Care Pass.
             </p>
             <Link href="/my-list" className={styles.editorialCta}>
               Build your basket
@@ -432,8 +432,8 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
-                Set aside credit early so everything is ready when your
-                cycle starts.
+                Set aside credit early so everything is ready when your cycle
+                starts.
               </p>
             </div>
 
@@ -493,7 +493,7 @@ export default async function HomePage() {
                 <DelicateBow tone="peach" />
                 <span className={styles.microLabel}>Step one</span>
                 <p className={styles.stepText}>
-                  Pick essentials from partner stores near you.
+                  Pick essentials from partner stores around you.
                 </p>
               </li>
 

@@ -5,10 +5,7 @@ import { formatKobo, nairaToKobo } from "@/lib/money";
 import type { CareCategoryDto } from "@/lib/stores/categories";
 import type { StoreProductDto } from "@/lib/stores/products";
 import type { PartnerStoreAdminDto } from "@/lib/stores/service";
-import {
-  reviewStoreProductAction,
-  rootAddStoreProductAction,
-} from "./actions";
+import { reviewStoreProductAction, rootAddStoreProductAction } from "./actions";
 import styles from "../stores/stores.module.css";
 
 interface ProductReviewClientProps {
@@ -36,7 +33,9 @@ export function ProductReviewClient({
   const [priceNaira, setPriceNaira] = useState("3500");
   const [photoUrl, setPhotoUrl] = useState("");
 
-  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>(
+    {},
+  );
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -66,7 +65,7 @@ export function ProductReviewClient({
       setProducts(result.products);
       setSuccess(
         decision === "approved"
-          ? "Product approved and live for women near that store."
+          ? "Product approved and live for women around that store."
           : "Product rejected.",
       );
     });

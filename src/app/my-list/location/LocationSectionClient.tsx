@@ -139,7 +139,7 @@ export function LocationSectionClient({
 
       <section className={styles.card} aria-labelledby="address-step">
         <h2 id="address-step" className={styles.cardTitle}>
-          Enter your location to see partner stores near you
+          Enter your location to see partner stores around you
         </h2>
         <p className={styles.hint}>
           Your exact address and area stay strictly private and are only shared
@@ -197,7 +197,7 @@ export function LocationSectionClient({
       <section className={styles.card} aria-labelledby="nearby-stores-heading">
         <div className={styles.nearbyHeadingRow}>
           <h2 id="nearby-stores-heading" className={styles.cardTitle}>
-            Partner stores near{" "}
+            Partner stores around{" "}
             {selectedLocation?.area ?? profile.zone ?? "you"}
           </h2>
         </div>
@@ -210,7 +210,7 @@ export function LocationSectionClient({
           >
             <span className={styles.nearbySpinner} aria-hidden="true" />
             <span>
-              Finding partner stores near{" "}
+              Finding partner stores around{" "}
               {selectedLocation?.area ?? profile.zone ?? "you"}…
             </span>
           </div>
@@ -236,7 +236,7 @@ export function LocationSectionClient({
           <p className={styles.hint}>
             {selectedLocation
               ? `No active partner stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
-              : "Enter your location above to see partner pharmacies and supermarkets near you."}
+              : "Enter your location above to see partner pharmacies and supermarkets around you."}
           </p>
         )}
 

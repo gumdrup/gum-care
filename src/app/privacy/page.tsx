@@ -44,10 +44,9 @@ export default function PrivacyPolicyPage() {
           <div className={styles.calloutBox}>
             <p className={styles.prose}>
               <strong>Your public Gumdrup link</strong> (
-              <code>gumdrup.com/yourname</code>) displays{" "}
-              <strong>only</strong> your display name, your optional approved
-              header image, your gifting cutoff date, and the items in your care
-              basket.
+              <code>gumdrup.com/yourname</code>) displays <strong>only</strong>{" "}
+              your display name, your optional approved header image, your
+              gifting cutoff date, and the items in your care basket.
             </p>
             <p className={styles.proseMuted}>
               We <strong>never</strong> display your street address, delivery
@@ -63,14 +62,13 @@ export default function PrivacyPolicyPage() {
           <h2 className={styles.sectionHeading}>3. Information we collect</h2>
           <ul className={styles.proseList}>
             <li>
-              <strong>Recipients (account holders):</strong> Name, email
-              address (via Google sign-in or 6-digit email code), phone number,
-              private location/address (used to discover nearby Partner Stores
-              and, only if Personal Shopper &amp; Delivery is booked, shared
-              with the claiming store concierge after they claim the order),
-              cycle timing details (last period start date and cycle length),
-              care basket selections and quantities, and optional profile header
-              image.
+              <strong>Recipients (account holders):</strong> Name, email address
+              (via Google sign-in or 6-digit email code), phone number, private
+              location/address (used to discover nearby Partner Stores and, only
+              if Personal Shopper &amp; Delivery is booked, shared with the
+              claiming store concierge after they claim the order), cycle timing
+              details (last period start date and cycle length), care basket
+              selections and quantities, and optional profile header image.
             </li>
             <li>
               <strong>Givers (friends &amp; family):</strong> Email address (for
@@ -111,7 +109,7 @@ export default function PrivacyPolicyPage() {
           <h2 className={styles.sectionHeading}>4. How we use your data</h2>
           <ul className={styles.proseList}>
             <li>
-              To show approved Partner Stores near your location and calculate
+              To show approved Partner Stores around your location and calculate
               your private gifting cutoff date.
             </li>
             <li>
@@ -145,8 +143,9 @@ export default function PrivacyPolicyPage() {
           </p>
           <ul className={styles.proseList}>
             <li>
-              <strong>Flutterwave:</strong> Secure payment processing and refunds
-              (Gumdrup never sees or stores your debit/credit card numbers).
+              <strong>Flutterwave:</strong> Secure payment processing and
+              refunds (Gumdrup never sees or stores your debit/credit card
+              numbers).
             </li>
             <li>
               <strong>Meta WhatsApp Cloud API &amp; SMTP Email:</strong>{" "}

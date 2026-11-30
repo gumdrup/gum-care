@@ -16,7 +16,7 @@ interface LocationAutocompleteProps {
 }
 
 export function LocationAutocomplete({
-  label = "Enter your location to see partner stores near you",
+  label = "Enter your location to see partner stores around you",
   placeholder = "Search your street, estate, or area (e.g. Gwarinpa, Wuse II, Lekki)...",
   hint,
   mode = "location",
@@ -90,9 +90,12 @@ export function LocationAutocomplete({
         if (typeof biasLng === "number" && Number.isFinite(biasLng)) {
           params.set("lng", String(biasLng));
         }
-        const res = await fetch(`/api/places/autocomplete?${params.toString()}`, {
-          signal: controller.signal,
-        });
+        const res = await fetch(
+          `/api/places/autocomplete?${params.toString()}`,
+          {
+            signal: controller.signal,
+          },
+        );
         if (!res.ok) {
           setSuggestions([]);
           return;

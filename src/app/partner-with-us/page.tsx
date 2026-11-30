@@ -3,7 +3,10 @@ import Link from "next/link";
 import { PublicPageShell } from "@/components/PublicPageShell";
 import styles from "@/components/public-pages.module.css";
 import { formatKobo } from "@/lib/money";
-import { computeConciergeFee, conciergeRuleFromSettings } from "@/lib/pricing/fees";
+import {
+  computeConciergeFee,
+  conciergeRuleFromSettings,
+} from "@/lib/pricing/fees";
 import { getSettings } from "@/lib/settings/service";
 import { PartnerApplyForm } from "./PartnerApplyForm";
 
@@ -18,7 +21,10 @@ export const metadata: Metadata = {
 export default async function PartnerWithUsPage() {
   const settings = await getSettings();
   const conciergeRule = conciergeRuleFromSettings(settings);
-  const minStoreConcierge = computeConciergeFee(0, conciergeRule).storeShareKobo;
+  const minStoreConcierge = computeConciergeFee(
+    0,
+    conciergeRule,
+  ).storeShareKobo;
   const maxStoreConcierge =
     settings.personalShopperConciergeMaxKobo > 0
       ? computeConciergeFee(100_000_000, conciergeRule).storeShareKobo
@@ -32,7 +38,7 @@ export default async function PartnerWithUsPage() {
           Turn monthly care into <em>guaranteed</em> foot traffic.
         </>
       }
-      lead="Women near your branch curate their monthly period-care baskets from your shelves, loved ones fund them online, and she redeems in-store via Care Pass — with 0% commission taken from your store."
+      lead="Women around your branch curate their monthly period-care baskets from your shelves, loved ones fund them online, and she redeems in-store via Care Pass — with 0% commission taken from your store."
       wide
     >
       {/* Value Proposition Tiles */}
@@ -61,7 +67,11 @@ export default async function PartnerWithUsPage() {
         <article className={styles.valueTile}>
           <span className={styles.valueStat}>
             {settings.personalShopperConciergePercent > 0
-              ? Math.round((settings.personalShopperStoreSharePercent / settings.personalShopperConciergePercent) * 100)
+              ? Math.round(
+                  (settings.personalShopperStoreSharePercent /
+                    settings.personalShopperConciergePercent) *
+                    100,
+                )
               : 0}
             %
           </span>

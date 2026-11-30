@@ -113,7 +113,11 @@ function fixture() {
     createdAt: now,
     updatedAt: now,
   };
-  const basket = buildBasket({ recipientId: "user-zara", storeId, storeName: "H-Medix (Wuse II)" });
+  const basket = buildBasket({
+    recipientId: "user-zara",
+    storeId,
+    storeName: "H-Medix (Wuse II)",
+  });
   const basketId = basket._id!.toHexString();
   const { db } = createMemoryGiftStore({
     profiles: [profile],
@@ -121,7 +125,21 @@ function fixture() {
     baskets: [basket],
     packages: [pkg],
     wishlists: new Map([
-      ["user-zara", { userId: "user-zara", items: [{ basketId, productId: product._id!.toHexString(), storeId, addedAt: now }], updatedAt: now }],
+      [
+        "user-zara",
+        {
+          userId: "user-zara",
+          items: [
+            {
+              basketId,
+              productId: product._id!.toHexString(),
+              storeId,
+              addedAt: now,
+            },
+          ],
+          updatedAt: now,
+        },
+      ],
     ]),
   });
   const repo = createMemoryPersonalShopperRepository(db, [product]);
@@ -132,7 +150,11 @@ function fixture() {
   const whatsapp: WhatsAppSender = {
     async send(p) {
       sentWhatsApps.push(p);
-      return { sent: true, provider: "meta_cloud_api", messageId: "wamid.test" };
+      return {
+        sent: true,
+        provider: "meta_cloud_api",
+        messageId: "wamid.test",
+      };
     },
   };
   const emailSender = {
@@ -149,10 +171,20 @@ function fixture() {
       return true;
     },
     async listUnclaimedForEscalation(cutoff) {
-      return repo.orders.filter((o) => o.status === "open" && !o.escalatedAt && (o.dispatchedAt ?? o.createdAt) <= cutoff);
+      return repo.orders.filter(
+        (o) =>
+          o.status === "open" &&
+          !o.escalatedAt &&
+          (o.dispatchedAt ?? o.createdAt) <= cutoff,
+      );
     },
     async markEscalatedAtomically(orderId, at) {
-      const o = repo.orders.find((x) => x._id?.toHexString() === orderId && x.status === "open" && !x.escalatedAt);
+      const o = repo.orders.find(
+        (x) =>
+          x._id?.toHexString() === orderId &&
+          x.status === "open" &&
+          !x.escalatedAt,
+      );
       if (!o) return false;
       o.escalatedAt = at;
       return true;
@@ -177,7 +209,11 @@ function fixture() {
   };
   const settingsDeps: SettingsServiceDeps = {
     store: {
-      readAll: async () => Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({ key, value })),
+      readAll: async () =>
+        Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({
+          key,
+          value,
+        })),
       upsertMany: async () => {},
       insertAuditLogs: async () => {},
       listAuditLogs: async () => [],
@@ -186,8 +222,22 @@ function fixture() {
   };
   const clock = () => now;
   const creditsDeps = { store: ledger, now: clock };
-  const alertDeps = { repo: alertsRepo, whatsapp, emailSender, rootAdminEmails: new Set(["founder@gumdrup.com"]), appOrigin: "https://gumdrup.com", now: clock };
-  const deps = { repo, settingsDeps, creditsDeps, alertDeps, carePassDeps: { repo: carePassRepo as never, now: clock }, now: clock };
+  const alertDeps = {
+    repo: alertsRepo,
+    whatsapp,
+    emailSender,
+    rootAdminEmails: new Set(["founder@gumdrup.com"]),
+    appOrigin: "https://gumdrup.com",
+    now: clock,
+  };
+  const deps = {
+    repo,
+    settingsDeps,
+    creditsDeps,
+    alertDeps,
+    carePassDeps: { repo: carePassRepo as never, now: clock },
+    now: clock,
+  };
 
   return {
     store,
@@ -204,8 +254,28 @@ function fixture() {
     },
     async paidOrder() {
       // A paid gift with goods + delivery lines: ₦4,500 goods, ₦1,000 concierge (floor), ₦3,000 delivery (4 km).
-      await recordPaymentCredit({ recipientId: "user-zara", storeId, cycleId: pkgId.toHexString(), kind: "goods", amountKobo: 450_000, orderId: "ord-1" }, creditsDeps);
-      await recordPaymentCredit({ recipientId: "user-zara", storeId, cycleId: pkgId.toHexString(), kind: "delivery", amountKobo: 400_000, orderId: "ord-1" }, creditsDeps);
+      await recordPaymentCredit(
+        {
+          recipientId: "user-zara",
+          storeId,
+          cycleId: pkgId.toHexString(),
+          kind: "goods",
+          amountKobo: 450_000,
+          orderId: "ord-1",
+        },
+        creditsDeps,
+      );
+      await recordPaymentCredit(
+        {
+          recipientId: "user-zara",
+          storeId,
+          cycleId: pkgId.toHexString(),
+          kind: "delivery",
+          amountKobo: 400_000,
+          orderId: "ord-1",
+        },
+        creditsDeps,
+      );
       const created = await createPersonalShopperOrderOnSettlement(
         {
           packageId: pkgId.toHexString(),
@@ -224,24 +294,67 @@ function fixture() {
       );
       return created.order!;
     },
-    delivery: () => getBalanceKobo({ recipientId: "user-zara", storeId, kind: "delivery" }, creditsDeps),
+    delivery: () =>
+      getBalanceKobo(
+        { recipientId: "user-zara", storeId, kind: "delivery" },
+        creditsDeps,
+      ),
   };
 }
 
 describe("Personal Shopper pricing and eligibility", () => {
   it("quotes 10% concierge (clamped) and ₦1,500 + ₦500 per started 1.5 km delivery", () => {
     const store = buildActiveStore(STORE);
-    const quote = quoteListDelivery({ settings: DEFAULT_SETTINGS, store, recipientLocation: { lat: 9.1125, lng: STORE.lng }, listTotalKobo: 2_000_000 });
-    expect(quote).toMatchObject({ eligible: true, distanceKm: 4, conciergeFeeKobo: 200_000, conciergeStoreShareKobo: 150_000, deliveryCostKobo: 300_000 });
+    const quote = quoteListDelivery({
+      settings: DEFAULT_SETTINGS,
+      store,
+      recipientLocation: { lat: 9.1125, lng: STORE.lng },
+      listTotalKobo: 2_000_000,
+    });
+    expect(quote).toMatchObject({
+      eligible: true,
+      distanceKm: 4,
+      conciergeFeeKobo: 200_000,
+      conciergeStoreShareKobo: 150_000,
+      deliveryCostKobo: 300_000,
+    });
   });
 
   it("is unavailable without a store, a location, delivery, or within range", () => {
     const store = buildActiveStore(STORE);
-    const near = { lat: 9.1125, lng: STORE.lng };
-    expect(quoteListDelivery({ settings: DEFAULT_SETTINGS, store: null, recipientLocation: near, listTotalKobo: 1 }).reason).toBe("no_store");
-    expect(quoteListDelivery({ settings: DEFAULT_SETTINGS, store, recipientLocation: null, listTotalKobo: 1 }).reason).toBe("no_location");
-    expect(quoteListDelivery({ settings: DEFAULT_SETTINGS, store: { ...store, offersDelivery: false }, recipientLocation: near, listTotalKobo: 1 }).reason).toBe("store_no_delivery");
-    expect(quoteListDelivery({ settings: DEFAULT_SETTINGS, store, recipientLocation: { lat: 9.2, lng: STORE.lng }, listTotalKobo: 1 }).reason).toBe("out_of_delivery_range");
+    const around = { lat: 9.1125, lng: STORE.lng };
+    expect(
+      quoteListDelivery({
+        settings: DEFAULT_SETTINGS,
+        store: null,
+        recipientLocation: around,
+        listTotalKobo: 1,
+      }).reason,
+    ).toBe("no_store");
+    expect(
+      quoteListDelivery({
+        settings: DEFAULT_SETTINGS,
+        store,
+        recipientLocation: null,
+        listTotalKobo: 1,
+      }).reason,
+    ).toBe("no_location");
+    expect(
+      quoteListDelivery({
+        settings: DEFAULT_SETTINGS,
+        store: { ...store, offersDelivery: false },
+        recipientLocation: around,
+        listTotalKobo: 1,
+      }).reason,
+    ).toBe("store_no_delivery");
+    expect(
+      quoteListDelivery({
+        settings: DEFAULT_SETTINGS,
+        store,
+        recipientLocation: { lat: 9.2, lng: STORE.lng },
+        listTotalKobo: 1,
+      }).reason,
+    ).toBe("out_of_delivery_range");
   });
 });
 
@@ -250,17 +363,26 @@ describe("WhatsApp alerts", () => {
     expect(normalizeWhatsAppDigits("+234 801 234 5678")).toBe("2348012345678");
     expect(normalizeWhatsAppDigits("08012345678")).toBe("2348012345678");
     const unconfigured = createMetaWhatsAppSender({ config: null });
-    expect(await unconfigured.send({ toPhone: "08012345678", bodyText: "Test" })).toEqual({
+    expect(
+      await unconfigured.send({ toPhone: "08012345678", bodyText: "Test" }),
+    ).toEqual({
       sent: false,
       provider: "meta_cloud_api",
       reason: "not_configured",
     });
     const calls: Array<{ url: string; init?: RequestInit }> = [];
     const sender = createMetaWhatsAppSender({
-      config: { accessToken: "t", phoneNumberId: "10987654321", apiVersion: "v21.0" },
+      config: {
+        accessToken: "t",
+        phoneNumberId: "10987654321",
+        apiVersion: "v21.0",
+      },
       fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
         calls.push({ url: String(url), init });
-        return new Response(JSON.stringify({ messages: [{ id: "wamid.abc123" }] }), { status: 200 });
+        return new Response(
+          JSON.stringify({ messages: [{ id: "wamid.abc123" }] }),
+          { status: 200 },
+        );
       }) as typeof fetch,
     });
     const res = await sender.send({
@@ -268,10 +390,21 @@ describe("WhatsApp alerts", () => {
       templateName: WHATSAPP_TEMPLATES.newDelivery,
       templateLang: "en",
       bodyText: "Fallback",
-      templateParams: ["H-Medix (Wuse II)", "Gwarinpa", "₦10,500", "https://gumdrup.com/partner/deliveries"],
+      templateParams: [
+        "H-Medix (Wuse II)",
+        "Gwarinpa",
+        "₦10,500",
+        "https://gumdrup.com/partner/deliveries",
+      ],
     });
-    expect(res).toEqual({ sent: true, provider: "meta_cloud_api", messageId: "wamid.abc123" });
-    expect(calls[0]?.url).toBe("https://graph.facebook.com/v21.0/10987654321/messages");
+    expect(res).toEqual({
+      sent: true,
+      provider: "meta_cloud_api",
+      messageId: "wamid.abc123",
+    });
+    expect(calls[0]?.url).toBe(
+      "https://graph.facebook.com/v21.0/10987654321/messages",
+    );
     expect(JSON.parse(String(calls[0]?.init?.body)).to).toBe("2348011112222");
   });
 });
@@ -281,10 +414,16 @@ describe("Personal Shopper partner workflow", () => {
     const f = fixture();
     const order = await f.paidOrder();
     expect(order.status).toBe("awaiting_recipient");
-    expect(await listPartnerDeliveriesForStore(f.storeId, f.deps)).toHaveLength(0);
+    expect(await listPartnerDeliveriesForStore(f.storeId, f.deps)).toHaveLength(
+      0,
+    );
 
     const orderId = order._id!.toHexString();
-    const dispatched = await initiatePersonalShopperDispatch("user-zara", { orderId }, f.deps);
+    const dispatched = await initiatePersonalShopperDispatch(
+      "user-zara",
+      { orderId },
+      f.deps,
+    );
     expect(dispatched.status).toBe("dispatched");
     expect(f.sentWhatsApps.length).toBeGreaterThan(0);
     // ₦4,000 delivery credit spent: ₦1,000 concierge + ₦3,000 delivery; nothing left over.
@@ -300,22 +439,60 @@ describe("Personal Shopper partner workflow", () => {
     expect(before[0]?.deliveryAddress).toBeNull();
 
     f.advanceMs(25 * 60 * 1000);
-    expect(await escalateUnclaimedDeliveries(f.alertDeps)).toEqual({ checkedCount: 1, escalatedCount: 1 });
-    expect(await escalateUnclaimedDeliveries(f.alertDeps)).toEqual({ checkedCount: 0, escalatedCount: 0 });
+    expect(await escalateUnclaimedDeliveries(f.alertDeps)).toEqual({
+      checkedCount: 1,
+      escalatedCount: 1,
+    });
+    expect(await escalateUnclaimedDeliveries(f.alertDeps)).toEqual({
+      checkedCount: 0,
+      escalatedCount: 0,
+    });
 
-    const claimed = await claimPersonalShopperOrder(orderId, f.storeId, "concierge@hmedix.example", f.deps);
-    expect(claimed).toMatchObject({ status: "claimed", recipientPhone: "+2348098765432", availableCreditsKobo: 450_000 });
+    const claimed = await claimPersonalShopperOrder(
+      orderId,
+      f.storeId,
+      "concierge@hmedix.example",
+      f.deps,
+    );
+    expect(claimed).toMatchObject({
+      status: "claimed",
+      recipientPhone: "+2348098765432",
+      availableCreditsKobo: 450_000,
+    });
     expect(claimed.deliveryAddress).toBe("14 3rd Avenue, Maitama, Abuja");
-    await expect(claimPersonalShopperOrder(orderId, f.storeId, "manager@hmedix.example", f.deps)).rejects.toMatchObject({
+    await expect(
+      claimPersonalShopperOrder(
+        orderId,
+        f.storeId,
+        "manager@hmedix.example",
+        f.deps,
+      ),
+    ).rejects.toMatchObject({
       status: 409,
       code: "ALREADY_CLAIMED",
     } satisfies Partial<PersonalShopperError>);
 
-    await advancePersonalShopperOrderStatus({ orderId, nextStatus: "shopping" }, f.storeId, f.deps);
-    const linked = await attachTillRedemptionToDelivery({ orderId, redemptionId: "r-1", tillAmountKobo: 450_000 }, f.storeId, f.deps);
+    await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "shopping" },
+      f.storeId,
+      f.deps,
+    );
+    const linked = await attachTillRedemptionToDelivery(
+      { orderId, redemptionId: "r-1", tillAmountKobo: 450_000 },
+      f.storeId,
+      f.deps,
+    );
     expect(linked.redemptionId).toBe("r-1");
-    await advancePersonalShopperOrderStatus({ orderId, nextStatus: "out_for_delivery" }, f.storeId, f.deps);
-    const delivered = await advancePersonalShopperOrderStatus({ orderId, nextStatus: "delivered" }, f.storeId, f.deps);
+    await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "out_for_delivery" },
+      f.storeId,
+      f.deps,
+    );
+    const delivered = await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "delivered" },
+      f.storeId,
+      f.deps,
+    );
     expect(delivered.status).toBe("delivered");
     expect(delivered).not.toHaveProperty("payoutId");
   });
@@ -334,33 +511,81 @@ describe("Personal Shopper partner workflow", () => {
     const order = await f.paidOrder();
     const orderId = order._id!.toHexString();
     // Leave ₦500 of delivery credit after dispatch.
-    await recordPaymentCredit({ recipientId: "user-zara", storeId: f.storeId, cycleId: f.pkgId, kind: "delivery", amountKobo: 50_000, orderId: "ord-extra" }, f.deps.creditsDeps);
+    await recordPaymentCredit(
+      {
+        recipientId: "user-zara",
+        storeId: f.storeId,
+        cycleId: f.pkgId,
+        kind: "delivery",
+        amountKobo: 50_000,
+        orderId: "ord-extra",
+      },
+      f.deps.creditsDeps,
+    );
     await initiatePersonalShopperDispatch("user-zara", { orderId }, f.deps);
-    await claimPersonalShopperOrder(orderId, f.storeId, "concierge@hmedix.example", f.deps);
-    await advancePersonalShopperOrderStatus({ orderId, nextStatus: "out_for_delivery" }, f.storeId, f.deps);
+    await claimPersonalShopperOrder(
+      orderId,
+      f.storeId,
+      "concierge@hmedix.example",
+      f.deps,
+    );
+    await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "out_for_delivery" },
+      f.storeId,
+      f.deps,
+    );
 
     // Actual fare ₦4,500 vs ₦3,000 delivery cost → ₦1,500 top-up (under the ₦2,000 cap).
     await requestRiderFareAdjustment(
-      { orderId, actualFareKobo: 450_000, receiptPhotoUrl: "https://media.gumdrup.com/r.webp" },
+      {
+        orderId,
+        actualFareKobo: 450_000,
+        receiptPhotoUrl: "https://media.gumdrup.com/r.webp",
+      },
       f.storeId,
       "concierge@hmedix.example",
       f.deps,
     );
     expect(await listPendingRiderAdjustmentsForAdmin(f.deps)).toHaveLength(1);
 
-    const reviewed = await reviewRiderFareAdjustment({ orderId, decision: "approved" }, "founder@gumdrup.com", f.deps);
-    expect(reviewed).toMatchObject({ approvedTopUpKobo: 150_000, creditSpentKobo: 50_000, outstandingKobo: 100_000 });
+    const reviewed = await reviewRiderFareAdjustment(
+      { orderId, decision: "approved" },
+      "founder@gumdrup.com",
+      f.deps,
+    );
+    expect(reviewed).toMatchObject({
+      approvedTopUpKobo: 150_000,
+      creditSpentKobo: 50_000,
+      outstandingKobo: 100_000,
+    });
     expect(await f.delivery()).toBe(0);
 
     const overview = await getRecipientActionsOverview("user-zara", f.deps);
     expect(overview.personalShopperOrders[0]?.riderTopUpDueKobo).toBe(100_000);
 
     // Her split checkout settles: the payment is credited, then spent on the rider fare.
-    await f.repo.setRiderOutstandingReference(orderId, "gd_rider_1", new Date());
-    await recordPaymentCredit({ recipientId: "user-zara", storeId: f.storeId, cycleId: f.pkgId, kind: "delivery", amountKobo: 100_000, orderId: "gd_rider_1" }, f.deps.creditsDeps);
+    await f.repo.setRiderOutstandingReference(
+      orderId,
+      "gd_rider_1",
+      new Date(),
+    );
+    await recordPaymentCredit(
+      {
+        recipientId: "user-zara",
+        storeId: f.storeId,
+        cycleId: f.pkgId,
+        kind: "delivery",
+        amountKobo: 100_000,
+        orderId: "gd_rider_1",
+      },
+      f.deps.creditsDeps,
+    );
     expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(true);
     expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(false);
     expect(await f.delivery()).toBe(0);
-    expect((await getRecipientActionsOverview("user-zara", f.deps)).personalShopperOrders[0]?.riderTopUpDueKobo).toBe(0);
+    expect(
+      (await getRecipientActionsOverview("user-zara", f.deps))
+        .personalShopperOrders[0]?.riderTopUpDueKobo,
+    ).toBe(0);
   });
 });

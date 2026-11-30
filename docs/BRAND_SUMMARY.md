@@ -20,7 +20,7 @@
 
 #### How Gumdrup Works
 
-1. **Curate your basket from nearby partner stores:** Enter your location privately to discover approved partner pharmacies and supermarkets near you. Pick your exact essentials and comforts—with quantities per item (e.g., `2×` pads, `5×` dark chocolate)—and save your private cycle timing.
+1. **Curate your basket from nearby partner stores:** Enter your location privately to discover approved partner pharmacies and supermarkets around you. Pick your exact essentials and comforts—with quantities per item (e.g., `2×` pads, `5×` dark chocolate)—and save your private cycle timing.
 2. **Choose who funds it:** Share one link (`gumdrup.com/yourname`) with friends & family, set aside Care Credits for yourself when a stipend or paycheck lands, or do both—with optional gentle Email & WhatsApp cycle reminders and zero auto-charges.
 3. **Redeem effortlessly with Care Pass (or add Personal Shopper):** 100% of every gifted item subtotal goes straight into her **Gumdrup Care Credits** (₦0 packaging fees, ₦0 delivery fees, 0% commission from partner stores). She walks into any participating partner store and pays at the counter using her **Care Pass** QR code + rotating 4-digit PIN—with full freedom to swap brands if an item is out of stock, top up any remaining balance at the counter, and let unused Care Credits roll automatically into her next cycle. For single-store baskets, she (or a loved one) can optionally add **Personal Shopper & Delivery** so a store concierge shops and delivers her basket straight to her door.
 
