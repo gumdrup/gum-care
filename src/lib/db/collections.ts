@@ -510,6 +510,11 @@ export interface PackageDocument {
   deliveryCoveredByOrderId?: string | null;
   /** Order whose payment covered this package's packaging fee (charged once per package). */
   packagingCoveredByOrderId?: string | null;
+  /**
+   * Baskets she has already used this cycle (Personal Shopper sent, or shopped in store).
+   * They take no more gifts until every basket is closed and the cycle rolls over.
+   */
+  closedBasketIds?: string[];
   /** basketId -> order that claimed Personal Shopper & Delivery for that basket this cycle. */
   personalShopperCoverage?: Record<string, string>;
   /** Timestamp when recipient was emailed/WhatsApp'd that this cycle's basket is ready (idempotent). */

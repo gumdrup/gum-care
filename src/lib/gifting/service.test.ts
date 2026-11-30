@@ -1,3 +1,4 @@
+import { createMemoryBasketClosureStore, closeBasket, closeBasketAfterStoreRedemption } from "@/lib/cycle/basket-closure";
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import { createInMemoryStoreCreditStore, getBalanceKobo } from "@/lib/credits/ledger";
@@ -168,7 +169,14 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     store: giftStore,
     settingsDeps,
     creditsDeps,
-    personalShopperDeps: { repo: psRepo, settingsDeps, creditsDeps, now: clock, alertDeps: silentAlerts },
+    personalShopperDeps: {
+      repo: psRepo,
+      settingsDeps,
+      creditsDeps,
+      now: clock,
+      alertDeps: silentAlerts,
+      basketClosure: createMemoryBasketClosureStore(db),
+    },
     findApprovedStoreProductsByIds: async (ids) => products.filter((p) => ids.includes(p._id!.toHexString())).map(toDto),
     provider,
     now: clock,
@@ -378,6 +386,128 @@ describe("store-bound gift checkout", () => {
   });
 });
 
+describe("a cycle whose basket was already sent to the store", () => {
+  // She sent her Personal Shopper order early ("close cycle early"): the package is locked.
+  function lockFirstPackage(f: ReturnType<typeof makeFixture>) {
+    const pkg = f.db.packages[0]!;
+    Object.assign(pkg, { status: "locked", fulfilmentStatus: "open" });
+    return pkg;
+  }
+
+  it("shows givers her next cycle, with the items available again", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId]);
+    await f.pay(reference);
+    const locked = lockFirstPackage(f);
+
+    const page = await getGiftPage("adaeze", null, f.deps);
+    expect(page.kind).toBe("found");
+    if (page.kind !== "found") return;
+    expect(page.data.nextPackageNotice).toBe(true);
+    expect(page.data.rolloverReason).toBe("cycle_closed");
+    expect(page.data.items.find((i) => i.id === f.padsId)?.state).not.toBe("gifted");
+    const next = f.db.packages.find((p) => p.cycleStartDate > locked.cycleStartDate);
+    expect(next).toBeDefined();
+  });
+
+  it("settles a payment that lands after the basket was sent into her next cycle", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId]);
+    const locked = lockFirstPackage(f);
+    await f.pay(reference);
+
+    const order = f.db.orders.find((o) => o.reference === reference)!;
+    expect(order.status).toBe("paid");
+    expect(order.packageId).not.toBe(locked._id!.toHexString());
+    expect(order.lines[0]?.packageId).toBe(order.packageId);
+    // The money is still her credit at the store.
+    expect(await f.goods()).toBe(1_200_000);
+  });
+});
+
+describe("closing a basket she has used this cycle", () => {
+  it("hides only that basket from givers while her other baskets keep collecting", async () => {
+    const f = makeFixture({ secondBasket: true });
+    await getGiftPage("adaeze", null, f.deps); // creates this cycle's package
+    const pkg = f.db.packages[0]!;
+    const closure = createMemoryBasketClosureStore(f.db);
+
+    const result = await closeBasket({ packageId: pkg._id!.toHexString(), basketId: f.basketAId }, closure, new Date());
+    expect(result).toEqual({ closed: true, cycleLocked: false });
+    expect(pkg.status).toBe("open");
+
+    const page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("page not found");
+    expect(page.data.closedBasketNames).toEqual(["Period care"]);
+    expect(page.data.baskets.map((b) => b.id)).toEqual([f.basketBId]);
+    expect(page.data.nextPackageNotice).toBe(false);
+  });
+
+  it("locks the cycle once every basket is closed, and gifting moves to the next cycle with all baskets open", async () => {
+    const f = makeFixture({ secondBasket: true });
+    await getGiftPage("adaeze", null, f.deps);
+    const pkg = f.db.packages[0]!;
+    const closure = createMemoryBasketClosureStore(f.db);
+    const packageId = pkg._id!.toHexString();
+
+    await closeBasket({ packageId, basketId: f.basketAId }, closure, new Date());
+    const second = await closeBasket({ packageId, basketId: f.basketBId }, closure, new Date());
+    expect(second.cycleLocked).toBe(true);
+    expect(pkg.status).toBe("locked");
+
+    const page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("page not found");
+    expect(page.data.rolloverReason).toBe("cycle_closed");
+    expect(page.data.closedBasketNames).toEqual([]);
+    expect(page.data.baskets.map((b) => b.id).sort()).toEqual([f.basketAId, f.basketBId].sort());
+  });
+
+  it("with a single basket, closing it moves her straight to the next cycle", async () => {
+    const f = makeFixture();
+    await getGiftPage("adaeze", null, f.deps);
+    const pkg = f.db.packages[0]!;
+    const result = await closeBasket(
+      { packageId: pkg._id!.toHexString(), basketId: f.basketAId },
+      createMemoryBasketClosureStore(f.db),
+      new Date(),
+    );
+    expect(result.cycleLocked).toBe(true);
+  });
+
+  it("a gift paid after its basket closed goes to her next cycle; other baskets are unaffected", async () => {
+    const f = makeFixture({ secondBasket: true });
+    const { reference } = await f.giftItems([f.padsId]);
+    const pkg = f.db.packages[0]!;
+    await closeBasket({ packageId: pkg._id!.toHexString(), basketId: f.basketAId }, createMemoryBasketClosureStore(f.db), new Date());
+    await f.pay(reference);
+
+    const order = f.db.orders.find((o) => o.reference === reference)!;
+    expect(order.status).toBe("paid");
+    expect(order.packageId).not.toBe(pkg._id!.toHexString());
+    expect(pkg.status).toBe("open");
+    expect(await f.goods()).toBe(1_200_000);
+  });
+
+  it("shopping in store closes that store's basket only when this cycle's gifts are being used", async () => {
+    const f = makeFixture({ secondBasket: true });
+    const closure = createMemoryBasketClosureStore(f.db);
+    const now = new Date("2026-11-10T10:00:00.000Z");
+
+    // Nothing gifted yet this cycle: spending older credit closes nothing.
+    await getGiftPage("adaeze", null, f.deps);
+    expect(await closeBasketAfterStoreRedemption({ userId: "user-ada", storeId: f.storeId }, closure, now)).toEqual({
+      closedBasketIds: [],
+    });
+
+    const { reference } = await f.giftItems([f.padsId]);
+    await f.pay(reference);
+    expect(await closeBasketAfterStoreRedemption({ userId: "user-ada", storeId: f.storeId }, closure, now)).toEqual({
+      closedBasketIds: [f.basketAId],
+    });
+    expect(f.db.packages[0]!.status).toBe("open"); // the Glow basket is still collecting
+  });
+});
+
 describe("multiple baskets", () => {
   it("shows every basket in priority order with its own store, items and progress, defaulting to the first not fully funded", async () => {
     const f = makeFixture({ secondBasket: true });
@@ -568,6 +698,10 @@ describe("delivery in the same checkout", () => {
     expect(await f.delivery()).toBe(100_000);
     // Delivery credit never paid for goods.
     expect(await f.goods()).toBe(2_000_000);
+    // Sending it to the store closes this basket; her only basket, so the cycle locks too.
+    const pkg = f.db.packages.find((p) => p._id!.toHexString() === dispatched.packageId)!;
+    expect(pkg.closedBasketIds).toEqual([f.basketAId]);
+    expect(pkg.status).toBe("locked");
   });
 
   it("a shortfall at dispatch triggers a split checkout (100% delivery to the store), then dispatches on payment", async () => {

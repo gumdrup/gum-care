@@ -19,6 +19,7 @@ import type {
   RefundDueDocument,
 } from "@/lib/db/collections";
 import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
+import { isBasketClosed } from "@/lib/cycle/basket-closure";
 import { checkSplitPayment, estimateProviderFeesKobo, isSplitConfirmed } from "@/lib/payments/split-guard";
 import type { RootAlertSender } from "@/lib/notifications/root-alerts";
 import { formatKobo } from "@/lib/money";
@@ -202,9 +203,11 @@ interface GiftContext {
   packageId: string;
   schedule: CycleSchedule;
   rolledForward: boolean;
-  rolloverReason: "cycle_filled" | "cutoff_passed" | null;
+  rolloverReason: "cycle_filled" | "cutoff_passed" | "cycle_closed" | null;
   /** Her open baskets in priority order. Closed baskets are hidden from givers. */
   baskets: BasketContext[];
+  /** Baskets she already used this cycle: hidden from givers until the cycle rolls over. */
+  closedThisCycle: string[];
   /** Union of every basket's items, keyed by product id (a product belongs to one basket). */
   catalogue: Map<string, ListEntry>;
   listedProductIds: string[];
@@ -220,6 +223,33 @@ async function loadStoreProducts(ids: string[], deps: GiftingDeps): Promise<Stor
   if (deps.findApprovedStoreProductsByIds) return deps.findApprovedStoreProductsByIds(ids);
   if (deps.store) return [];
   return findApprovedStoreProductsByIds(ids);
+}
+
+/**
+ * Whether a package still takes gifts. Once her Personal Shopper order is sent to the
+ * store early (or the package is otherwise locked for fulfilment), this cycle is done:
+ * new gifts go to her next cycle.
+ */
+export function isPackageCollecting(pkg: Pick<PackageDocument, "status" | "fulfilmentStatus">): boolean {
+  return pkg.status === "open" && (pkg.fulfilmentStatus === undefined || pkg.fulfilmentStatus === "collecting");
+}
+
+/** The first package from `schedule` onwards that still takes gifts. */
+async function firstCollectingPackage(
+  store: GiftStore,
+  profile: ReadyProfile,
+  settings: AppSettings,
+  schedule: CycleSchedule,
+  now: Date,
+): Promise<{ pkg: PackageDocument; schedule: CycleSchedule; skipped: boolean }> {
+  let pkg = await upsertTargetPackage(store, profile, schedule, now);
+  let skipped = false;
+  for (let i = 0; i < 12 && !isPackageCollecting(pkg); i += 1) {
+    schedule = resolveTargetSchedule({ profile, settings, now, afterCycleStart: schedule.predictedPeriodStart }).schedule;
+    pkg = await upsertTargetPackage(store, profile, schedule, now);
+    skipped = true;
+  }
+  return { pkg, schedule, skipped };
 }
 
 async function upsertTargetPackage(store: GiftStore, profile: ReadyProfile, schedule: CycleSchedule, now: Date): Promise<PackageDocument> {
@@ -273,15 +303,26 @@ async function loadContext(
   let schedule = target.schedule;
   let rolledForward = target.rolledForward;
   let rolloverReason: GiftContext["rolloverReason"] = rolledForward ? "cutoff_passed" : null;
-  let pkg = await upsertTargetPackage(store, readyProfile, schedule, now);
+  const collecting = await firstCollectingPackage(store, readyProfile, settings, schedule, now);
+  let pkg = collecting.pkg;
+  if (collecting.skipped) {
+    schedule = collecting.schedule;
+    rolledForward = true;
+    rolloverReason = "cycle_closed";
+  }
+
+  // A basket she already used this cycle takes no gifts until her other baskets are done.
+  const closedIds = new Set(pkg.closedBasketIds ?? []);
+  const closedThisCycle = openBaskets.filter((b) => closedIds.has(b._id!.toHexString())).map((b) => b.name);
+  const giftableBaskets = openBaskets.filter((b) => !closedIds.has(b._id!.toHexString()));
 
   const [products, stores] = await Promise.all([
     loadStoreProducts((wishlist?.items ?? []).map((i) => i.productId), deps),
-    Promise.all(openBaskets.map((b) => store.findPartnerStore(b.storeId!))),
+    Promise.all(giftableBaskets.map((b) => store.findPartnerStore(b.storeId!))),
   ]);
   const productById = new Map(products.map((p) => [p.id, p]));
 
-  const baskets: BasketContext[] = openBaskets.map((basket, index) => {
+  const baskets: BasketContext[] = giftableBaskets.map((basket, index) => {
     const basketId = basket._id!.toHexString();
     const catalogue = new Map<string, ListEntry>();
     const listedProductIds: string[] = [];
@@ -316,8 +357,9 @@ async function loadContext(
     const slotById = new Map(slots.map((slot) => [slot.productId, slot]));
     if (listedProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
       const next = resolveTargetSchedule({ profile: readyProfile, settings, now, afterCycleStart: schedule.predictedPeriodStart });
-      schedule = next.schedule;
-      pkg = await upsertTargetPackage(store, readyProfile, schedule, now);
+      const nextCollecting = await firstCollectingPackage(store, readyProfile, settings, next.schedule, now);
+      schedule = nextCollecting.schedule;
+      pkg = nextCollecting.pkg;
       await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
       rolledForward = true;
       rolloverReason = "cycle_filled";
@@ -335,6 +377,7 @@ async function loadContext(
       rolledForward,
       rolloverReason,
       baskets,
+      closedThisCycle,
       catalogue,
       listedProductIds,
     },
@@ -419,9 +462,11 @@ export interface GiftPageData {
   shipDate: string;
   giftingCutoffDate: string;
   nextPackageNotice: boolean;
-  rolloverReason?: "cycle_filled" | "cutoff_passed" | null;
+  rolloverReason?: "cycle_filled" | "cutoff_passed" | "cycle_closed" | null;
   /** Her baskets in priority order. */
   baskets: GiftPageBasket[];
+  /** Names of baskets she already used this cycle; they reopen next cycle. */
+  closedBasketNames: string[];
   overallProgressPercent: number;
   /** First basket not fully funded (the highlighted default). */
   defaultBasketId: string | null;
@@ -610,6 +655,7 @@ async function buildPageData(
     giftingCutoffDate: ctx.schedule.giftingCutoffDate,
     nextPackageNotice: ctx.rolledForward,
     rolloverReason: ctx.rolloverReason,
+    closedBasketNames: ctx.closedThisCycle,
     baskets: pageBaskets.map(({ deliveryStoreShareKobo: _omit, ...rest }) => rest),
     overallProgressPercent: percent(overallFunded, overallTotal),
     defaultBasketId,
@@ -1265,26 +1311,24 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
   const store = storeOf(deps);
   const now = clock(deps);
 
-  // A payment that lands after the cutoff goes into her next package automatically.
+  // A payment that lands after the cutoff, or after this cycle's basket was already sent
+  // to the store, goes into her next package automatically.
   let targetPackageId = order.packageId;
   let targetCycleStartDate = "";
   const original = await store.findPackageById(order.packageId);
   if (original) targetCycleStartDate = original.cycleStartDate;
-  if (original && lagosDate(now) > original.giftingCutoffDate) {
+  const basketDone = original ? !isPackageCollecting(original) || isBasketClosed(original, order.basketId) : false;
+  if (original && (lagosDate(now) > original.giftingCutoffDate || basketDone)) {
     const profile = await store.findProfileByUserId(order.ownerUserId);
     if (profile && isReadyForOwner(profile)) {
       const settings = await getSettings(deps.settingsDeps);
-      const { schedule } = resolveTargetSchedule({ profile, settings, now });
-      const next = await store.upsertPackage({
-        userId: profile.userId,
-        cycleStartDate: schedule.predictedPeriodStart,
-        shipDate: schedule.shipDate,
-        giftingCutoffDate: schedule.giftingCutoffDate,
-        city: profile.city,
-        citySlug: profile.citySlug,
-        zone: profile.zone,
+      const { schedule } = resolveTargetSchedule({
+        profile,
+        settings,
         now,
+        afterCycleStart: basketDone ? original.cycleStartDate : undefined,
       });
+      const next = (await firstCollectingPackage(store, profile, settings, schedule, now)).pkg;
       targetPackageId = packageIdOf(next);
       targetCycleStartDate = next.cycleStartDate;
     }

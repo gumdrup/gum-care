@@ -429,7 +429,17 @@ export function GiftPageClient({
               <p className={styles.noticeBanner} role="status">
                 {data.rolloverReason === "cycle_filled"
                   ? `This cycle's basket is already filled — your gift will roll over to ${data.displayName}'s next cycle.`
-                  : `This cycle's gifting window has closed — your gift will roll over to ${data.displayName}'s next cycle.`}
+                  : data.rolloverReason === "cycle_closed"
+                    ? `${data.displayName} has used all her baskets this cycle — your gift goes to her next cycle.`
+                    : `This cycle's gifting window has closed — your gift will roll over to ${data.displayName}'s next cycle.`}
+              </p>
+            )}
+
+            {data.closedBasketNames.length > 0 && (
+              <p className={styles.noticeBanner} role="status">
+                {data.displayName} has already used her {data.closedBasketNames.join(" and ")}{" "}
+                {data.closedBasketNames.length === 1 ? "basket" : "baskets"} this cycle.{" "}
+                {data.closedBasketNames.length === 1 ? "It reopens" : "They reopen"} when her other baskets are done.
               </p>
             )}
 

@@ -424,7 +424,7 @@ function DeliveryOrderCard({
                       />
                       <span>
                         <strong>
-                          Close this cycle early &amp; deliver what&apos;s funded
+                          Close this basket early &amp; deliver what&apos;s funded
                         </strong>
                         <span className={styles.reminderSub}>
                           {overview.giftedItemCount} of {overview.listedItemCount}{" "}
@@ -432,8 +432,8 @@ function DeliveryOrderCard({
                           {overview.giftingCutoffDate
                             ? ` (cutoff ${overview.giftingCutoffDate})`
                             : ""}
-                          . Closing early moves any later gifts to your next
-                          cycle.
+                          . This basket then takes no more gifts until your other
+                          baskets are done too; then they all reopen for your next cycle.
                         </span>
                       </span>
                     </label>

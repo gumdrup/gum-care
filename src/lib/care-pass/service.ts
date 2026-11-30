@@ -19,6 +19,11 @@ import {
   rollOverToCycle,
   type StoreCreditDeps,
 } from "@/lib/credits/ledger";
+import {
+  closeBasketAfterStoreRedemption,
+  createMongoBasketClosureStore,
+  type BasketClosureStore,
+} from "@/lib/cycle/basket-closure";
 import { getStoreAppUrl } from "@/lib/env";
 import { formatStoreDisplayName } from "@/lib/stores/service";
 
@@ -160,6 +165,8 @@ export interface CarePassRepository {
 
 export interface CarePassDeps {
   repo?: CarePassRepository;
+  /** Per-basket closing. Defaults to Mongo unless a test repo is injected. */
+  basketClosure?: BasketClosureStore;
   creditsDeps?: StoreCreditDeps;
   now?: () => Date;
   randomPin?: () => string;
@@ -962,6 +969,19 @@ export async function verifyRedemptionPin(
       throw new CarePassError(409, "INSUFFICIENT_CREDITS", "Her credit changed. Please enter the till total again.");
     }
     throw error;
+  }
+
+  // Shopping with this cycle's gifts uses up her basket at this store: it takes no more
+  // gifts until her other baskets are done too. Never blocks the completed redemption.
+  const closure = deps.basketClosure ?? (deps.repo ? null : createMongoBasketClosureStore());
+  if (closure) {
+    try {
+      await closeBasketAfterStoreRedemption({ userId: completed.ownerUserId, storeId: completed.storeId }, closure, now);
+    } catch (error) {
+      void import("@/lib/observability/telemetry").then(({ reportMonitoredError }) =>
+        reportMonitoredError("care_pass.close_basket_failed", error, { storeId: completed.storeId }),
+      );
+    }
   }
 
   return {

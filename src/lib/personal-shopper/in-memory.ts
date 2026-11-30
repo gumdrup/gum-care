@@ -109,12 +109,6 @@ export function createMemoryPersonalShopperRepository(
       Object.assign(o, { pendingShortfall: { ...pendingShortfall }, updatedAt: now });
       return copy(o);
     },
-    async markPackageClosedIfCollecting(packageId, now) {
-      const p = db.packages.find((x) => x._id?.toHexString() === packageId);
-      if (p && (!p.fulfilmentStatus || p.fulfilmentStatus === "collecting")) {
-        Object.assign(p, { fulfilmentStatus: "open", status: "locked", openedAt: now, updatedAt: now });
-      }
-    },
     async findProfileByUserId(userId) {
       return db.profiles.find((p) => p.userId === userId) ?? null;
     },

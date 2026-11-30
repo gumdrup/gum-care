@@ -1,5 +1,6 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
+import { closeBasket, createMongoBasketClosureStore, type BasketClosureStore } from "@/lib/cycle/basket-closure";
 import { getOrCreateCarePass, type CarePassDeps } from "@/lib/care-pass/service";
 import {
   InsufficientCreditError,
@@ -283,7 +284,6 @@ export interface PersonalShopperRepository {
     pendingShortfall: PersonalShopperPendingShortfall;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  markPackageClosedIfCollecting(packageId: string, now: Date): Promise<void>;
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
   findWishlistByUserId(userId: string): Promise<WishlistDocument | null>;
   findActivePackageByUserId(userId: string): Promise<PackageDocument | null>;
@@ -294,6 +294,8 @@ export interface PersonalShopperRepository {
 
 export interface PersonalShopperDeps {
   repo?: PersonalShopperRepository;
+  /** Per-basket closing. Defaults to Mongo unless a test repo is injected. */
+  basketClosure?: BasketClosureStore;
   settingsDeps?: SettingsServiceDeps;
   creditsDeps?: StoreCreditDeps;
   carePassDeps?: CarePassDeps;
@@ -467,18 +469,6 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
         { _id: new ObjectId(id), ownerUserId, status: "awaiting_recipient" },
         { $set: { pendingShortfall, updatedAt: now } },
         { returnDocument: "after" },
-      );
-    },
-
-    async markPackageClosedIfCollecting(packageId, now) {
-      if (!ObjectId.isValid(packageId)) return;
-      const db = await getDb();
-      await getCollections(db).packages.updateOne(
-        {
-          _id: new ObjectId(packageId),
-          $or: [{ fulfilmentStatus: "collecting" }, { fulfilmentStatus: { $exists: false } }],
-        },
-        { $set: { fulfilmentStatus: "open", status: "locked", openedAt: now, updatedAt: now } },
       );
     },
 
@@ -1519,7 +1509,12 @@ async function finishDispatch(
       deps.creditsDeps,
     );
   }
-  if (resolved.closeCycleEarly) await repo.markPackageClosedIfCollecting(resolved.order.packageId, now);
+  // Sending a basket to the store closes that basket for this cycle. The cycle itself only
+  // locks once all her baskets are closed (or straight away if this is her only one).
+  const closure = deps.basketClosure ?? (deps.repo ? null : createMongoBasketClosureStore());
+  if (closure) {
+    await closeBasket({ packageId: resolved.order.packageId, basketId: resolved.order.basketId }, closure, now);
+  }
 
   const updated = await repo.dispatchToStoreAtomically({
     id: orderId,
