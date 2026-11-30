@@ -97,7 +97,7 @@ export function GuestOnboardingFlow({
   // Step 4: Cycle & restock interval
   const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
   const [cycleLengthDays, setCycleLengthDays] = useState("28");
-  const [restockIntervalCycles, setRestockIntervalCycles] = useState<1 | 2 | 3>(
+  const [restockIntervalCycles, setRestockIntervalCycles] = useState<1 | 2>(
     1,
   );
 
@@ -1063,7 +1063,7 @@ export function GuestOnboardingFlow({
             <div className={styles.field}>
               <span className={styles.label}>How often do you restock?</span>
               <div
-                className={styles.fundingGrid}
+                className={`${styles.fundingGrid} ${styles.twoOptionGrid}`}
                 role="radiogroup"
                 aria-label="Restock frequency"
               >
@@ -1078,11 +1078,6 @@ export function GuestOnboardingFlow({
                       value: 2,
                       title: "Every 2 cycles",
                       desc: "Stock up every ~2 months.",
-                    },
-                    {
-                      value: 3,
-                      title: "Every 3 cycles",
-                      desc: "Bulk restock every ~3 months.",
                     },
                   ] as const
                 ).map((opt) => {

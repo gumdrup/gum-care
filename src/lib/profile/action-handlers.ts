@@ -90,7 +90,7 @@ export async function runSaveCycleAction(
   input: {
     lastPeriodStartDate: string;
     cycleLengthDays: number;
-    restockIntervalCycles?: 1 | 2 | 3;
+    restockIntervalCycles?: 1 | 2;
   },
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult> {
@@ -180,7 +180,7 @@ export interface OnboardingDraftPayload {
   location?: RecipientLocationRecord | null;
   lastPeriodStartDate: string;
   cycleLengthDays: number;
-  restockIntervalCycles?: 1 | 2 | 3;
+  restockIntervalCycles?: 1 | 2;
   productIds: string[];
   wishlistItems?: Array<{
     productId: string;

@@ -128,7 +128,8 @@ export interface RecipientLocationRecord {
 export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 
 export type BasketFundingMode = "me" | "friends_family" | "both";
-export type RestockIntervalCycles = 1 | 2 | 3;
+/** Restock every 1 or 2 cycles. Stored 3s from before the limit are read as 2. */
+export type RestockIntervalCycles = 1 | 2;
 
 export interface WhatsAppVerificationChallenge {
   pendingPhone: string;

@@ -168,9 +168,9 @@ export function isProfileReadyForDelivery(
   );
 }
 
+/** 1 or 2 cycles; anything from 2 up (including a legacy 3) is 2. */
 export function normalizeRestockInterval(raw?: number | null): RestockIntervalCycles {
-  if (raw === 2 || raw === 3) return raw;
-  return 1;
+  return typeof raw === "number" && raw >= 2 ? 2 : 1;
 }
 
 export function isWhatsAppConfirmed(

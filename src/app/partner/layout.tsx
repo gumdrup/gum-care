@@ -15,7 +15,7 @@ export default async function PartnerLayout({
 }: {
   children: ReactNode;
 }) {
-  const staff = await resolvePartnerPageStaff({ callbackPath: "/partner" });
+  const staff = await resolvePartnerPageStaff({ callbackPath: "/partner/redeem" });
 
   if (!staff) {
     // An invited store's manager can sign in before the store is active, but only to finish setup.

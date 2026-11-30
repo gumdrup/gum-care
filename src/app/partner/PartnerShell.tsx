@@ -22,7 +22,8 @@ function getPartnerRoutes(isManager: boolean): PartnerRouteMeta[] {
   return [
     {
       key: "redeem",
-      href: "/partner",
+      // Plain /partner redirects to the partner pitch (next.config.ts).
+      href: "/partner/redeem",
       label: "Cashier Redeem",
       title: "Cashier Redemption",
       subtitle: "Scan a Care Pass, enter the till total, and verify her 4-digit PIN.",
@@ -128,9 +129,7 @@ export function PartnerShell({
 
   const routes = getPartnerRoutes(isManager);
   const cleanPath = pathname.replace(/\/+$/, "") || "/partner";
-  const activeRoute =
-    routes.find((r) => r.href !== "/partner" && cleanPath.startsWith(r.href)) ??
-    routes[0]!;
+  const activeRoute = routes.find((r) => cleanPath.startsWith(r.href)) ?? routes[0]!;
 
   useEffect(() => {
     setUnclaimedCount(initialUnclaimedCount);
@@ -244,7 +243,7 @@ export function PartnerShell({
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
         </button>
-        <Link href="/partner" className={styles.brandLockup}>
+        <Link href="/partner/redeem" className={styles.brandLockup}>
           <Image
             src="/brand/logo-mark-sm.png"
             alt="Gumdrup"
@@ -279,7 +278,7 @@ export function PartnerShell({
           aria-label="Partner portal navigation"
         >
           <div className={styles.sidebarHeader}>
-            <Link href="/partner" className={styles.brandLockup}>
+            <Link href="/partner/redeem" className={styles.brandLockup}>
               <Image
                 src="/brand/logo-mark-sm.png"
                 alt="Gumdrup"

@@ -14,9 +14,9 @@ export default async function PartnerCreditPage({
   const rawStoreId = Array.isArray(params.storeId) ? params.storeId[0] : params.storeId;
   const staff = await resolvePartnerPageStaff({ callbackPath: "/partner/credit", requestedStoreId: rawStoreId });
   if (!staff) return null;
-  if (!staff.isManager) redirect("/partner");
+  if (!staff.isManager) redirect("/partner/redeem");
 
   const ledger = await getPartnerStoreLedger(staff.activeStore.id);
-  if (!ledger) redirect("/partner");
+  if (!ledger) redirect("/partner/redeem");
   return <PartnerCreditClient ledger={ledger} />;
 }

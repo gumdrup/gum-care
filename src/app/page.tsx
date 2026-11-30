@@ -222,7 +222,7 @@ export default async function HomePage() {
                   </Link>
                 )}
                 {isPartnerStaff && (
-                  <Link href="/partner" className={styles.navLink}>
+                  <Link href="/partner/redeem" className={styles.navLink}>
                     Partner portal
                   </Link>
                 )}

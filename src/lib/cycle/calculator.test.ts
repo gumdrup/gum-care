@@ -137,7 +137,7 @@ describe("calculateCycleSchedule (pure cycle function)", () => {
     });
   });
 
-  it("supports 2-cycle and 3-cycle restock intervals", () => {
+  it("supports a 2-cycle restock interval, and reads a legacy 3 as 2", () => {
     // 2026-11-01 + (28 * 2 = 56 days) = 2026-12-27 -> 2 days before = 2026-12-25
     const biMonthly = calculateCareCycleWindow({
       lastPeriodStartDate: "2026-11-01",
@@ -151,17 +151,17 @@ describe("calculateCycleSchedule (pure cycle function)", () => {
       giftingCutoffDate: "2026-12-25",
     });
 
-    // 2026-11-01 + (30 * 3 = 90 days) = 2027-01-30 -> 2 days before = 2027-01-28
-    const quarterly = calculateCareCycleWindow({
+    // Legacy 3 is capped at 2: 2026-11-01 + (30 * 2 = 60 days) = 2026-12-31 -> 2 days before = 2026-12-29
+    const legacyThree = calculateCareCycleWindow({
       lastPeriodStartDate: "2026-11-01",
       cycleLengthDays: 30,
       restockIntervalCycles: 3,
       giftingCutoffDaysBeforePeriod: 2,
     });
-    expect(quarterly).toEqual({
-      predictedPeriodStart: "2027-01-30",
-      shipDate: "2027-01-28",
-      giftingCutoffDate: "2027-01-28",
+    expect(legacyThree).toEqual({
+      predictedPeriodStart: "2026-12-31",
+      shipDate: "2026-12-29",
+      giftingCutoffDate: "2026-12-29",
     });
   });
 });

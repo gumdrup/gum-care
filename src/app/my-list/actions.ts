@@ -53,7 +53,7 @@ export async function claimUsernameAction(username: string) {
 export async function saveCycleAction(input: {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
-  restockIntervalCycles?: 1 | 2 | 3;
+  restockIntervalCycles?: 1 | 2;
 }) {
   return runSaveCycleAction(input);
 }

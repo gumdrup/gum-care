@@ -1,11 +1,9 @@
-import { redirect } from "next/navigation";
+import PartnerPortalPage from "../page";
 
-export default async function PartnerRedeemRedirect({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const params = await searchParams;
-  const rawPass = Array.isArray(params.pass) ? params.pass[0] : params.pass;
-  redirect(rawPass ? `/partner?pass=${encodeURIComponent(rawPass)}` : "/partner");
-}
+/**
+ * The cashier screen. Plain /partner now redirects to /partner-with-us for
+ * marketing links (see next.config.ts), so the portal links here instead.
+ */
+export const dynamic = "force-dynamic";
+
+export default PartnerPortalPage;

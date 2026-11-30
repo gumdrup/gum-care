@@ -10,11 +10,17 @@ export const isoDateSchema = z
     message: "Enter a valid calendar date.",
   });
 
+/**
+ * Restock every 1 or 2 cycles. Shorter windows keep shelf prices close to what
+ * was quoted and build the habit faster. A legacy 3 (from before this limit) is
+ * read as 2 rather than rejected, so older profiles and drafts keep working.
+ */
 export const restockIntervalSchema = z
   .number({ invalid_type_error: "Restock interval must be a number." })
-  .int("Restock interval must be 1, 2, or 3 cycles.")
+  .int("Restock interval must be 1 or 2 cycles.")
   .min(1, "Restock interval must be at least 1 cycle.")
-  .max(3, "Restock interval cannot exceed 3 cycles.");
+  .max(3, "Restock interval must be 1 or 2 cycles.")
+  .transform((value) => (value >= 2 ? 2 : 1));
 
 export const cycleInputSchema = z.object({
   lastPeriodStartDate: isoDateSchema,
@@ -29,7 +35,7 @@ export const cycleInputSchema = z.object({
 export interface CycleScheduleInput {
   lastPeriodStartDate: string;
   cycleLengthDays: number;
-  /** Number of cycles per restock window (1 = monthly, 2 = bi-monthly, 3 = quarterly). */
+  /** Number of cycles per restock window (1 = monthly, 2 = bi-monthly; a legacy 3 counts as 2). */
   restockIntervalCycles?: number;
   /**
    * Care Credits model: days before predicted period start when gifting closes

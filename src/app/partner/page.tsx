@@ -32,7 +32,7 @@ export default async function PartnerPortalPage({
 
   const callbackPath = rawPass
     ? `/partner?pass=${encodeURIComponent(rawPass)}`
-    : "/partner";
+    : "/partner/redeem";
   const staff = await resolvePartnerPageStaff({
     callbackPath,
     requestedStoreId: rawStoreId,
