@@ -74,6 +74,9 @@ export function TillSpendApproval({ orderId, storeName, spend, setError, setSucc
     );
   }
 
+  // Receipts can be a photo or a PDF downloaded from the store's POS.
+  const isPdf = /\.pdf($|[?#])/i.test(spend.receiptPhotoUrl);
+
   return (
     <div className={styles.tillSpendCard} role="group" aria-label={`Approve ${amount} at ${storeName}`}>
       <div className={styles.tillSpendHead}>
@@ -82,17 +85,28 @@ export function TillSpendApproval({ orderId, storeName, spend, setError, setSucc
           target="_blank"
           rel="noopener noreferrer"
           className={styles.tillSpendReceiptLink}
-          aria-label="Open the till receipt photo"
+          aria-label={isPdf ? "Open the till receipt (PDF)" : "Open the till receipt photo"}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={spend.receiptPhotoUrl} alt="Till receipt" className={styles.tillSpendReceipt} />
+          {isPdf ? (
+            <span className={`${styles.tillSpendReceipt} ${styles.tillSpendReceiptPdf}`} aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <path d="M14 2v6h6" />
+                <path d="M8 13h8M8 17h5" />
+              </svg>
+              <span>PDF</span>
+            </span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={spend.receiptPhotoUrl} alt="Till receipt" className={styles.tillSpendReceipt} />
+          )}
         </a>
         <div className={styles.tillSpendText}>
           <strong>
             {storeName} used {amount} of your credit
           </strong>
           <span className={styles.hint}>
-            Check the till receipt (tap to enlarge). Approving takes {amount} from your credit at {storeName}, just
+            Check the till receipt ({isPdf ? "tap to open the PDF" : "tap to enlarge"}). Approving takes {amount} from your credit at {storeName}, just
             like paying at the till.
           </span>
         </div>

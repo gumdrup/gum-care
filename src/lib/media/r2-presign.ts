@@ -10,9 +10,12 @@ const MIME_TO_EXT = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  // Receipts only: many POS / inventory systems download receipts as PDFs.
+  "application/pdf": "pdf",
 } as const;
 
-export type AllowedCatalogueMimeType = keyof typeof MIME_TO_EXT;
+export type AllowedUploadMimeType = keyof typeof MIME_TO_EXT;
+export type AllowedCatalogueMimeType = Exclude<AllowedUploadMimeType, "application/pdf">;
 
 export const catalogueUploadRequestSchema = z.object({
   contentType: z.enum(["image/jpeg", "image/png", "image/webp"], {
@@ -28,6 +31,20 @@ export const catalogueUploadRequestSchema = z.object({
       CATALOGUE_IMAGE_MAX_BYTES,
       "Product image must be 5 MB or smaller.",
     ),
+});
+
+/** Till and rider receipts: a photo, or the PDF a POS / inventory system downloads. */
+export const receiptUploadRequestSchema = z.object({
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp", "application/pdf"], {
+    errorMap: () => ({
+      message: "Receipt must be a photo (JPG, PNG or WebP) or a PDF.",
+    }),
+  }),
+  sizeBytes: z
+    .number({ invalid_type_error: "File size must be a number." })
+    .int("File size must be an integer byte count.")
+    .min(1, "Receipt file cannot be empty.")
+    .max(CATALOGUE_IMAGE_MAX_BYTES, "Receipt must be 5 MB or smaller."),
 });
 
 export class PresignUploadError extends Error {
@@ -52,7 +69,7 @@ export interface SignedUploadResult {
 export interface PresignSigner {
   signPutObject(params: {
     key: string;
-    contentType: AllowedCatalogueMimeType;
+    contentType: AllowedUploadMimeType;
     sizeBytes: number;
     expiresInSeconds: number;
   }): Promise<{ uploadUrl: string; publicUrl: string }>;
@@ -136,7 +153,7 @@ async function createPrefixedImageUploadUrl(
   rawInput: unknown,
   deps: { signer?: PresignSigner; randomId?: () => string } = {},
 ): Promise<SignedUploadResult> {
-  const parsed = catalogueUploadRequestSchema.parse(rawInput);
+  const parsed = (prefix === "receipts" ? receiptUploadRequestSchema : catalogueUploadRequestSchema).parse(rawInput);
   const ext = MIME_TO_EXT[parsed.contentType];
   const id = (deps.randomId ?? (() => crypto.randomBytes(12).toString("hex")))();
   const key = `${prefix}/${id}.${ext}`;
