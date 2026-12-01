@@ -12,6 +12,8 @@ export interface GiverReminderWhatsAppPayload {
   giftingCutoffDate: string;
   streakMessage: string | null;
   fillBasketUrl: string;
+  /** Signed cancel token: the "Stop reminders" button opens /reminders/cancel?token=… */
+  cancelToken: string;
 }
 
 export interface SelfBuyReminderWhatsAppPayload {
@@ -20,6 +22,8 @@ export interface SelfBuyReminderWhatsAppPayload {
   giftingCutoffDate: string;
   unpaidItemCount: number;
   selfBuyUrl: string;
+  /** Signed cancel token for the "Stop reminders" button. */
+  cancelToken: string;
 }
 
 export interface WhatsAppReminderChannel {
@@ -48,11 +52,13 @@ function formatReadableDate(isoDate: string): string {
  * Meta WhatsApp Cloud API channel for cycle reminders (Phase Delta).
  *
  * Uses two code-registered templates from `WHATSAPP_TEMPLATES`:
- * - `gumdrup_giver_cycle_reminder` (4 body variables):
+ * Both reminders also send a "Stop reminders" URL button (index 0) whose parameter is the
+ * signed cancel token (see docs/WHATSAPP_TEMPLATES.md).
+ *
+ * - `gumdrup_giver_cycle_reminder` (3 body variables, Utility wording):
  *     {{1}} = recipientDisplayName
  *     {{2}} = giftingCutoffDate (e.g. "22 Nov 2026")
- *     {{3}} = streak or cycle context line
- *     {{4}} = fillBasketUrl
+ *     {{3}} = fillBasketUrl
  *
  * - `gumdrup_owner_cycle_reminder` (4 body variables):
  *     {{1}} = ownerDisplayName
@@ -81,26 +87,20 @@ export function createWhatsAppReminderChannel(options?: {
 
     async sendGiverReminder(payload) {
       const cutoffLabel = formatReadableDate(payload.giftingCutoffDate);
-      const streakLine =
-        payload.streakMessage?.trim() ||
-        `${payload.recipientDisplayName}'s care basket is open for this cycle`;
-
+      // Utility wording: the reminder they asked for, stated as facts. No streak or
+      // "cover her basket" nudge, which Meta classes as Marketing (the email keeps the streak).
       const bodyText = [
-        `Hi! ${payload.recipientDisplayName}'s Gumdrup care basket is open (gifting closes ${cutoffLabel}).`,
-        streakLine,
-        `Tap to fill her basket: ${payload.fillBasketUrl}`,
+        `Hi, this is the reminder you asked for when you gifted ${payload.recipientDisplayName} on Gumdrup. Her basket for her next restock is open until ${cutoffLabel}.`,
+        `View her basket at ${payload.fillBasketUrl} before gifting closes.`,
       ].join("\n\n");
 
       return sender.send({
         toPhone: payload.toPhone,
         bodyText,
         templateName: WHATSAPP_TEMPLATES.giverCycleReminder,
-        templateParams: [
-          payload.recipientDisplayName,
-          cutoffLabel,
-          streakLine,
-          payload.fillBasketUrl,
-        ],
+        templateParams: [payload.recipientDisplayName, cutoffLabel, payload.fillBasketUrl],
+        // "Stop reminders" URL button: base https://gumdrup.com/reminders/cancel?token={{1}}
+        templateButtons: [{ index: 0, subType: "url", text: payload.cancelToken }],
       });
     },
 
@@ -111,9 +111,10 @@ export function createWhatsAppReminderChannel(options?: {
           ? "1 item"
           : `${payload.unpaidItemCount} items`;
 
+      // Utility wording: the reminder she turned on, stated as facts, no call to pay.
       const bodyText = [
-        `Hi ${payload.ownerDisplayName}, your Gumdrup care basket still has ${itemLabel} uncovered before ${cutoffLabel}.`,
-        `Set aside Care Credits for yourself anytime (never auto-charged): ${payload.selfBuyUrl}`,
+        `Hi ${payload.ownerDisplayName}, this is the reminder you turned on. Your Gumdrup basket has ${itemLabel} uncovered, and gifting closes on ${cutoffLabel}.`,
+        `Review your basket at ${payload.selfBuyUrl} before gifting closes.`,
       ].join("\n\n");
 
       return sender.send({
@@ -126,6 +127,8 @@ export function createWhatsAppReminderChannel(options?: {
           cutoffLabel,
           payload.selfBuyUrl,
         ],
+        // "Stop reminders" URL button: base https://gumdrup.com/reminders/cancel?token={{1}}
+        templateButtons: [{ index: 0, subType: "url", text: payload.cancelToken }],
       });
     },
   };

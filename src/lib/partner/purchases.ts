@@ -642,8 +642,11 @@ export async function getFulfilmentStatusesForProducts(
 
 /**
  * One email a day per store, never one per gift. Lists products first paid for since
- * the previous digest and the nearest expected dates. Stores with nothing open get no
- * email. The day is claimed atomically before sending, so reruns never send twice.
+ * the previous digest and the nearest expected dates. Email only (no WhatsApp: a daily
+ * summary counts as Marketing with Meta). Sent only when there is something to act on:
+ * new paid items since yesterday, or an item expected within 7 days (or overdue). A store
+ * with nothing open, or nothing new and nothing due soon, gets no email that day. The day
+ * is claimed atomically before sending, so reruns never send twice.
  */
 export async function sendStorePurchaseDigests(deps: PurchasesDeps = {}): Promise<{ sent: number }> {
   const repo = repoOf(deps);
@@ -674,6 +677,10 @@ export async function sendStorePurchaseDigests(deps: PurchasesDeps = {}): Promis
       entry.quantity += p.quantity;
       byDateProduct.set(key, entry);
     }
+    // Nothing new and nothing due within a week: skip today rather than resend the same list.
+    const soonBy = addDays(today, 7);
+    const hasDueSoon = [...byDateProduct.values()].some((e) => e.expectedDate <= soonBy);
+    if (newByProduct.size === 0 && !hasDueSoon) continue;
     const nearest = [...byDateProduct.values()]
       .sort((a, b) => a.expectedDate.localeCompare(b.expectedDate))
       .slice(0, 10)

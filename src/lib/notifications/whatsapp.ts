@@ -10,7 +10,10 @@
  */
 
 export const WHATSAPP_TEMPLATES = {
+  // Stores
   newDelivery: "gumdrup_new_delivery",
+  deliveryUnclaimed: "gumdrup_delivery_unclaimed",
+  // Customers and givers
   ownerCycleReminder: "gumdrup_owner_cycle_reminder",
   giverCycleReminder: "gumdrup_giver_cycle_reminder",
   whatsappVerifyCode: "gumdrup_whatsapp_verify",

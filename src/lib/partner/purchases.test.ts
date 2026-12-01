@@ -445,6 +445,7 @@ describe("store Purchases tab", () => {
       purchasesUrl: "https://store.gumdrup.test/purchases",
     });
     expect(JSON.stringify(t.digests)).not.toContain("Secret Giver");
+
   });
 });
 
@@ -485,5 +486,25 @@ describe("what customers see", () => {
     // The store still sees all three.
     const view = await getStorePurchases(t.storeId, t.deps);
     expect(view.products.map((p) => p.status).sort()).toEqual(["cannot_source", "ready", "sourcing"]);
+  });
+});
+
+describe("daily digest is never empty", () => {
+  it("skips a store with nothing new since yesterday and nothing due within 7 days", async () => {
+    const t = world();
+    const ada = t.woman("Ada", "2027-01-20", [{ p: t.retinol }]);
+    // Paid three days ago, expected next month: already known, nothing to act on today.
+    t.pay(ada, [{ p: t.retinol }], { paidAt: new Date(NOW.getTime() - 3 * 24 * 3600_000) });
+    expect(await sendStorePurchaseDigests(t.deps)).toEqual({ sent: 0 });
+    expect(t.digests).toHaveLength(0);
+  });
+
+  it("still sends when an older order is expected within the week", async () => {
+    const t = world();
+    const ada = t.woman("Ada", "2026-12-06", [{ p: t.retinol }]);
+    t.pay(ada, [{ p: t.retinol }], { paidAt: new Date(NOW.getTime() - 3 * 24 * 3600_000) });
+    expect(await sendStorePurchaseDigests(t.deps)).toEqual({ sent: 1 });
+    expect(t.digests[0]!.newPurchases).toEqual([]);
+    expect(t.digests[0]!.nearest[0]).toMatchObject({ expectedDate: "2026-12-06" });
   });
 });

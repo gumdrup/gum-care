@@ -250,17 +250,17 @@ export async function escalateUnclaimedDeliveries(
       try {
         await whatsapp.send({
           toPhone: store.whatsappPhone,
-          templateName: WHATSAPP_TEMPLATES.newDelivery,
+          templateName: WHATSAPP_TEMPLATES.deliveryUnclaimed,
           templateLang: "en",
           bodyText: [
-            `URGENT · Gumdrup Personal Shopper order unclaimed for ${waitingMins} mins at ${storeDisplay}.`,
-            `Area: ${order.deliveryArea}, ${order.deliveryCity}`,
-            `Please claim immediately: ${deliveriesUrl}`,
-          ].join("\n"),
+            `Urgent: a Gumdrup Personal Shopper order at ${storeDisplay} has waited ${waitingMins} minutes without being claimed.`,
+            `Drop-off area: ${order.deliveryArea}, ${order.deliveryCity}`,
+            `Claim it now: ${deliveriesUrl}`,
+          ].join("\n\n"),
           templateParams: [
             storeDisplay,
-            `${waitingMins} mins unclaimed (${order.deliveryArea})`,
-            formatKobo(order.storeConciergeShareKobo + (order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo)),
+            String(waitingMins),
+            `${order.deliveryArea}, ${order.deliveryCity}`,
             deliveriesUrl,
           ],
         });

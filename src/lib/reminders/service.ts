@@ -470,6 +470,7 @@ export async function processDueReminders(
               giftingCutoffDate: schedule.giftingCutoffDate,
               streakMessage: streak.message,
               fillBasketUrl,
+              cancelToken: encodeURIComponent(cancelToken),
             });
             if (waResult.sent) {
               giverWhatsappRemindersSent += 1;
@@ -550,6 +551,7 @@ export async function processDueReminders(
               giftingCutoffDate: schedule.giftingCutoffDate,
               unpaidItemCount,
               selfBuyUrl,
+              cancelToken: encodeURIComponent(cancelToken),
             });
             if (waResult.sent) {
               selfBuyWhatsappRemindersSent += 1;

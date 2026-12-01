@@ -386,15 +386,29 @@ describe("Phase 5 scheduled reminders & safe cancellation", () => {
     );
 
     expect(giverWa?.toPhone).toBe("+2348091112222");
-    expect(giverWa?.templateParams).toHaveLength(4);
+    expect(giverWa?.templateParams).toHaveLength(3);
     expect(giverWa?.templateParams?.[0]).toBe("Ada");
-    expect(giverWa?.templateParams?.[3]).toContain("https://gumdrup.com/ada?fill=");
+    expect(giverWa?.templateParams?.[2]).toContain("https://gumdrup.com/ada?fill=");
 
     expect(ownerWa?.toPhone).toBe("+2348031234567");
     expect(ownerWa?.templateParams).toHaveLength(4);
     expect(ownerWa?.templateParams?.[0]).toBe("Ada");
     expect(ownerWa?.templateParams?.[1]).toBe("1 item");
     expect(ownerWa?.templateParams?.[3]).toContain("https://gumdrup.com/self-buy?token=");
+
+    // Every WhatsApp reminder carries a "Stop reminders" button with a valid cancel token.
+    const kinds: string[] = [];
+    for (const msg of [giverWa, ownerWa]) {
+      const button = msg?.templateButtons?.[0];
+      expect(button).toMatchObject({ index: 0, subType: "url" });
+      const inspected = inspectCancelToken(decodeURIComponent(button!.text), {
+        secret: SECRET,
+        now: multi.deps.now!(),
+      });
+      expect(inspected).not.toBeNull();
+      kinds.push(inspected!.kind);
+    }
+    expect(kinds).toEqual(["giver", "owner"]);
 
     // Repeat cron run is strictly idempotent across both email & WhatsApp
     const repeat = await processDueReminders(multi.deps);

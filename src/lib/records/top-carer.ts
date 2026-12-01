@@ -135,7 +135,7 @@ export function computeTopCarer(
 
 /**
  * Computes a giver's consecutive-cycle care streak for a specific recipient,
- * e.g. "You have cared for Ada 3 cycles in a row".
+ * e.g. "You've covered Ada's last 3 restocks".
  */
 export function computeGiverStreak(params: {
   allCycleStartDates: string[];
@@ -175,9 +175,9 @@ export function computeGiverStreak(params: {
 
   const message =
     streak >= 2
-      ? `You have cared for ${params.recipientDisplayName} ${streak} cycles in a row`
+      ? `You've covered ${params.recipientDisplayName}'s last ${streak} restocks`
       : streak === 1
-        ? `You cared for ${params.recipientDisplayName} last cycle`
+        ? `You covered ${params.recipientDisplayName}'s last restock`
         : null;
 
   return {

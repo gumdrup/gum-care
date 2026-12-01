@@ -209,7 +209,7 @@ describe("computeGiverStreak", () => {
 
     expect(streak.streakCycles).toBe(3);
     expect(streak.totalCycles).toBe(3);
-    expect(streak.message).toBe("You have cared for Ada 3 cycles in a row");
+    expect(streak.message).toBe("You've covered Ada's last 3 restocks");
   });
 
   it("resets streak when the giver missed the most recent cycle", () => {
