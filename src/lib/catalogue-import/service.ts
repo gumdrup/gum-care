@@ -67,6 +67,10 @@ export interface ImportPreviewDto {
   duplicateFields: ImportField[];
   unmatchedCategories: string[];
   needsDefaultCategory: boolean;
+  /** Sheet categories matched by the store's saved choices (shown so they can be changed). */
+  savedCategories: Array<{ value: string; categoryId: string }>;
+  /** The category for products with no category: the one sent, else the saved one. */
+  defaultCategoryId: string | null;
   totalRows: number;
   counts: ReturnType<typeof planImport>["counts"] | null;
   /** Products this file doesn't list (first 20 names). */
@@ -131,6 +135,18 @@ async function analyse(storeId: string, input: ImportInput, deps: CatalogueImpor
   const dupes = duplicateFields(mapping);
   const hasCategoryColumn = Object.values(mapping).includes("category");
 
+  // The store's saved category choices apply unless this upload sends its own for the same value.
+  const validCategoryIds = new Set(categories.map((c) => c.id));
+  const savedChoices = Object.fromEntries(
+    Object.entries(store.catalogueCategoryChoices ?? {}).filter(([, id]) => validCategoryIds.has(id)),
+  );
+  const effectiveChoices = { ...savedChoices, ...(input.categoryChoices ?? {}) };
+  const savedDefault =
+    store.catalogueDefaultCategoryId && validCategoryIds.has(store.catalogueDefaultCategoryId)
+      ? store.catalogueDefaultCategoryId
+      : null;
+  const defaultCategoryId = input.defaultCategoryId || savedDefault;
+
   const parsed =
     missing.length === 0 && dupes.length === 0
       ? parseRows({
@@ -138,15 +154,34 @@ async function analyse(storeId: string, input: ImportInput, deps: CatalogueImpor
           rows: input.rows,
           mapping,
           categories: categories.map((c) => ({ id: c.id, slug: c.slug, name: c.name })),
-          categoryChoices: input.categoryChoices,
-          defaultCategoryId: input.defaultCategoryId ?? null,
+          categoryChoices: effectiveChoices,
+          defaultCategoryId,
         })
       : null;
   const needsDefaultCategory =
-    parsed !== null && !input.defaultCategoryId && (!hasCategoryColumn || parsed.errors.some((e) => e.reason.startsWith("No category")));
+    parsed !== null && !defaultCategoryId && (!hasCategoryColumn || parsed.errors.some((e) => e.reason.startsWith("No category")));
+
+  // Which sheet values the saved choices handled (so the store can see and change them).
+  const savedCategories: Array<{ value: string; categoryId: string }> = [];
+  const categoryIndex = input.headers.findIndex((h) => mapping[h] === "category");
+  if (parsed && categoryIndex >= 0) {
+    const seen = new Set<string>();
+    for (const row of input.rows) {
+      const raw = (row[categoryIndex] ?? "").trim();
+      const key = normalizeForMatch(raw);
+      if (!raw || seen.has(key)) continue;
+      seen.add(key);
+      if (savedChoices[key] && !(input.categoryChoices && key in input.categoryChoices)) {
+        savedCategories.push({ value: raw, categoryId: savedChoices[key]! });
+      }
+    }
+  }
   const existing = existingDocs.filter((d) => d._id).map(toExisting);
   const plan = parsed && parsed.unmatchedCategories.length === 0 && !needsDefaultCategory ? planImport(parsed.rows, existing) : null;
-  return { db, store, categories, mapping, usedSavedMapping, missing, dupes, parsed, plan, existing, needsDefaultCategory };
+  return {
+    db, store, categories, mapping, usedSavedMapping, missing, dupes, parsed, plan, existing, needsDefaultCategory,
+    savedChoices, effectiveChoices, savedCategories, defaultCategoryId,
+  };
 }
 
 function imagesNeeded(plan: NonNullable<Awaited<ReturnType<typeof analyse>>["plan"]>, existing: ExistingProduct[]) {
@@ -175,6 +210,8 @@ export async function previewCatalogueImport(
     duplicateFields: a.dupes,
     unmatchedCategories: a.parsed?.unmatchedCategories ?? [],
     needsDefaultCategory: a.needsDefaultCategory,
+    savedCategories: a.savedCategories,
+    defaultCategoryId: a.defaultCategoryId ?? null,
     totalRows: input.rows.length,
     counts: a.plan?.counts ?? null,
     notInFileSample: (a.plan?.notInFile ?? []).slice(0, 20).map((p) => p.name),
@@ -276,7 +313,24 @@ export async function applyCatalogueImport(
   // Remember the mapping (by normalized header) so the next upload skips this step.
   const savedMapping: Record<string, string> = { ...(a.store.catalogueImportMapping ?? {}) };
   for (const [header, field] of Object.entries(a.mapping)) savedMapping[normalizeHeader(header)] = field;
-  await partnerStores.updateOne({ _id: a.store._id }, { $set: { catalogueImportMapping: savedMapping, updatedAt: now } });
+  // Remember category choices too (only ones for categories that exist), so the next upload skips them.
+  const validIds = new Set(a.categories.map((c) => c.id));
+  const choicesToSave = Object.fromEntries(
+    Object.entries({ ...a.savedChoices, ...(input.categoryChoices ?? {}) })
+      .filter(([, id]) => validIds.has(id))
+      .slice(-200),
+  );
+  await partnerStores.updateOne(
+    { _id: a.store._id },
+    {
+      $set: {
+        catalogueImportMapping: savedMapping,
+        catalogueCategoryChoices: choicesToSave,
+        ...(input.defaultCategoryId && validIds.has(input.defaultCategoryId) ? { catalogueDefaultCategoryId: input.defaultCategoryId } : {}),
+        updatedAt: now,
+      },
+    },
+  );
 
   const imageChanges = imagesNeeded(a.plan, a.existing);
   const counts = { ...a.plan.counts, hidden: hideMissing ? a.plan.notInFile.length : 0, rowErrors: a.parsed.errors.length };

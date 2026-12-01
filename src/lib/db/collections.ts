@@ -363,6 +363,10 @@ export interface PartnerStoreDocument {
    * "ignore"), so the next upload skips the mapping step.
    */
   catalogueImportMapping?: Record<string, string>;
+  /** Catalogue import: sheet category value (normalized) -> Gumdrup category ID, remembered per store. */
+  catalogueCategoryChoices?: Record<string, string>;
+  /** Catalogue import: the category for products with no category, remembered per store. */
+  catalogueDefaultCategoryId?: string | null;
   /** Admin hide switch for the public shop page (gumdrup.com/s/<slug>). */
   shopPageHiddenAt?: Date | null;
   shopPageHiddenByEmail?: string | null;
