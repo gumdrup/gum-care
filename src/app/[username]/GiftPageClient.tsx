@@ -149,6 +149,7 @@ export function GiftPageClient({
   const [cartOpen, setCartOpen] = useState(false);
   const cartCloseRef = useRef<HTMLButtonElement | null>(null);
   const cartFabRef = useRef<HTMLButtonElement | null>(null);
+  const switchBoxRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!cartOpen) return;
@@ -466,6 +467,17 @@ export function GiftPageClient({
     if (!hasCheckoutSelection) setCartOpen(false);
   }, [hasCheckoutSelection]);
 
+  // The "switch basket" notice appears near the top; if the giver is further down the
+  // page, bring it into view (and focus its first button) so they see why nothing opened.
+  useEffect(() => {
+    if (!pendingSwitch) return;
+    const box = switchBoxRef.current;
+    if (!box) return;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    box.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  }, [pendingSwitch]);
+
   function openCart() {
     setView("basket");
     setCartOpen(true);
@@ -611,6 +623,7 @@ export function GiftPageClient({
 
         {pendingSwitch && (
           <section
+            ref={switchBoxRef}
             className={styles.switchBox}
             role="alertdialog"
             aria-label="Switch basket"
