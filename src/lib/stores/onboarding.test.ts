@@ -113,6 +113,9 @@ describe("business name matching", () => {
     expect(businessNamesMatch("Jay\u2019s Store", "Jay's Store")).toBe(true);
     expect(businessNamesMatch("Ade & Sons", "ADE AND SONS LTD")).toBe(true);
     expect(businessNamesMatch("Ade&Sons", "Ade and Sons")).toBe(true);
+    // Banks often leave the "&" out entirely.
+    expect(businessNamesMatch("Heracules Design & Tech Ltd", "HERACULES DESIGN TECH LTD")).toBe(true);
+    expect(businessNamesMatch("Ade & Sons", "ADE SONS")).toBe(true);
   });
 
   it("still needs the same words in the same order", () => {

@@ -71,11 +71,13 @@ export function storeAcceptsWalkIns(doc: Pick<PartnerStoreDocument, "acceptsWalk
   return doc?.acceptsWalkIns !== false;
 }
 
-const IGNORED_NAME_WORDS = new Set(["ltd", "limited"]);
+// Banks often drop "&"/"and" and "Ltd", so none of them count when comparing names.
+const IGNORED_NAME_WORDS = new Set(["ltd", "limited", "and"]);
 
 /**
  * Lowercase, "&" means "and", apostrophes disappear (Jay's = Jays), other punctuation becomes a
- * space, drop the words "Ltd"/"Limited", collapse spaces. Words must still match exactly.
+ * space, drop the words "Ltd"/"Limited"/"and", collapse spaces. The other words must still match
+ * exactly and in order.
  */
 export function normalizeBusinessName(name: string): string {
   return name
