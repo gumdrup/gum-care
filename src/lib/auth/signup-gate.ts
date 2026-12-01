@@ -37,10 +37,13 @@ function createMongoSignupGateLookup(): SignupGateLookup {
       return Boolean(
         await partnerStores.findOne(
           {
-            active: true,
             $or: [
-              { managerEmail: emailNormalized },
-              { staffEmails: emailNormalized },
+              // Staff of a live store.
+              { active: true, staffEmails: emailNormalized },
+              { active: true, managerEmail: emailNormalized },
+              // The manager of an invited / not-yet-active store must sign in to finish setup
+              // (same rule as the store app's setup access: any status except disabled).
+              { managerEmail: emailNormalized, status: { $ne: "disabled" } },
             ],
           },
           { projection: { _id: 1 } },
