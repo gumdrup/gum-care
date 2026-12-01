@@ -1,2 +1,3 @@
 # The worker runs on the VPS (see worker/README.md), never on Vercel.
-worker/
+# Leading slash: only the top-level folder, not src/lib/worker.
+/worker/
