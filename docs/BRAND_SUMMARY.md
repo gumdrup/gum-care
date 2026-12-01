@@ -1,124 +1,154 @@
-# Gumdrup Brand Summary (www.gumdrup.com)
+# Gumdrup Brand Summary
 
-#### One-Liner
-
-**Period care, gifted by the people who love you.**
-
-#### Elevator Pitch (Short Bio / Flyer Blurb)
-
-**Gumdrup** is a privacy-first period care gifting platform that lets women curate a personal monthly care basket from trusted local partner pharmacies and supermarkets—from their exact pads, tampons, and heat patches to ginger tea and favourite snacks (down to the exact quantities)—and share one simple link so partners, friends, and family can fund it, or set aside Care Credits for themselves. 100% of every funded item subtotal converts into **Gumdrup Care Credits** she can redeem in-store using her personal **Care Pass** (or upgrade to optional **Personal Shopper & Delivery** straight to her door).
+**Website:** [www.gumdrup.com](https://gumdrup.com) · **Social:** `@gumdrupcare` (Instagram, TikTok)  
+**Operated by:** Heracules Design & Tech Ltd · **Contact:** `hello@gumdrup.com` · `partners@gumdrup.com`  
+**Last updated:** December 1, 2026
 
 ---
 
-#### The Problem We Solve
+## 1. Brand Essence
 
-- **For women:** Period care is monthly, personal, and often handled alone—asking loved ones for specific brands or quantities feels awkward, sharing a home address or cycle dates feels too exposed, and rigid subscription boxes rarely carry what she actually uses.
-- **For partners, friends & family:** People genuinely want to show up and care, but they don't know which brands she uses, forget the timing, or feel awkward asking—and worry about paying inflated delivery or gift-box markups.
-- **For local pharmacies & supermarkets:** Period care and comfort items are repeat monthly purchases, yet stores rarely capture pre-funded gifting demand without discounting or paying heavy marketplace commissions.
+### Brand Line
+**Her care, covered.**
 
----
+### One-Liner
+Social gifting for women's monthly beauty and personal care restock.
 
-#### How Gumdrup Works
-
-1. **Curate your basket from nearby partner stores:** Enter your location privately to discover approved partner pharmacies and supermarkets around you. Pick your exact essentials and comforts—with quantities per item (e.g., `2×` pads, `5×` dark chocolate)—and save your private cycle timing.
-2. **Choose who funds it:** Share one link (`gumdrup.com/yourname`) with friends & family, set aside Care Credits for yourself when a stipend or paycheck lands, or do both—with optional gentle Email & WhatsApp cycle reminders and zero auto-charges.
-3. **Redeem effortlessly with Care Pass (or add Personal Shopper):** 100% of every gifted item subtotal goes straight into her **Gumdrup Care Credits** (₦0 packaging fees, ₦0 delivery fees, 0% commission from partner stores). She walks into any participating partner store and pays at the counter using her **Care Pass** QR code + rotating 4-digit PIN—with full freedom to swap brands if an item is out of stock, top up any remaining balance at the counter, and let unused Care Credits roll automatically into her next cycle. For single-store baskets, she (or a loved one) can optionally add **Personal Shopper & Delivery** so a store concierge shops and delivers her basket straight to her door.
+### Elevator Pitch
+**Gumdrup** is social gifting for women. Women are gifted more than men and carry recurring monthly care expenses that men mostly do not. On Gumdrup, a woman builds a basket of the exact skincare, hair care, and body care she actually uses at her favourite partner beauty store, picks a restock day and an optional monthly goal, and shares her link. Her friends and family chip in online—no guessing, no account required—and 100% of the item price becomes store-bound **Care Credits** at that beauty store. Depending on the store, she collects in person with her **Care Pass**, books **Personal Shopper** delivery to her door, or both.
 
 ---
 
-#### Core Brand Pillars
+## 2. The Problem We Solve
 
-1. **Thoughtfulness over guesswork:** She picks the exact items and quantities that comfort her; loved ones cover one item or the whole basket—with a warm digital note or anonymously, and no account required to gift.
-2. **Privacy by design:** Public gifting pages (`gumdrup.com/yourname`) show **only her name, gifting cutoff date, and basket items**—**never** her street address, delivery area/neighbourhood, phone number, target ship date, or cycle dates. When her current cycle is filled, gifts smoothly roll over to her next cycle. Her Care History highlights _who_ showed up and their kind notes—never naira amounts.
-3. **100% value & zero waste:** 100% of gifted item subtotals convert into Care Credits (₦0 packaging or delivery fees, 0% store commission). Any unused credit rolls automatically into her next cycle—and if a brand isn't on the shelf, she can freely pick another self-care item she loves.
-4. **Zero pressure, zero subscriptions:** No stored cards, no automatic billing, flexible self-funding ("Set aside for myself"), optional Email & WhatsApp nudges, and full control over her preferences anytime.
-5. **Consistency counts:** One-tap next-cycle reminders (plus automatic email autofill for returning givers) make showing up effortless, and **Top Carer** celebrates the people who show up across cycles—not who spends the most.
+- **For her:** Skincare, hair care, and body care are steady, recurring monthly costs. Asking for specific products feels awkward, sharing a home address feels exposed, and generic gift boxes rarely hold what she actually uses.
+- **For partners, friends & family:** People want to show up for her, but they don't know her cleanser, conditioner, or body butter—so they guess, buy the wrong thing, or hesitate. On Gumdrup, she picks the exact products and they simply cover them.
+- **For beauty stores:** Your regulars already refill skincare, hair care, and body care every month. Gumdrup lets their friends and family pay for those refills online, with **0% commission** and payment settled to your bank account by our payment partner.
 
 ---
 
-#### Audience
+## 3. How the Product Works
 
-- **Primary (Recipients):** Modern Nigerian women (early 20s to early 30s) in urban cities who value softness, convenience, privacy, and thoughtful care from their circle—or effortless self-care without a rigid boxed subscription.
-- **Secondary (Givers):** Boyfriends, husbands, best friends, sisters, and family members who want an easy, transparent, meaningful way to show up every month.
-- **Partners (Local Stores & Pharmacies):** Modern urban pharmacies, health marts, and supermarkets looking for guaranteed, pre-funded monthly foot traffic and zero-commission counter sales.
-
----
-
-### 1. Brand Vibe & Positioning
-
-- **Aesthetic:** Cozy, feminine, modern editorial lifestyle (soft slow mornings, warm sisterhood, romantic minimalism).
-- **Emotional feeling:** Gentle, intimate, comforting, and effortlessly thoughtful—**never** clinical, medical, pharmaceutical, boxed-logistics, or loud/promotional.
-- **Brand name rule:** Always capitalize **Gumdrup** in visible copy (never lowercase `gumdrup`). Logo features the sleeping bear + wordmark on blush (`#F9DAE0`).
-
----
-
-### 2. Color Palette (Flat Tonal Surfaces Only)
-
-| Role                      | Name                    | Hex                               | How to use                                                                  |
-| ------------------------- | ----------------------- | --------------------------------- | --------------------------------------------------------------------------- |
-| **Page / Canvas**         | Blush White             | `#FFF7F8`                         | Primary airy background for flyers, posts, decks, and text panels           |
-| **Clean Surface**         | Pure White              | `#FFFFFF`                         | Open editorial frames, crisp canvases, photo borders                        |
-| **Brand Backdrop**        | Soft Blush              | `#F9DAE0`                         | Studio backgrounds, color-blocked sections, logo panel, stripe accents      |
-| **Soft Accent Band**      | Whisper Lavender        | `#F4EFF9`                         | Calm alternating sections and secondary callout strips                      |
-| **Primary CTA / Accent**  | Brand Pink              | `#FF77B3`                         | Primary buttons, active highlights, ribbon/heart motifs                     |
-| **Text on Pink**          | Blush White             | `#FFF7F8`                         | Text inside Brand Pink (`#FF77B3`) buttons/badges                           |
-| **Headings & Body**       | Deep Plum               | `#3B1230`                         | All primary headlines, body copy, and delicate illustration outlines        |
-| **Secondary Copy**        | Muted Plum              | `#7A5A68`                         | Captions, eyebrows, and quiet supporting copy                               |
-| **Small Accents / Links** | Berry                   | `#B8205F`                         | Small capitalize labels, links, URLs (`gumdrup.com/yourname`), fine accents |
-| **Structural Hairlines**  | Rose Line               | `#F2C9D3`                         | Thin `1px` dividers, table rules, and subtle borders only                   |
-| **Secondary Pastels**     | Peach / Lavender / Sage | `#FFC9A3` / `#D9CCE8` / `#2F6B4F` | Illustration motifs, bows, botanical accents, gifted/verified states        |
-
-**Non-negotiable color rules:**
-
-- **Never use red anywhere** (no crimson, scarlet, or warning reds).
-- **Never use Brand Pink (`#FF77B3`) for small body text**—use **Berry (`#B8205F`)** or **Deep Plum (`#3B1230`)** for legibility.
-- **Flat tonal hierarchy:** Separate sections by color-blocking (`#FFF7F8` vs `#FFFFFF` vs `#F9DAE0` vs `#F4EFF9`)—**no drop shadows, no decorative gradients, and no heavy borders around cards or buttons**.
+1. **Build a basket from a partner beauty store:** She enters her address privately to see active partner beauty stores near her. She creates one or more baskets (for example *Skincare*, *Hair care*, *Body care*, plus optional *Period Care* where stocked)—each basket pinned to one beauty store—and picks exact products and quantities.
+2. **Set her restock day & monthly goal:** She picks her **restock day** (repeating every 1 or 2 months) and sets an optional **monthly goal** showing friends the total she is asking them to cover. Her baskets can add up to more than her goal.
+3. **Choose who funds it:**
+   - **Friends / Family:** Share `gumdrup.com/yourname` or a single-basket link (`gumdrup.com/yourname/basket-slug`). Givers pay online without creating an account, leave a note (or give anonymously), and optionally turn on a reminder before her next restock day.
+   - **Set aside for myself:** Pre-fund **Care Credits** at her store ahead of her restock day whenever she has extra cash—no stored cards, zero auto-charges.
+   - **Both:** Let friends chip in and top up any remaining items herself.
+4. **Collect in store, get delivery, or both:**
+   - **Walk-in stores:** She visits the store, shows her **Care Pass** QR code (or 6-character code), and confirms the till total with a single-use 4-digit PIN. If the till is higher than her credit, she pays the difference at the counter.
+   - **Personal Shopper delivery:** On baskets with her Personal Shopper switch on (and on delivery-only stores), a friend—or she—can cover **Personal Shopper** delivery. A store concierge shops her basket, submits the till total and receipt photo for her approval in the Gumdrup app, and sends the order to her door (or a one-off drop-off like work).
+   - **Store-bound Care Credits, zero waste:** Credits are held in naira at the store that received the gift. Unused credit never expires and rolls over to her next restock at that store. If a product is out of stock or cannot be sourced, it unlocks so she can swap it or spend her credit on anything else that store carries.
 
 ---
 
-### 3. Typography & Hierarchy
+## 4. Core Brand Pillars
 
-- **Headlines & Editorial Display:** **Bodoni Moda** (Light/Regular `400`–`500`, tall and airy, with occasional _italic_ emphasis on an emotional keyword like _"soft"_, _"gifted"_, or _"Gumdrup"_).
-- **Body, Partner Portal & UI Copy:** **Onest** (clean, friendly geometric sans-serif; preserves `₦` currency cleanly).
-- **Micro-labels & Buttons:** **Onest Bold (`700`)**, small (`11–13px`), **ALL CAPS** with generous letter-spacing (`+12%` to `+18%` tracking)—e.g., `PERIOD CARE, GIFTED`, `STEP ONE`, `BUILD MY BASKET`.
-
----
-
-### 4. Shapes, Layouts & Signature Motifs
-
-- **Button & Frame Roundness:** Subtle soft corners (`4px` radius)—crisp and editorial, not bulky full-pills and not harsh sharp edges.
-- **Signature Layouts:**
-  - **Full-bleed studio hero:** Subjects centered on a seamless blush (`#F9DAE0`) backdrop with generous open space above for centered serif typography.
-  - **50/50 edge-to-edge split:** Full-bleed warm lifestyle photo on one side, flat pastel editorial copy panel on the other.
-  - **Pajama-stripe frame:** Soft vertical alternating blush (`#F9DAE0`) and blush-white (`#FFF7F8`) stripes framing a single crisp white centered text canvas (great for "How it works" flyers, pitch decks, and Instagram carousels).
-- **Delicate Brand Motifs (use sparingly):**
-  - Scalloped circular stamp (`CARE · GIFT · REPEAT`) straddling photo/panel seams.
-  - Tiny fine-line bows and miniature hearts in peach, pink, and berry as section dividers.
-  - Hairline `1px` vertical or horizontal rules separating 3–4 short points instead of stacking boxed cards.
+1. **Relief, not indulgence:** Gumdrup is about being looked after and taking recurring expenses off her plate—practical, warm, everyday care.
+2. **Zero guesswork for givers:** She picks the exact products she already uses; friends and family pay toward them in a few taps, with no account needed.
+3. **Privacy by design:** Public pages show only her name, optional approved header banner, gifting cutoff date, optional monthly goal progress, and open baskets—never her street address, neighbourhood, phone number, email, or private restock day. Delivery-only beauty stores also keep their street address hidden.
+4. **Full value & flexibility:** 100% of every covered item subtotal becomes Care Credits at that store (0% commission taken from stores; payers cover a transparent service fee). Unused credit rolls over automatically.
+5. **Consistency over spend:** **Past Baskets & Notes** and **Top Carer** highlight who showed up across restocks, never ranking friends by naira spent.
+6. **Zero subscriptions or pressure:** No stored cards, no automatic billing, and one-click reminder opt-out anytime.
 
 ---
 
-### 5. Photography & Illustration Direction
+## 5. Audiences & Key Messages
 
-- **People:** Warm, natural, radiant Nigerian / Black women (early 20s to early 30s), relaxed and joyful, wearing modest cozy loungewear/nightwear (cream cotton, champagne-peach satin, soft blush knits)—never lingerie—or happily picking up self-care favourites in a bright boutique pharmacy/store with a soft canvas tote.
-- **Objects & Props:** Curated **non-boxed** self-care flat-lays and vanity arrangements—minimalist pastel-wrapped cotton pads, peach knit hot water bottles, dark chocolate bars, herbal/ginger tea tins and ceramic mugs, soft woven canvas totes, subtle sage botanical sprigs, and warm skincare/bath comforts. **Never** show cardboard shipping boxes, brown kraft delivery cartons, or printed packing slips.
-- **Lighting:** Soft diffused morning sunlight or clean seamless blush studio light—airy, warm, and crisp with zero harsh shadows.
-- **Illustrations (when used):** Flat editorial storybook gouache/vector style on `#F9DAE0` blush with soft deep plum (`#3B1230`) outlines and pastel accents.
+### Recipients (Women)
+- **Who:** Modern urban women (early 20s to mid-30s) who buy recurring skincare, hair care, and body care and want an easy, private, dignity-first way for their circle to cover their monthly restock.
+- **Core message:** *"Her care, covered. Build a basket of what you actually use at your favourite beauty store, share your link, and collect in store or have it delivered."*
 
----
+### Givers (Partners, Friends & Family)
+- **Who:** Boyfriends, husbands, best friends, sisters, and family members who want to show up meaningfully without guessing brands or shades.
+- **Core message:** *"Stop guessing what she uses. She picked her exact skincare, hair care, and body care—cover one item or her whole basket in a minute, no account needed."*
 
-### 6. Tone of Voice (for Flyers, Decks & Social Copy)
-
-- **Warm, sisterly, and brief:** Half as many words as a typical tech flyer—let whitespace and imagery carry the mood.
-- **Key pillars to emphasize:**
-  - _Thoughtful, not awkward_ ("Pick your exact essentials & comforts, share one link.")
-  - _Privacy first_ ("Givers only ever see your basket and gifting cutoff—never your location, phone, or cycle dates.")
-  - _100% Care Credits, zero waste_ ("Every naira gifted goes into your Care Credits—redeem in-store with Care Pass, or roll unused credit into next cycle.")
-  - _Flexible_ ("Let friends & family fund it, set aside Care Credits for yourself, or add Personal Shopper delivery when you'd rather stay in.")
-- **Avoid:** Medical/clinical terms, cardboard/box delivery framing, loud urgency ("HURRY!", "50% OFF!"), or price-tag framing on recipient-facing graphics.
+### Partner Beauty Stores
+- **Who:** Physical walk-in beauty stores and delivery-only beauty stores carrying skincare, hair care, body care, and optional personal care products.
+- **Core message:** *"Your regulars' friends pay for their refills. 0% commission, keep 100% of your retail shelf price, and payment is settled to your bank account by our payment partner."*
+- **Key partner features:** Browser-based Care Pass QR + PIN counter checkout (zero POS hardware), Personal Shopper delivery orders with concierge earnings + 100% of delivery cost, a **Purchases** tab showing paid items and expected restock dates ahead of time, and built-in **Practice mode** for staff training.
+- **Strict settlement rule:** Never promise payout speed. Never use *"instant"*, *"same day"*, or *"the moment a friend pays"*. Always state that payment is **settled to your bank account by our payment partner**.
 
 ---
 
-### 7. Ready-to-Paste Prompt Snippet (for AI Flyers & Visuals)
+## 6. Voice, Tone & Vocabulary
 
-> _Brand style for **Gumdrup** (period care gifting & Care Credits brand): Cozy, feminine, modern Nigerian editorial lifestyle aesthetic. Flat tonal color-blocking—no drop shadows, no gradients, no red. Palette: blush-white `#FFF7F8`, soft blush `#F9DAE0`, pure white `#FFFFFF`, whisper lavender `#F4EFF9`, brand pink `#FF77B3` (buttons with `#FFF7F8` text), deep plum `#3B1230` (text), berry `#B8205F` (small capitalize accents), secondary peach `#FFC9A3` and sage `#2F6B4F`. Typography: light-weight **Bodoni Moda** (regular + italic accents) for romantic serif headlines; **Onest** for clean body copy and tiny wide-tracked ALL-CAPS eyebrows/buttons with soft `4px` rounded corners. Motifs: vertical blush-and-cream pajama stripes framing a clean white canvas, scalloped circular "CARE · GIFT · REPEAT" stamp, delicate tiny bows/hearts, and hairline `#F2C9D3` dividers. Photography: warm morning sunlight or seamless `#F9DAE0` blush studio backdrop, radiant Black women in cozy modest cream/champagne loungewear or holding a soft linen tote with curated self-care essentials—minimalist cotton pads, peach knit hot water bottle, dark chocolate bars, ceramic mug of ginger tea, botanicals. No cardboard shipping boxes or kraft delivery cartons._
+### Voice Principles
+- **Warm, direct, plain words.** Short sentences. Speak to her as a capable adult.
+- **One idea per heading.** Cut filler that does not help someone understand or act.
+- **Emotion:** Relief, ease, and being looked after.
+- **Never use:** *"treat yourself"*, *"pamper"*, guilt-based lines, loud promotional urgency (*"HURRY!"*, *"50% OFF!"*), clinical or body/cycle references in public copy (outside the optional Period Care category), or invented stats, testimonials, store names, or partner logos.
+- **Prefer:** *care*, *covered*, *restock*, *refill*, *take it off her*, *chip in*, *basket*.
+
+### Protected Brand Terms (Exact Capitalization)
+- **Gumdrup** (always capitalized in visible copy, never `gumdrup` except inside URLs like `gumdrup.com/yourname`)
+- **Care Credits**
+- **Care Pass**
+- **Personal Shopper**
+- **Top Carer**
+
+### Vocabulary Standards
+| Retire (Old) | Use Instead (New) |
+| :--- | :--- |
+| period care gifting | monthly care, her monthly restock |
+| her period date, her cycle | her restock day, her next restock |
+| package, pack, care box | basket |
+| pads, tampons (as hero items) | skincare, hair care, and body care *(period care stays optional where stocked)* |
+| pharmacies and supermarkets | beauty stores, partner beauty stores |
+| instant / same-day / paid the moment | settled to your bank account by our payment partner |
+
+---
+
+## 7. Visual Identity & Design System
+
+### Brand Mark Rules
+- The wordmark is always rendered from the official logo image assets (`public/brand/logo-mark-sm.png`, etc.).
+- Logos never receive drop shadows, outlines, or decorative effects.
+
+### Color Palette (Flat Tonal Surfaces Only)
+
+| Role | Name | Light Mode (`tokens.css`) | Dark Mode (`tokens.css`) | Usage |
+| :--- | :--- | :--- | :--- | :--- |
+| **Page Canvas** | Blush White | `#FBF0F2` (`--color-bg`) | `#100A0D` | Primary page background |
+| **Clean Surface** | Pure White | `#FFFFFF` (`--color-surface`) | `#1F141A` | Cards, forms, open editorial canvases |
+| **Brand Panel** | Soft Blush | `#FEE6EC` (`--color-panel`) | `#3A1F2E` | Color-blocked panels, stripes, secondary surfaces |
+| **Hero Studio** | Studio Blush | `#F2C8C6` (`--color-hero-studio`) | `#F2C8C6` | Full-bleed hero cyclorama backdrop |
+| **Soft Accent Band** | Whisper Lavender | `#F4EFF9` (`--color-lavender-soft`) | `#26182B` | Calm alternating editorial split panels |
+| **Primary CTA** | Brand Pink | `#FF77B3` (`--color-primary`) | `#FF77B3` | Primary buttons, progress bars, selected accents |
+| **Text on Pink** | Blush White | `#FFF7F8` (`--color-on-primary`) | `#FFF7F8` | Text inside Brand Pink buttons/badges |
+| **Primary Ink** | Deep Plum | `#3B1230` (`--color-text`) | `#FBEAF0` | Headlines, body text, illustration strokes |
+| **Secondary Ink** | Muted Plum | `#7A5A68` (`--color-text-muted`) | `#C9A7B6` | Helper text, eyebrows, supporting copy |
+| **Links & Accents** | Berry | `#B8205F` (`--color-accent-link`) | `#FF9EC9` | Links, URLs, small labels (never use Brand Pink for small text in light mode) |
+| **Structural Hairline** | Rose Line | `#F2C9D3` (`--color-border`) | `#36212C` | `1px` dividers and table rows only |
+| **Secondary Accents** | Peach / Lavender / Sage / Honey | `#FFC9A3` / `#D9CCE8` / `#2F6B4F` (`#E3F0E3` bg) / `#8A5A00` (`#FBECCB` bg) | `#FFC9A3` / `#4B3856` / `#B9DEC8` (`#1E3328` bg) / `#F6D88C` (`#3A2C12` bg) | Motifs, gifted/verified states, held/warning notices |
+
+### Non-Negotiable Visual Rules
+- **Flat tonal surfaces only:** Zero decorative CSS gradients (`linear-gradient`, `radial-gradient`), zero drop shadows (`box-shadow`), and zero borders around cards, inputs, or buttons. Separate surfaces with tonal contrast; use `1px` hairlines only for structural dividers.
+- **No red anywhere:** Never use crimson, scarlet, or red error/warning states (use Honey/Warning tokens instead).
+- **Accessible targets:** Mobile-first (`360px`), single-column stacking, `>= 44px` touch targets, zero horizontal overflow.
+
+### Typography
+- **Headlines & Editorial Display:** **Bodoni Moda** (`400`–`500` weight, tall and airy), always pairing regular upright serif with **one italic emotional word** (e.g., *"Her care, **covered**."*, *"Her monthly restock, **handled**."*, *"Your regulars' friends pay for their **refills**."*).
+- **Body, UI, Store Portal & Admin Copy:** **Onest** (`400`, `500`, `600`, `700`), preserving clean `₦` (Naira) currency rendering via system fallback.
+- **Micro-Labels & Buttons:** **Onest Bold (`700`)**, small (`0.72–0.78rem`), generous letter-spacing (`0.12em–0.18em`), crisp `4px` corners.
+
+### Signature Layouts & Motifs
+- **Full-bleed blush studio hero:** Subjects positioned in the lower ~60% of a seamless `#F2C8C6` studio backdrop, leaving clean open blush space above for centered Bodoni Moda typography and primary CTA.
+- **50/50 edge-to-edge editorial split:** Full-bleed warm lifestyle or beauty flat-lay photo paired with a flat Lavender (`#F4EFF9`) or Blush (`#FEE6EC`) copy panel.
+- **Vertical blush-and-cream stripe frame:** Crisp flat SVG stripes framing a centered white canvas (used for *How it works* and onboarding).
+- **Delicate motifs (sparingly):** Scalloped circular `CARE · GIFT · REPEAT` seam seal, tiny fine-line bows, and miniature hearts in peach, pink, and berry.
+
+---
+
+## 8. Photography & Creative Direction
+
+- **People:** Radiant, natural Nigerian / Black women (early 20s to mid-30s) with glowing skin and natural hair or neat braids, wearing effortless polished daytime neutrals (crisp cream knits, off-white linen, champagne-beige satin)—not pajamas—either relaxed together in a `#F2C8C6` blush studio with a blush tote holding minimal skincare bottles, or smiling while checking their phone inside a bright, plant-filled modern beauty store.
+- **Products & Still-Life Props:** Clean, sunlit vanity flat-lays on warm honed travertine stone and soft blush linen featuring **skincare, hair care, and body care** staples—frosted-glass facial cleanser pumps, amber serum droppers, ceramic hair mask jars, glass hair oils, whipped body butter tubs with wooden spatulas, folded waffle cotton face towels, dried eucalyptus stems, and minimal blush/canvas totes.
+- **Strict exclusions:** No readable brand names or fake logos on bottles, no period products in hero/main brand visuals, no hot-water bottles or chocolate flat-lays, and no brown cardboard shipping cartons.
+- **Lighting:** Soft natural morning sunlight or even diffused studio lighting with gentle, natural shadows.
+
+---
+
+## 9. Ready-to-Paste AI Creative Brief Snippet
+
+> *Brand style for **Gumdrup** — "Her care, covered." (social gifting for women's monthly skincare, hair care, and body care restock at partner beauty stores). Modern Nigerian editorial beauty aesthetic: warm, calm, practical relief—never "treat yourself" indulgence or clinical pharmacy framing. Flat tonal color-blocking only: zero drop shadows, zero gradients, zero red. Palette: blush-white `#FBF0F2`, pure white `#FFFFFF`, soft blush `#FEE6EC`, studio blush `#F2C8C6`, whisper lavender `#F4EFF9`, brand pink `#FF77B3` (buttons with `#FFF7F8` text), deep plum `#3B1230` (ink), muted plum `#7A5A68`, berry `#B8205F` (links/accents), hairline `#F2C9D3`, secondary peach `#FFC9A3` and sage `#2F6B4F`. Typography: **Bodoni Moda** serif headlines with one italic emotional word; **Onest** body copy and wide-tracked bold buttons/labels with crisp `4px` corners. Motifs: vertical blush-and-cream stripes framing a white canvas, scalloped `CARE · GIFT · REPEAT` stamp, tiny fine-line bows and hearts. Photography: sunlit modern beauty stores, honed travertine and blush-linen flat-lays of unbranded glass skincare cleansers, serums, hair masks, body butter tubs, cotton towels, and blush canvas totes, or radiant Black women in crisp cream/champagne daytime neutrals on a seamless `#F2C8C6` blush backdrop. No brand logos on bottles, no cardboard shipping boxes, no period products in hero imagery.*
