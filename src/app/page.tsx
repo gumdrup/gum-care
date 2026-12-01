@@ -5,7 +5,7 @@ import { PublicFooter } from "@/components/PublicPageShell";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { getControlAppUrl, getStoreAppUrl } from "@/lib/env";
-import { formatKobo } from "@/lib/money";
+
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import { getSettings } from "@/lib/settings/service";
 import { listPartnerStores } from "@/lib/stores/service";
@@ -44,15 +44,7 @@ const FALLBACK_PACK_ITEMS = [
   },
 ];
 
-function buildLandingFaqs(settings: AppSettings): FaqItem[] {
-  const feePercentLabel = `${settings.serviceFeePercent}%`;
-  const feeFloorLabel = formatKobo(settings.serviceFeeMinKobo);
-  const conciergeRateLabel = `${settings.personalShopperConciergePercent}%`;
-  const conciergeRangeLabel =
-    settings.personalShopperConciergeMaxKobo > 0
-      ? `${formatKobo(settings.personalShopperConciergeMinKobo)}–${formatKobo(settings.personalShopperConciergeMaxKobo)}`
-      : `from ${formatKobo(settings.personalShopperConciergeMinKobo)}`;
-
+function buildLandingFaqs(__settings: AppSettings): FaqItem[] {
   return [
     {
       question: "How does store credit and the Care Pass work?",
@@ -67,7 +59,7 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
     {
       question: "Can I collect in store, have it delivered, or both?",
       answer:
-        "It depends on the store and your basket settings. Stores that accept walk-ins let you collect in store with your Care Pass, or use Personal Shopper delivery if you keep the Personal Shopper switch on for that basket. Delivery-only stores fulfil through Personal Shopper only, and their street address stays hidden.",
+        "It depends on the store and your basket settings. Stores that accept walk-ins let you collect in store with your Care Pass, or use Personal Shopper delivery if you keep the Personal Shopper switch on for that basket. Delivery-only stores fulfil through Personal Shopper only.",
     },
     {
       question:
@@ -79,17 +71,17 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
       question:
         "Will friends or strangers ever see my address or phone number?",
       answer:
-        "Never. Your street address, neighbourhood, and phone number stay strictly private. Anyone with your link sees only your name, gifting cutoff date, optional monthly goal, and the items in your baskets. Your address and phone are only shared with a store concierge if a Personal Shopper delivery is booked and sent to the store.",
+        "Never. Your street address, neighbourhood, and phone number stay private. Anyone with your link sees only your name, gifting cutoff date, optional monthly goal, and the items in your baskets. Your address and phone are only shared with a store concierge if a Personal Shopper delivery is booked.",
     },
     {
       question:
         "What if only part of my basket is covered — or I want to fund it myself?",
       answer:
-        "You can still use every naira covered so far and pay any extra at the counter. You can also use 'Set aside for myself' anytime to pre-fund Care Credits at your store ahead of your restock day — with no stored card and zero auto-charges.",
+        "You can still use every naira covered so far and pay any extra at the counter. You can also use 'Set aside for myself' anytime to pre-fund Care Credits at your store ahead of your restock day.",
     },
     {
       question: "How do fees and optional Personal Shopper delivery work?",
-      answer: `Givers pay a ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) and stores pay 0% commission, so the full item price goes to your store credit. On eligible baskets, a friend — or you — can add Personal Shopper delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based delivery shown clearly at checkout without revealing your address) so a store concierge shops your basket and sends it to your door.`,
+      answer: `Givers pay a small service fee and stores pay 0% commission, so the full item price goes to your store credit. On eligible baskets, a friend or you can add a Personal Shopper delivery so a store concierge shops your basket and sends it to your door. A concierge fee applies and is shown clearly at checkout along with the delivery cost.`,
     },
   ];
 }
@@ -309,7 +301,10 @@ export default async function HomePage() {
                 Admin overview
               </a>
               {actor.role === "root" && (
-                <a href={`${getControlAppUrl()}/settings`} className={styles.stripButton}>
+                <a
+                  href={`${getControlAppUrl()}/settings`}
+                  className={styles.stripButton}
+                >
                   Settings
                 </a>
               )}
@@ -362,8 +357,7 @@ export default async function HomePage() {
             <DelicateBow tone="pink" />
             <p className={styles.editorialBody}>
               Skincare, hair care, and body care—plus optional period care where
-              stocked—from partner beauty stores near you. Each basket is tied
-              to one store, and your Care Credits stay ready to spend there.
+              stocked—from partner beauty stores near you.
             </p>
             <Link href="/my-list" className={styles.editorialCta}>
               Build your basket
