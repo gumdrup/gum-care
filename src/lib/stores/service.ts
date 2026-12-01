@@ -73,10 +73,15 @@ export function storeAcceptsWalkIns(doc: Pick<PartnerStoreDocument, "acceptsWalk
 
 const IGNORED_NAME_WORDS = new Set(["ltd", "limited"]);
 
-/** Lowercase, drop punctuation and the words "Ltd"/"Limited", collapse spaces. */
+/**
+ * Lowercase, "&" means "and", apostrophes disappear (Jay's = Jays), other punctuation becomes a
+ * space, drop the words "Ltd"/"Limited", collapse spaces. Words must still match exactly.
+ */
 export function normalizeBusinessName(name: string): string {
   return name
     .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['\u2018\u2019`\u00b4]/g, "")
     .replace(/[^a-z0-9\s]+/g, " ")
     .split(/\s+/)
     .filter((w) => w && !IGNORED_NAME_WORDS.has(w))

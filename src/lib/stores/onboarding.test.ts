@@ -107,6 +107,20 @@ describe("business name matching", () => {
     expect(businessNamesMatch("HealthPlus Limited", "healthplus")).toBe(true);
     expect(businessNamesMatch("H-Medix", "Medplus")).toBe(false);
   });
+
+  it("treats apostrophes as nothing and & as 'and'", () => {
+    expect(businessNamesMatch("Jay's Store", "JAYS STORE")).toBe(true);
+    expect(businessNamesMatch("Jay\u2019s Store", "Jay's Store")).toBe(true);
+    expect(businessNamesMatch("Ade & Sons", "ADE AND SONS LTD")).toBe(true);
+    expect(businessNamesMatch("Ade&Sons", "Ade and Sons")).toBe(true);
+  });
+
+  it("still needs the same words in the same order", () => {
+    expect(businessNamesMatch("Jay's Store", "Justice El-Roy Sainte")).toBe(false);
+    expect(businessNamesMatch("Glow Beauty", "Glow Beauty Stores")).toBe(false);
+    expect(businessNamesMatch("Glow Beauty", "Beauty Glow")).toBe(false);
+    expect(businessNamesMatch("", "")).toBe(false);
+  });
 });
 
 describe("store onboarding and activation", () => {
