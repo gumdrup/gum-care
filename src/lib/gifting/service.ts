@@ -859,6 +859,7 @@ function feeSnapshot(settings: AppSettings): OrderFeeSnapshot {
   return {
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    serviceFeeMaxKobo: settings.serviceFeeMaxKobo,
     conciergePercent: settings.personalShopperConciergePercent,
     conciergeStoreSharePercent: settings.personalShopperStoreSharePercent,
     conciergeMinKobo: settings.personalShopperConciergeMinKobo,
@@ -1609,7 +1610,7 @@ export async function handlePaymentWebhook(
     (await store.markOrderPaid(order.reference, now, {
       paidAmountKobo: event.amountKobo,
       processorChargeKobo: event.processorChargeKobo ?? 0,
-      // Flutterwave's reported fee includes its 7.5% VAT; record that VAT (input VAT).
+      // The provider's reported fee includes its 7.5% VAT; record that VAT (input VAT).
       providerVatKobo: vatInsideKobo(event.processorChargeKobo ?? 0, order.snapshot.vatPercent ?? 0),
       providerReference: event.providerPaymentId,
     })) ?? order;

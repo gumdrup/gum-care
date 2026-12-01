@@ -9,7 +9,8 @@ import type { PaymentSplitResult } from "@/lib/payments/provider";
 import type { RootAlert } from "@/lib/notifications/root-alerts";
 import { createMemoryPersonalShopperRepository } from "@/lib/personal-shopper/in-memory";
 import { initiatePersonalShopperDispatch } from "@/lib/personal-shopper/service";
-import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
+import type { AppSettings } from "@/lib/settings/schema";
+import { LEGACY_FEE_SETTINGS } from "@/lib/settings/test-fixtures";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
 import type { StoreProductDto } from "@/lib/stores/products";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
@@ -44,7 +45,7 @@ const STORE_LNG = 7.4828;
 const HOME = { lat: 9.1125, lng: STORE_LNG };
 
 function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: number; lng: number }; secondBasket?: boolean } = {}) {
-  const settings: AppSettings = { ...DEFAULT_SETTINGS, ...opts.settings };
+  const settings: AppSettings = { ...LEGACY_FEE_SETTINGS, ...opts.settings };
   let now = new Date("2026-11-10T10:00:00.000Z");
   const store = buildActiveStore({ name: "H-Medix", lat: STORE_LAT, lng: STORE_LNG, subaccountCode: "RS_HMEDIX" });
   const storeId = store._id!.toHexString();

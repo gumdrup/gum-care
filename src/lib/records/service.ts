@@ -110,6 +110,8 @@ export interface SelfBuyCheckoutView {
   } | null;
   packagingOptions: ActivePackagingOptionDto[];
   serviceFeePercent: number;
+  /** Goods service charge cap before VAT (0 = uncapped). */
+  serviceFeeMaxKobo: number;
   serviceFeeMinKobo: number;
   /** VAT added on the service fee (so the on-screen total matches the server's). */
   vatPercent: number;
@@ -647,6 +649,7 @@ export async function getSelfBuyCheckoutView(
     packagingOptions: [],
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    serviceFeeMaxKobo: settings.serviceFeeMaxKobo,
     vatPercent: settings.vatPercent,
     baskets: baskets
       .filter((b) => unpaidItems.some((i) => i.basketId === b._id!.toHexString()))

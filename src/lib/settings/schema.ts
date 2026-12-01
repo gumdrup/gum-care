@@ -114,6 +114,7 @@ export const SETTING_SCHEMAS = {
     .min(0, "Service fee percentage cannot be negative.")
     .max(30, "Service fee percentage cannot exceed 30%."),
   serviceFeeMinKobo: integerKobo("Minimum service fee", 1_000_000),
+  serviceFeeMaxKobo: integerKobo("Maximum service fee", 100_000_000),
   personalShopperServiceFeePercent: z
     .number({
       invalid_type_error: "Personal Shopper service charge must be a number.",
@@ -249,28 +250,34 @@ export type AppSettings = {
 export const appSettingsSchema = z.object(SETTING_SCHEMAS);
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  serviceFeePercent: 6.5,
+  // Beauty baskets run larger than period care did, so a lower rate with a cap.
+  serviceFeePercent: 4.8,
   serviceFeeMinKobo: 25_000, // ₦250
+  // ₦10,000 before VAT (0 = uncapped). Never drops below the processor's fee + margin.
+  serviceFeeMaxKobo: 1_000_000,
   // Small, no minimum: just covers the processor on concierge + delivery (Gumdrup earns its 25% of concierge).
   personalShopperServiceFeePercent: 2,
-  personalShopperConciergePercent: 5, // 5% of her list total
-  // Points of her list total, NOT a share of the fee: must move with the concierge %.
-  // 3.75 of 5 = the store gets 75% of the concierge fee, Gumdrup keeps 25%.
-  personalShopperStoreSharePercent: 3.75,
-  personalShopperConciergeMinKobo: 100_000, // ₦1,000 floor
-  personalShopperConciergeMaxKobo: 500_000, // ₦5,000 cap (0 = uncapped)
+  personalShopperConciergePercent: 3, // 3% of her basket total
+  // Points of her basket total, NOT a share of the fee: must move with the concierge %.
+  // 2.25 of 3 = the store gets 75% of the concierge fee, Gumdrup keeps 25%.
+  personalShopperStoreSharePercent: 2.25,
+  personalShopperConciergeMinKobo: 20_000, // ₦200 floor
+  personalShopperConciergeMaxKobo: 200_000, // ₦2,000 cap (0 = uncapped)
   deliveryBaseKobo: 150_000, // ₦1,500
   deliveryPerStepKobo: 50_000, // ₦500 per started step
   deliveryStepKm: 1.5,
   processingFeePaidBy: "gumdrup",
-  // Flutterwave Nigeria local: 2% (1.4% transaction + 0.6% platform) plus 7.5% VAT on that
-  // fee = 2.15%, no cap. Gumdrup bears both; they come out of Gumdrup's side of the split.
-  providerFeePercent: 2.15,
+  // Paystack Nigeria local: 1.5% + ₦100 (₦100 waived under ₦2,500), capped at ₦2,000, plus
+  // 7.5% VAT on the fee = 1.6125% + ₦107.50, capped at ₦2,150. Gumdrup bears it (bearer:
+  // "account"). The estimator rounds to basis points, so 1.62 keeps it from under-counting;
+  // the cap applies to the percentage part so percentage + flat stops at ₦2,150.
+  // (Flutterwave: 2.15%, no flat fee, no cap.)
+  providerFeePercent: 1.62,
   // Nigerian VAT. Added on Gumdrup's service fee and its concierge cut; also used to
   // record the VAT inside the provider's fee.
   vatPercent: 7.5,
-  providerFeeCapKobo: 0, // 0 = uncapped
-  providerFeeFlatKobo: 0,
+  providerFeeCapKobo: 204_250, // ₦2,042.50 on the percentage part (0 = uncapped)
+  providerFeeFlatKobo: 10_750, // ₦107.50 (₦100 + VAT)
   stampDutyKobo: 5_000, // ₦50
   stampDutyThresholdKobo: 1_000_000, // ₦10,000
   feeSafetyMarginKobo: 5_000, // ₦50
@@ -327,12 +334,19 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     description:
       "Minimum service charge per payment, so processing fees never exceed it on small gifts.",
   },
+  serviceFeeMaxKobo: {
+    key: "serviceFeeMaxKobo",
+    label: "Maximum service charge",
+    appliesTo: "New contributions",
+    description:
+      "Cap on the goods service charge before VAT (₦0 for uncapped). On very large gifts it rises only as far as needed to cover the payment provider's fee and the safety margin, so no gift is refused.",
+  },
   personalShopperServiceFeePercent: {
     key: "personalShopperServiceFeePercent",
     label: "Service charge on concierge + delivery (%)",
     appliesTo: "New Personal Shopper payments",
     description:
-      "Small charge on the concierge fee and delivery cost, with no minimum, so Flutterwave's fee is covered. If it's ever too small to cover the estimated fee and safety margin, it rises just enough to cover them.",
+      "Small charge on the concierge fee and delivery cost, with no minimum, so the payment provider's fee is covered. If it's ever too small to cover the estimated fee and safety margin, it rises just enough to cover them.",
   },
   personalShopperConciergePercent: {
     key: "personalShopperConciergePercent",
@@ -388,34 +402,35 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     label: "Processing fee paid by",
     appliesTo: "New payments",
     description:
-      "Who bears the payment provider's processing fee. Flutterwave has no per-payment fee-bearer field for split payments, so with Flutterwave the fee always comes out of Gumdrup's share.",
+      "Who bears the payment provider's processing fee. Split payments always charge the fee to Gumdrup's share (Paystack bearer \"account\"; Flutterwave has no per-payment field), so stores receive their full share.",
   },
   providerFeePercent: {
     key: "providerFeePercent",
     label: "Provider fee percent",
     appliesTo: "Split payment safety check",
     description:
-      "Payment provider's percentage fee on the total (include VAT on the fee). Confirm from the live Flutterwave pricing.",
+      "Payment provider's percentage fee on the total, including VAT on the fee. Paystack: 1.62 (1.5% + VAT, rounded up). Flutterwave: 2.15. Confirm from the live pricing.",
   },
   vatPercent: {
     key: "vatPercent",
     label: "VAT (%)",
     appliesTo: "New payments",
     description:
-      "Added on top of Gumdrup's service fee and its 25% concierge cut, shown to payers as \"Service fee (VAT incl.)\". Recorded on every order, along with the VAT inside Flutterwave's fee.",
+      "Added on top of Gumdrup's service fee and its 25% concierge cut, shown to payers as \"Service fee (VAT incl.)\". Recorded on every order, along with the VAT inside the payment provider's fee.",
   },
   providerFeeCapKobo: {
     key: "providerFeeCapKobo",
     label: "Provider fee cap",
     appliesTo: "Split payment safety check",
-    description: "Maximum percentage fee per payment (₦0 = no cap).",
+    description:
+      "Cap on the percentage part of the provider fee per payment (₦0 = no cap). Paystack: ₦2,042.50, so with the flat fee it stops at ₦2,150 including VAT.",
   },
   providerFeeFlatKobo: {
     key: "providerFeeFlatKobo",
     label: "Provider flat fee",
     appliesTo: "Split payment safety check",
     description:
-      "Flat fee per payment on top of the percentage, if the account has one.",
+      "Flat fee per payment on top of the percentage, including VAT. Paystack: ₦107.50 (₦100 + VAT).",
   },
   stampDutyKobo: {
     key: "stampDutyKobo",

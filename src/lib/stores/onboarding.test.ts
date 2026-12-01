@@ -16,6 +16,7 @@ import {
   inviteStore,
   isStoreSelectable,
   processStoreSetupReminders,
+  recreateStoreSubaccount,
   requestBankChange,
   setStoreWalkIns,
   updateStoreAddress,
@@ -406,5 +407,28 @@ describe("walk-ins and deliveries", () => {
     expect(deliveryOnly).toMatchObject({ formattedAddress: "", area: "", lat: null, lng: null });
     expect(JSON.stringify(result)).not.toContain("Secret Close");
     expect(result.stores.find((s) => s.id === near.id)!.formattedAddress).toBe("Wuse II, Abuja");
+  });
+});
+
+describe("moving a store to the current payment provider", () => {
+  it("creates a new subaccount from the bank details on file and logs it", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    // As if this store had been set up on another provider.
+    await t.repo.update(invited.id, { subaccountCode: "RS_OLDPROVIDER" });
+
+    const moved = await recreateStoreSubaccount(invited.id, "root@gumdrup.com", t.deps);
+    expect(t.repo.stores[0]!.subaccountCode).not.toBe("RS_OLDPROVIDER");
+    expect(moved.subaccountStatus).toBe("verified");
+    const entry = t.audit.entries.find((e) => e.action === "store.subaccount_recreated");
+    expect(entry?.details).toMatchObject({ fromSubaccount: "RS_OLDPROVIDER" });
+  });
+
+  it("refuses a store that has not been activated", async () => {
+    const t = setup();
+    const invited = await inviteStore({ name: "New Store", email: "n@x.example" }, "admin@gumdrup.com", t.deps);
+    await expect(recreateStoreSubaccount(invited.id, "root@gumdrup.com", t.deps)).rejects.toMatchObject({ code: "NOT_ACTIVE" });
   });
 });

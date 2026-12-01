@@ -7,6 +7,7 @@ import {
   rejectBankChange,
   resolveStoreRequest,
   setStoreDisabled,
+  recreateStoreSubaccount,
   setStoreWalkIns,
   StoreServiceError,
   updateStoreAddress,
@@ -29,6 +30,7 @@ export const storeAdminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve_bank_change"), storeId, overrideNote: optionalNote }),
   z.object({ action: z.literal("reject_bank_change"), storeId, note: z.string().trim().min(1).max(500) }),
   z.object({ action: z.literal("set_disabled"), storeId, disabled: z.boolean() }),
+  z.object({ action: z.literal("recreate_subaccount"), storeId }),
   z.object({ action: z.literal("set_walk_ins"), storeId, acceptsWalkIns: z.boolean(), overrideNote: optionalNote }),
   z.object({
     action: z.literal("resolve_request"),
@@ -69,6 +71,8 @@ export async function runStoreAdminAction(
       return rejectBankChange(input.storeId, input.note, actorEmail);
     case "set_disabled":
       return setStoreDisabled(input.storeId, input.disabled, actorEmail);
+    case "recreate_subaccount":
+      return recreateStoreSubaccount(input.storeId, actorEmail);
     case "set_walk_ins":
       return setStoreWalkIns(
         input.storeId,

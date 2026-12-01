@@ -4,20 +4,19 @@ import type { PaymentSplitResult } from "./provider";
 /**
  * Split payment safety guard.
  *
- * Flutterwave takes its processing fee (and ₦50 stamp duty above ₦10,000) off the
- * settlement BEFORE the split. With `flat_subaccount` the store gets its exact flat
- * share and the fees come out of Gumdrup's remainder. If the settlement after fees is
- * smaller than the store's flat amount, NO split happens and everything lands in the
- * main account, so the store is not paid although the gift looks successful.
+ * The provider takes its processing fee (and ₦50 stamp duty above ₦10,000) out of
+ * Gumdrup's side of the split: Paystack with `bearer: "account"`, Flutterwave always for
+ * a flat split. If Gumdrup's side cannot cover it, the store may not get its full share
+ * (Flutterwave then skips the split entirely), although the gift looks successful.
  *
  * Rule 1 (before payment): Gumdrup's remainder must cover the estimated fees plus a margin.
- * Rule 2 (after payment): credit is written only if the provider confirms the split.
+ * Rule 2 (after payment): credit is written only if the provider confirms the split
+ * (Paystack: `fees_split.subaccount` on the verified transaction; Flutterwave:
+ * `meta.subaccount_split`). Anything unreadable is "unknown", treated as not applied
+ * (fail closed: the order goes to needs_review).
  *
- * SANDBOX TODO (owner open item 2): confirm in the Flutterwave sandbox (a) what happens
- * when settlement is smaller than the flat store amount, and (b) where the verify
- * response / webhook report the applied split. Record the result here. Until then the
- * adapter reports "unknown" unless it can positively match the store's subaccount entry,
- * and "unknown" is treated as not applied (fail closed: order goes to needs_review).
+ * TEST-MODE TODO: run one real split payment in Paystack test mode and confirm
+ * `fees_split` matches what was sent before going live.
  */
 
 export interface FeeEstimateRule {

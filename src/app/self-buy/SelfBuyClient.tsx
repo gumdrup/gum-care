@@ -99,6 +99,7 @@ export function SelfBuyClient({
       rule: {
         serviceFeePercent: view.serviceFeePercent,
         serviceFeeMinKobo: view.serviceFeeMinKobo,
+        serviceFeeMaxKobo: view.serviceFeeMaxKobo,
         vatPercent: view.vatPercent,
       },
     });

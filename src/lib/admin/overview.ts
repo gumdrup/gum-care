@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/db/client";
 import {
+  COLLECTION_NAMES,
   getCollections,
   type OrderDocument,
   type PackageDocument,
@@ -46,7 +47,7 @@ export interface AdminFinancialOverviewDto {
   serviceChargeKobo: number;
   /** Output VAT Gumdrup collected (on its fees and concierge cut); owed to FIRS, not revenue. */
   vatCollectedKobo: number;
-  /** Input VAT inside the processor charges Flutterwave reported. */
+  /** Input VAT inside the processor charges the payment provider reported. */
   providerVatKobo: number;
   /** Gumdrup's 25% of concierge fees. */
   conciergeRevenueKobo: number;
@@ -172,7 +173,6 @@ export async function getAdminFinancialOverview(options: {
 }): Promise<AdminFinancialOverviewDto> {
   const db = await getDb();
   const {
-    users,
     packages,
     orders,
     storeCreditEntries,
@@ -189,16 +189,27 @@ export async function getAdminFinancialOverview(options: {
     paidOrders,
     creditEntries,
   ] = await Promise.all([
-    users.countDocuments({}),
-    users.countDocuments({
-      $or: [
-        { lastActiveAt: { $gte: cutoff24h } },
+    // Users are women with a list (a recipient profile). Admin and store staff accounts
+    // only count when they have a list of their own.
+    recipientProfiles.countDocuments({}),
+    recipientProfiles
+      .aggregate<{ n: number }>([
+        { $project: { uid: { $convert: { input: "$userId", to: "objectId", onError: null, onNull: null } } } },
+        { $match: { uid: { $ne: null } } },
+        { $lookup: { from: COLLECTION_NAMES.users, localField: "uid", foreignField: "_id", as: "user" } },
+        { $unwind: "$user" },
         {
-          lastActiveAt: { $exists: false },
-          updatedAt: { $gte: cutoff24h },
+          $match: {
+            $or: [
+              { "user.lastActiveAt": { $gte: cutoff24h } },
+              { "user.lastActiveAt": { $exists: false }, "user.updatedAt": { $gte: cutoff24h } },
+            ],
+          },
         },
-      ],
-    }),
+        { $count: "n" },
+      ])
+      .toArray()
+      .then((rows) => rows[0]?.n ?? 0),
     packages.find({ status: "open" }).toArray(),
     options.includeFinancials
       ? orders.find({ status: "paid" }).sort({ paidAt: -1, createdAt: -1 }).toArray()

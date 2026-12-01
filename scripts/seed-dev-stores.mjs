@@ -16,6 +16,13 @@
  * The stores skip real onboarding (marked active, bank details a placeholder, so do not
  * try a bank change on a seeded store). Their subaccount depends on the payment setup:
  *
+ * - PAYMENT_PROVIDER=paystack with a TEST secret key (sk_test_…): each store gets a real
+ *   Paystack test-mode subaccount (bank SEED_PAYSTACK_BANK_CODE, default 057, account
+ *   SEED_PAYSTACK_ACCOUNT_NUMBER, default 0000000000), so test payments really split. Every
+ *   other store whose subaccount is not a Paystack one (placeholder or Flutterwave RS_…) is
+ *   moved onto a Paystack test subaccount too. Re-running keeps existing ACCT_ subaccounts.
+ *   If Paystack's API won't create subaccounts, make one in the Paystack Dashboard (test
+ *   mode) and pass its code as SEED_PAYSTACK_SUBACCOUNT_CODE: every store then uses it.
  * - PAYMENT_PROVIDER=flutterwave with a TEST secret key (FLWSECK_TEST…): each store gets a
  *   real Flutterwave test-mode subaccount on one of Flutterwave's test bank accounts, so
  *   split payments really split. Every other store in the database that still has a
@@ -72,6 +79,70 @@ const TEST_BANK = { code: "044", name: "Access Bank" };
 const testAccountNumber = (n) => `06900000${String(31 + n).padStart(2, "0")}`;
 
 const PLACEHOLDER_SUBACCOUNT = /^RS_(SEED|FAKE)/;
+
+// ---- Paystack test-mode subaccounts ------------------------------------------------------
+
+const pstKey = process.env.PAYSTACK_SECRET_KEY?.trim() ?? "";
+const pstBase = (process.env.PAYSTACK_BASE_URL?.trim() || "https://api.paystack.co").replace(/\/+$/, "");
+const usesPaystack = process.env.PAYMENT_PROVIDER?.trim().toLowerCase() === "paystack";
+const pstTestMode = usesPaystack && pstKey.startsWith("sk_test_");
+if (usesPaystack && pstKey && !pstTestMode) {
+  console.error("Refusing to seed: PAYSTACK_SECRET_KEY is not a test key. Seeds never create live subaccounts.");
+  process.exit(1);
+}
+const PST_BANK = {
+  code: process.env.SEED_PAYSTACK_BANK_CODE?.trim() || "057",
+  accountNumber: process.env.SEED_PAYSTACK_ACCOUNT_NUMBER?.trim() || "0000000000",
+};
+
+const PST_FIXED_SUBACCOUNT = process.env.SEED_PAYSTACK_SUBACCOUNT_CODE?.trim() || null;
+if (PST_FIXED_SUBACCOUNT && !PST_FIXED_SUBACCOUNT.startsWith("ACCT_")) {
+  console.error("SEED_PAYSTACK_SUBACCOUNT_CODE must be a Paystack subaccount code (ACCT_…).");
+  process.exit(1);
+}
+
+/**
+ * Creates a Paystack test-mode subaccount for one store on the seed test bank account, or
+ * uses SEED_PAYSTACK_SUBACCOUNT_CODE (made in the Dashboard) when set.
+ */
+async function paystackTestSubaccount({ businessName, phone, email }) {
+  if (PST_FIXED_SUBACCOUNT) return PST_FIXED_SUBACCOUNT;
+  const response = await fetch(`${pstBase}/subaccount`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${pstKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      business_name: businessName,
+      settlement_bank: PST_BANK.code,
+      account_number: PST_BANK.accountNumber,
+      // Default only: every payment sets Gumdrup's exact share with transaction_charge.
+      percentage_charge: 0,
+      primary_contact_email: email,
+      primary_contact_phone: phone,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const json = await response.json().catch(() => ({}));
+  if (json.status === true && json.data?.subaccount_code) return json.data.subaccount_code;
+  throw new Error(
+    `Paystack test subaccount for ${businessName} failed: ${json.message ?? response.status}. ` +
+      "Try SEED_PAYSTACK_BANK_CODE and SEED_PAYSTACK_ACCOUNT_NUMBER with a real bank account (test mode moves no money), " +
+      "or create a subaccount in the Paystack Dashboard (test mode) and set SEED_PAYSTACK_SUBACCOUNT_CODE=ACCT_….",
+  );
+}
+
+/** Store fields for a store moved onto a Paystack test subaccount. */
+function paystackSubaccountFields(subaccountCode, businessName) {
+  return {
+    subaccountCode,
+    subaccountStatus: "verified",
+    subaccountFailureReason: null,
+    bankCode: PST_BANK.code,
+    bankName: "Paystack test bank",
+    bankLast4: PST_BANK.accountNumber.slice(-4),
+    resolvedAccountName: businessName,
+    nameMatch: true,
+  };
+}
 
 async function flw(method, path, body) {
   // The sandbox intermittently answers 5xx: retry a few times before giving up.
@@ -254,10 +325,16 @@ async function main() {
   for (const [index, s] of STORES.entries()) {
     const managerEmail = managerOverride ?? s.email;
     const existing = await stores.findOne({ slug: s.slug }, { projection: { subaccountCode: 1, bankLast4: 1 } });
-    const hasRealSubaccount =
-      typeof existing?.subaccountCode === "string" && !PLACEHOLDER_SUBACCOUNT.test(existing.subaccountCode);
+    const hasRealSubaccount = pstTestMode
+      ? typeof existing?.subaccountCode === "string" && existing.subaccountCode.startsWith("ACCT_")
+      : typeof existing?.subaccountCode === "string" &&
+        !PLACEHOLDER_SUBACCOUNT.test(existing.subaccountCode) &&
+        !existing.subaccountCode.startsWith("ACCT_");
     let subaccount;
-    if (flwTestMode && !hasRealSubaccount) {
+    if (pstTestMode && !hasRealSubaccount) {
+      const code = await paystackTestSubaccount({ businessName: `${s.name} Ltd`, phone: s.phone, email: s.email });
+      subaccount = paystackSubaccountFields(code, `${s.name} Ltd`);
+    } else if (flwTestMode && !hasRealSubaccount) {
       const fresh = await freshTestSubaccount(`${s.name} Ltd`, s.phone, s.email);
       subaccount = testSubaccountFields(fresh.code, fresh.accountNumber, `${s.name} Ltd`);
     } else if (hasRealSubaccount) {
@@ -349,6 +426,22 @@ async function main() {
   // Every other store still on a placeholder subaccount (e.g. onboarded with the fake
   // provider) moves onto a test subaccount, so Flutterwave test payments split for it too.
   const moved = [];
+  if (pstTestMode) {
+    const seedSlugs = STORES.map((s) => s.slug);
+    const others = await stores
+      .find({ slug: { $nin: seedSlugs }, status: "active", subaccountCode: { $not: /^ACCT_/ } })
+      .toArray();
+    for (const doc of others) {
+      const businessName = doc.resolvedAccountName || doc.name;
+      const code = await paystackTestSubaccount({
+        businessName,
+        phone: doc.phone || "+2348010000000",
+        email: doc.managerEmail,
+      });
+      await stores.updateOne({ _id: doc._id }, { $set: { ...paystackSubaccountFields(code, businessName), updatedAt: now } });
+      moved.push(`${doc.name}${doc.branchName ? ` (${doc.branchName})` : ""}: ${doc.subaccountCode ?? "none"} → ${code}`);
+    }
+  }
   if (flwTestMode) {
     const seedSlugs = STORES.map((s) => s.slug);
     const placeholders = await stores
@@ -369,13 +462,15 @@ async function main() {
   console.log("Seeded 3 Gwarinpa stores:");
   for (const line of summary) console.log(`  - ${line}`);
   if (moved.length) {
-    console.log(`\nMoved ${moved.length} other store(s) from a placeholder onto a Flutterwave test subaccount:`);
+    console.log(`\nMoved ${moved.length} other store(s) onto a ${pstTestMode ? "Paystack" : "Flutterwave"} test subaccount:`);
     for (const line of moved) console.log(`  - ${line}`);
   }
   console.log(
-    flwTestMode
-      ? "\nSubaccounts are real Flutterwave test-mode subaccounts, so test payments split to the store."
-      : "\nSubaccounts are placeholders: gift with PAYMENT_PROVIDER=fake (or set a Flutterwave TEST key and re-run).",
+    pstTestMode
+      ? "\nSubaccounts are real Paystack test-mode subaccounts, so test payments split to the store."
+      : flwTestMode
+        ? "\nSubaccounts are real Flutterwave test-mode subaccounts, so test payments split to the store."
+        : "\nSubaccounts are placeholders: gift with PAYMENT_PROVIDER=fake (or set a Paystack TEST key and re-run).",
   );
   console.log(
     "Try it: set your recipient address to Gwarinpa, Abuja, create baskets on /my-list, and pick these stores.",

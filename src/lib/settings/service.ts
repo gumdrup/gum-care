@@ -1,3 +1,4 @@
+import { ZodError } from "zod";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
 import {
@@ -324,6 +325,21 @@ export async function updateSettings(
 
   // Always read fresh state directly from store (bypassing stale cache) for accurate audit diffs.
   const current = await getSettings({ ...deps, store, useCache: false });
+
+  // Cross-setting rule: the store's concierge cut is points of the basket total and must
+  // fit inside the concierge rate, or the store would be owed more than the whole fee.
+  const merged = { ...current, ...Object.fromEntries(validatedEntries.map((e) => [e.key, e.value])) } as AppSettings;
+  if (merged.personalShopperStoreSharePercent > merged.personalShopperConciergePercent) {
+    throw new ZodError([
+      {
+        code: "custom",
+        path: ["personalShopperStoreSharePercent"],
+        message: `Store share (${merged.personalShopperStoreSharePercent}) cannot be more than the concierge rate (${merged.personalShopperConciergePercent}). For 75% to the store, use ${
+          Math.round(merged.personalShopperConciergePercent * 0.75 * 100) / 100
+        }.`,
+      },
+    ]);
+  }
 
   const toPersist: Array<{
     key: SettingKey;

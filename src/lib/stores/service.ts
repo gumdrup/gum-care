@@ -19,7 +19,12 @@ import {
 import { haversineDistanceKm, slugifyLocationCity } from "@/lib/location/places";
 import type { NotificationChannel } from "@/lib/notifications/channel";
 import type { WhatsAppSender } from "@/lib/notifications/whatsapp";
-import { getPaymentProvider, type PaymentProvider } from "@/lib/payments";
+import {
+  getPaymentProvider,
+  getPaymentProviderName,
+  subaccountMatchesProvider,
+  type PaymentProvider,
+} from "@/lib/payments";
 import { parseAndValidatePhone } from "@/lib/phone/validate";
 import {
   checkWhatsAppChallenge,
@@ -47,11 +52,18 @@ export class StoreServiceError extends Error {
 // Rules
 // ---------------------------------------------------------------------------
 
-/** A store can be picked for a list, and can take payment, only when both hold. */
+/**
+ * A store can be picked for a list, and can take payment, only when it is active with a
+ * verified subaccount on the payment provider currently in use.
+ */
 export function isStoreSelectable(
   doc: Pick<PartnerStoreDocument, "status" | "subaccountStatus" | "subaccountCode">,
 ): boolean {
-  return doc.status === "active" && doc.subaccountStatus === "verified" && Boolean(doc.subaccountCode);
+  return (
+    doc.status === "active" &&
+    doc.subaccountStatus === "verified" &&
+    subaccountMatchesProvider(doc.subaccountCode, getPaymentProviderName())
+  );
 }
 
 /** The store's walk-in switch. Missing means on (stores from before the switch took walk-ins). */
@@ -100,6 +112,10 @@ export interface PartnerStoreAdminDto {
   subaccountStatus: SubaccountStatus;
   subaccountFailureReason: string | null;
   hasSubaccount: boolean;
+  /** The subaccount belongs to the payment provider in use (false after switching providers). */
+  subaccountOnCurrentProvider: boolean;
+  /** The payment provider in use ("paystack", "flutterwave" or "fake"). */
+  paymentProvider: string;
   resolvedAccountName: string | null;
   nameMatch: boolean | null;
   nameMatchOverrideNote: string | null;
@@ -207,6 +223,8 @@ function serializeStoreAdmin(
     subaccountStatus: doc.subaccountStatus,
     subaccountFailureReason: doc.subaccountFailureReason ?? null,
     hasSubaccount: Boolean(doc.subaccountCode),
+    subaccountOnCurrentProvider: subaccountMatchesProvider(doc.subaccountCode, getPaymentProviderName()),
+    paymentProvider: getPaymentProviderName(),
     resolvedAccountName: doc.resolvedAccountName ?? null,
     nameMatch: typeof doc.nameMatch === "boolean" ? doc.nameMatch : null,
     nameMatchOverrideNote: doc.nameMatchOverride?.note ?? null,
@@ -1114,6 +1132,63 @@ export async function activateStore(
   });
 
   return { activated: true, store: await toAdminDto(updated ?? existing, deps) };
+}
+
+/**
+ * Root sets an active store up on the payment provider in use, from the bank account
+ * already on file (used after switching providers). The old subaccount is left alone at
+ * the old provider; nothing about the store's credit or bank details changes.
+ */
+export async function recreateStoreSubaccount(
+  storeId: string,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (existing.status !== "active" && existing.status !== "disabled") {
+    throw new StoreServiceError(409, "NOT_ACTIVE", "Only activated stores have a payment subaccount. Activate this store instead.");
+  }
+  if (!existing.bankDetailsEncrypted || !existing.bankCode) {
+    throw new StoreServiceError(409, "BANK_MISSING", "This store has no bank account on file.");
+  }
+  if (!existing.bankDetailsEncrypted.startsWith("v1:")) {
+    // Seeded dev stores carry a placeholder, not real encrypted bank details.
+    throw new StoreServiceError(
+      409,
+      "BANK_PLACEHOLDER",
+      "This store has no real bank details on file (it is a seeded test store). Re-run the store seed with the new payment provider's test key, or have the store submit its bank account.",
+    );
+  }
+  const now = clock(deps);
+  let subaccountCode: string;
+  try {
+    subaccountCode = await createSubaccountFor(existing, {
+      bankCode: existing.bankCode,
+      bankDetailsEncrypted: existing.bankDetailsEncrypted,
+    }, deps);
+  } catch (error) {
+    throw new StoreServiceError(
+      502,
+      "SUBACCOUNT_FAILED",
+      error instanceof Error ? error.message : "Could not set the store up with the payment provider.",
+    );
+  }
+  const updated = await repo.update(storeId, {
+    subaccountCode,
+    subaccountStatus: "verified",
+    subaccountFailureReason: null,
+    updatedAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.subaccount_recreated",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: { provider: providerOf(deps).name, fromSubaccount: existing.subaccountCode, toSubaccount: subaccountCode },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
 }
 
 /**

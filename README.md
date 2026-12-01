@@ -124,11 +124,12 @@ Every variable is templated in [`.env.example`](./.env.example). Never commit re
 | `R2_BUCKET_NAME` | Phase 2 | Cloudflare R2 bucket name. |
 | `R2_PUBLIC_URL` | Phase 2 | Public CDN base URL for approved header images. |
 | `OPENAI_API_KEY` | Phase 2 | OpenAI API key for automated header image moderation (if unset or unreachable, images stay pending). |
-| `PAYMENT_PROVIDER` | Phase 3 | `"fake"` for local development/testing (blocked in production) or `"bachs"` for production. |
-| `FAKE_PAYMENT_WEBHOOK_SECRET` | Phase 3 (dev) | HMAC secret used by the local fake payment provider. |
-| `BACHS_API_KEY` | Phase 3 | bachs.io API key for checkout and refunds. |
-| `BACHS_WEBHOOK_SECRET` | Phase 3 | bachs.io webhook signing secret. |
-| `BACHS_BASE_URL` | Phase 3 | bachs.io API base URL. |
+| `PAYMENT_PROVIDER` | Payments | `"paystack"` (production default), `"flutterwave"`, or `"fake"` for local development/testing (blocked in production). |
+| `FAKE_PAYMENT_WEBHOOK_SECRET` | Payments (dev) | HMAC secret used by the local fake payment provider. |
+| `PAYSTACK_SECRET_KEY` | Payments | Paystack secret key (`sk_test_…` / `sk_live_…`). Also verifies the `x-paystack-signature` webhook header. |
+| `PAYSTACK_BASE_URL` | Payments (opt) | Paystack API base URL (defaults to `https://api.paystack.co`). |
+| `FLUTTERWAVE_SECRET_KEY` | Payments (fallback) | Flutterwave secret key, only when `PAYMENT_PROVIDER=flutterwave`. |
+| `FLUTTERWAVE_WEBHOOK_HASH` | Payments (fallback) | Flutterwave dashboard webhook hash (`verif-hash` header). |
 | `POSTHOG_API_KEY` | Phase 6 (opt) | PostHog project API key for non-PII PRD metrics. |
 | `POSTHOG_HOST` | Phase 6 (opt) | PostHog ingest host (defaults to `https://eu.i.posthog.com`). |
 | `ERROR_MONITOR_WEBHOOK_URL` | Phase 6 (opt) | Optional webhook endpoint receiving redacted error reports. |

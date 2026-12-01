@@ -141,7 +141,8 @@ export default async function TermsPage() {
             goes toward Care Credits, payers pay a transparent{" "}
             <strong>
               {settings.serviceFeePercent}% service charge (minimum{" "}
-              {formatKobo(settings.serviceFeeMinKobo)})
+              {formatKobo(settings.serviceFeeMinKobo)}
+              {settings.serviceFeeMaxKobo > 0 ? `, maximum ${formatKobo(settings.serviceFeeMaxKobo)} before VAT` : ""})
             </strong>{" "}
             displayed clearly before payment.
           </p>

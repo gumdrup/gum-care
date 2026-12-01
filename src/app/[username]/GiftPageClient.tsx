@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { GiftPageData } from "@/lib/gifting/service";
 import { formatKobo } from "@/lib/money";
@@ -36,6 +36,74 @@ const REDEEM_TAG_LABELS: Record<GiftPageData["baskets"][number]["redeemTag"], st
   in_store: "Collected in store",
   both: "Delivered or collected in store",
 };
+
+/** A basket's progress as a ring with the percentage in the middle. */
+function ProgressRing({ percent, label }: { percent: number; label: string }) {
+  const value = Math.max(0, Math.min(100, percent));
+  const radius = 22;
+  const circumference = 2 * Math.PI * radius;
+  return (
+    <div
+      className={styles.progressRing}
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <svg viewBox="0 0 56 56" aria-hidden="true" focusable="false">
+        <circle className={styles.progressRingTrack} cx="28" cy="28" r={radius} />
+        <circle
+          className={styles.progressRingFill}
+          cx="28"
+          cy="28"
+          r={radius}
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - value / 100)}
+        />
+      </svg>
+      <span className={styles.progressRingValue} aria-hidden="true">
+        {value}%
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Pink progress bar with a heart at the current progress. The track uses the blush line
+ * colour so the unfilled part shows on both the page background and white cards. The heart
+ * is drawn (not an emoji) so it looks the same on every phone and stays brand pink.
+ */
+function ProgressBar({
+  percent,
+  label,
+  tone = "pink",
+}: {
+  percent: number;
+  label?: string;
+  /** Fill and heart colour: brand pink, or berry to tell a second bar apart. */
+  tone?: "pink" | "berry";
+}) {
+  const value = Math.max(0, Math.min(100, percent));
+  return (
+    <div
+      className={`${styles.progressBar} ${tone === "berry" ? styles.progressBerry : ""}`}
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      style={{ "--progress": `${value}%` } as React.CSSProperties}
+    >
+      <div className={styles.progressTrack}>
+        <div className={styles.progressFill} />
+      </div>
+      <svg className={styles.progressHeart} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.9 4.5 6.6 4.5c2.1 0 3.9 1.1 5.4 3.1 1.5-2 3.3-3.1 5.4-3.1 3.7 0 5.7 3.9 4.2 7.3C19.5 16.4 12 21 12 21z" />
+      </svg>
+    </div>
+  );
+}
 
 export function GiftPageClient({
   initialData,
@@ -76,6 +144,29 @@ export function GiftPageClient({
   const [includePersonalShopper, setIncludePersonalShopper] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Phones: the gift box is a drawer from the left, opened from a floating cart button.
+  const [cartOpen, setCartOpen] = useState(false);
+  const cartCloseRef = useRef<HTMLButtonElement | null>(null);
+  const cartFabRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!cartOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    cartCloseRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCartOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    const fab = cartFabRef.current;
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+      // Back to the cart button that opened it.
+      fab?.focus();
+    };
+  }, [cartOpen]);
 
   useEffect(() => {
     try {
@@ -370,6 +461,16 @@ export function GiftPageClient({
   const displayTotalKobo = withDelivery?.totalKobo ?? data.cart.totalKobo;
   const hasCheckoutSelection = cartCount > 0 || wantsPersonalShopper;
 
+  // Nothing left to check out (last item removed, or holds expired): close the drawer.
+  useEffect(() => {
+    if (!hasCheckoutSelection) setCartOpen(false);
+  }, [hasCheckoutSelection]);
+
+  function openCart() {
+    setView("basket");
+    setCartOpen(true);
+  }
+
   return (
     <div className={styles.page}>
       <header className={styles.topbar}>
@@ -481,55 +582,31 @@ export function GiftPageClient({
           </p>
         )}
 
-        {data.monthlyGoal && (
-          <section className={styles.overallProgress} aria-label="Monthly goal">
-            <div className={styles.basketCardTop}>
-              <strong>This month&apos;s goal</strong>
-              <span className={styles.basketMeta}>
-                {formatKobo(data.monthlyGoal.giftedKobo)} of{" "}
-                {formatKobo(data.monthlyGoal.goalKobo)}
-              </span>
-            </div>
-            <div
-              className={styles.progressTrack}
-              role="progressbar"
-              aria-label="Monthly goal progress"
-              aria-valuenow={data.monthlyGoal.progressPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className={styles.progressFill}
-                style={{ width: `${data.monthlyGoal.progressPercent}%` }}
-              />
-            </div>
-          </section>
-        )}
-
-        {multipleBaskets && (
-          <section
-            className={styles.overallProgress}
-            aria-label="Overall progress"
+        {(data.monthlyGoal || multipleBaskets) && (
+          // Side by side at every width (one takes the full row when it's alone).
+          <div
+            className={`${styles.progressPanel} ${data.monthlyGoal && multipleBaskets ? styles.progressPanelTwo : ""}`}
           >
-            <div className={styles.basketCardTop}>
-              <strong>All baskets</strong>
-              <span className={styles.basketMeta}>
-                {data.overallProgressPercent}% gifted
-              </span>
-            </div>
-            <div
-              className={styles.progressTrack}
-              role="progressbar"
-              aria-valuenow={data.overallProgressPercent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className={styles.progressFill}
-                style={{ width: `${data.overallProgressPercent}%` }}
-              />
-            </div>
-          </section>
+            {data.monthlyGoal && (
+              <section className={styles.progressStat} aria-label="Monthly goal">
+                <span className={styles.progressStatLabel}>This month&apos;s goal</span>
+                <span className={styles.progressStatValue}>
+                  {formatKobo(data.monthlyGoal.giftedKobo)}
+                  <span className={styles.progressStatOf}> of {formatKobo(data.monthlyGoal.goalKobo)}</span>
+                </span>
+                <ProgressBar percent={data.monthlyGoal.progressPercent} label="Monthly goal progress" />
+              </section>
+            )}
+            {multipleBaskets && (
+              <section className={styles.progressStat} aria-label="Overall progress">
+                <span className={styles.progressStatLabel}>All baskets</span>
+                <span className={styles.progressStatValue}>
+                  {data.overallProgressPercent}%<span className={styles.progressStatOf}> gifted</span>
+                </span>
+                <ProgressBar percent={data.overallProgressPercent} label="All baskets progress" tone="berry" />
+              </section>
+            )}
+          </div>
         )}
 
         {pendingSwitch && (
@@ -588,43 +665,35 @@ export function GiftPageClient({
                 <button
                   key={basket.id}
                   type="button"
-                  className={`${styles.basketCard} ${basket.id === data.defaultBasketId ? styles.basketCardHighlight : ""}`}
+                  className={styles.basketCard}
                   onClick={() => void openBasket(basket)}
                 >
                   <div className={styles.basketCardTop}>
-                    <h3 className={styles.basketName}>{basket.name}</h3>
-                    <span className={styles.basketMeta}>
-                      {basket.progressPercent}%
-                    </span>
+                    <div className={styles.basketCardHeading}>
+                      {basket.id === data.defaultBasketId && (
+                        <span className={styles.startBadge}>Start here</span>
+                      )}
+                      <h3 className={styles.basketName}>{basket.name}</h3>
+                    </div>
+                    <ProgressRing percent={basket.progressPercent} label={`${basket.name} progress`} />
                   </div>
                   <p className={styles.basketMeta}>
-                    {basket.storeName ?? "Store coming soon"} ·{" "}
-                    {basket.items.length}{" "}
-                    {basket.items.length === 1 ? "item" : "items"}
+                    {/* The store only when it isn't already the basket's name. */}
+                    {basket.storeName && basket.storeName !== basket.name ? `${basket.storeName} · ` : ""}
+                    {basket.items.length} {basket.items.length === 1 ? "item" : "items"}
                     {basket.fullyFunded ? " · fully gifted" : ""}
+                    {basket.personalShopper.eligible
+                      ? ` · delivery ${formatKobo(basket.personalShopper.feeKobo)} optional`
+                      : ""}
                   </p>
-                  <span className={styles.redeemTag}>
-                    {REDEEM_TAG_LABELS[basket.redeemTag]}
-                  </span>
-                  <div
-                    className={styles.progressTrack}
-                    role="progressbar"
-                    aria-label={`${basket.name} progress`}
-                    aria-valuenow={basket.progressPercent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className={styles.progressFill}
-                      style={{ width: `${basket.progressPercent}%` }}
-                    />
+                  <div className={styles.basketCardFooter}>
+                    <span className={styles.redeemTag}>{REDEEM_TAG_LABELS[basket.redeemTag]}</span>
+                    <span className={styles.basketArrow} aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <path d="M5 12h13M13 6l6 6-6 6" />
+                      </svg>
+                    </span>
                   </div>
-                  {basket.personalShopper.eligible && (
-                    <p className={styles.basketMeta}>
-                      Optional delivery for this basket:{" "}
-                      {formatKobo(basket.personalShopper.feeKobo)}
-                    </p>
-                  )}
                 </button>
               ))}
             </div>
@@ -655,27 +724,17 @@ export function GiftPageClient({
               </div>
 
               {selectedBasket && (
-                <div className={styles.overallProgress}>
-                  <p className={styles.basketMeta}>
-                    From {selectedBasket.storeName ?? "her store"} ·{" "}
-                    {selectedBasket.progressPercent}% gifted
-                  </p>
-                  <span className={styles.redeemTag}>
-                    {REDEEM_TAG_LABELS[selectedBasket.redeemTag]}
-                  </span>
-                  <div
-                    className={styles.progressTrack}
-                    role="progressbar"
-                    aria-label={`${selectedBasket.name} progress`}
-                    aria-valuenow={selectedBasket.progressPercent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <div
-                      className={styles.progressFill}
-                      style={{ width: `${selectedBasket.progressPercent}%` }}
-                    />
+                <div className={styles.basketCardTop}>
+                  <div className={styles.overallProgress}>
+                    <p className={styles.basketMeta}>
+                      {selectedBasket.storeName && selectedBasket.storeName !== selectedBasket.name
+                        ? `From ${selectedBasket.storeName} · `
+                        : ""}
+                      {selectedBasket.progressPercent}% gifted
+                    </p>
+                    <span className={styles.redeemTag}>{REDEEM_TAG_LABELS[selectedBasket.redeemTag]}</span>
                   </div>
+                  <ProgressRing percent={selectedBasket.progressPercent} label={`${selectedBasket.name} progress`} />
                 </div>
               )}
 
@@ -786,7 +845,8 @@ export function GiftPageClient({
             </section>
 
             <aside
-              className={styles.checkoutPanel}
+              id="gift-box"
+              className={`${styles.checkoutPanel} ${cartOpen ? styles.checkoutPanelOpen : ""}`}
               aria-labelledby="cart-heading"
             >
               <div className={styles.cartHeader}>
@@ -796,6 +856,15 @@ export function GiftPageClient({
                 <span className={styles.cartCount}>
                   {cartCount} / {data.cart.maxItems}
                 </span>
+                <button
+                  ref={cartCloseRef}
+                  type="button"
+                  className={styles.cartClose}
+                  aria-label="Close gift box"
+                  onClick={() => setCartOpen(false)}
+                >
+                  ✕
+                </button>
               </div>
 
               {!hasCheckoutSelection ? (
@@ -917,9 +986,16 @@ export function GiftPageClient({
                               type="button"
                               className={styles.whyButton}
                               aria-expanded={showFeeWhy}
+                              aria-controls="service-fee-why"
+                              aria-label="Why is there a service fee?"
+                              title="Why is there a service fee?"
                               onClick={() => setShowFeeWhy((prev) => !prev)}
                             >
-                              Why?
+                              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <circle cx="12" cy="12" r="9.5" />
+                                <path d="M12 11v5.5" />
+                                <circle cx="12" cy="7.6" r="0.6" className={styles.whyDot} />
+                              </svg>
                             </button>
                           </dt>
                           <dd className={styles.feeItems}>
@@ -928,7 +1004,7 @@ export function GiftPageClient({
                         </div>
 
                         {showFeeWhy && (
-                          <div className={styles.whyBox}>
+                          <div id="service-fee-why" className={styles.whyBox}>
                             100% of the item price goes to her store as Care
                             Credits. This small fee covers payment processing
                             and running Gumdrup, and includes VAT.
@@ -1142,6 +1218,38 @@ export function GiftPageClient({
           </div>
         )}
       </main>
+
+      {cartOpen && (
+        <button
+          type="button"
+          className={styles.cartBackdrop}
+          aria-label="Close gift box"
+          onClick={() => setCartOpen(false)}
+        />
+      )}
+
+      {hasCheckoutSelection && (
+        <button
+          ref={cartFabRef}
+          type="button"
+          className={`${styles.cartFab} ${cartOpen ? styles.cartFabHidden : ""}`}
+          tabIndex={cartOpen ? -1 : undefined}
+          aria-controls="gift-box"
+          aria-expanded={cartOpen}
+          aria-label={`Open gift box, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}
+          onClick={openCart}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M3 4h2l2.4 10.2a1.5 1.5 0 0 0 1.5 1.1h8.3a1.5 1.5 0 0 0 1.4-1l2-6.3H6.2" />
+            <circle cx="9.5" cy="19.5" r="1.4" />
+            <circle cx="17" cy="19.5" r="1.4" />
+          </svg>
+          {/* Re-keyed so the count bumps each time an item is added. */}
+          <span key={cartCount} className={styles.cartFabCount}>
+            {cartCount}
+          </span>
+        </button>
+      )}
     </div>
   );
 }

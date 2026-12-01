@@ -38,6 +38,7 @@ const FORBIDDEN_CLIENT_IMPORTS = [
   "getSmtpConfig",
   "FLUTTERWAVE_SECRET_KEY",
   "FLUTTERWAVE_WEBHOOK_HASH",
+  "PAYSTACK_SECRET_KEY",
 ];
 
 describe("Phase 6 secrets & client-boundary audit", () => {

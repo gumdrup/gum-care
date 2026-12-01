@@ -23,6 +23,10 @@
   --color-surface: #ffffff;
   --color-panel: #fee6ec;
   --color-border: #f2c9d3;
+  /* Soft shadow under small icons only (the progress heart); never on cards or buttons. */
+  --color-icon-shadow: rgba(59, 18, 48, 0.28);
+  /* Dims the page behind a drawer. */
+  --color-overlay: rgba(59, 18, 48, 0.4);
 
   /* Primary (blush-white text on brand pink buttons) */
   --color-primary: #ff77b3;
@@ -78,6 +82,8 @@
   --color-surface: #1f141a;
   --color-panel: #3a1f2e;
   --color-border: #36212c;
+  --color-icon-shadow: rgba(0, 0, 0, 0.55);
+  --color-overlay: rgba(0, 0, 0, 0.6);
 
   --color-primary: #ff77b3;
   --color-on-primary: #fff7f8;
@@ -109,6 +115,8 @@
     --color-surface: #1f141a;
     --color-panel: #3a1f2e;
     --color-border: #36212c;
+  --color-icon-shadow: rgba(0, 0, 0, 0.55);
+  --color-overlay: rgba(0, 0, 0, 0.6);
 
     --color-primary: #ff77b3;
     --color-on-primary: #fff7f8;

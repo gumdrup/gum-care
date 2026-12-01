@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
+import { LEGACY_FEE_SETTINGS } from "@/lib/settings/test-fixtures";
 import {
   computeConciergeFee,
   computeDeliveryCostKobo,
@@ -11,10 +11,10 @@ import {
 } from "./fees";
 import { estimateProviderFeesKobo, feeRuleFromSettings } from "@/lib/payments/split-guard";
 
-const serviceRule = serviceRuleFromSettings(DEFAULT_SETTINGS);
-const feeRule = feeRuleFromSettings(DEFAULT_SETTINGS);
-const conciergeRule = conciergeRuleFromSettings(DEFAULT_SETTINGS);
-const deliveryRule = deliveryRuleFromSettings(DEFAULT_SETTINGS);
+const serviceRule = serviceRuleFromSettings(LEGACY_FEE_SETTINGS);
+const feeRule = feeRuleFromSettings(LEGACY_FEE_SETTINGS);
+const conciergeRule = conciergeRuleFromSettings(LEGACY_FEE_SETTINGS);
+const deliveryRule = deliveryRuleFromSettings(LEGACY_FEE_SETTINGS);
 
 describe("service charge (6.5%, ₦250 floor)", () => {
   it("charges 6.5% above the floor", () => {
@@ -119,5 +119,50 @@ describe("payment breakdown", () => {
     // Never more than a few naira above what's needed (2% alone would be ₦30).
     expect(keptKobo - required).toBeLessThan(500);
     expect(b.serviceChargeKobo).toBeLessThan(25_000);
+  });
+});
+
+describe("beauty pricing defaults (4.8% capped at ₦10,000; concierge 3%, ₦200–₦2,000)", () => {
+  // Imported lazily so the legacy tests above keep their pinned values.
+  const live = async () => (await import("@/lib/settings/schema")).DEFAULT_SETTINGS;
+
+  it("charges 4.8% with a ₦250 minimum and stops at ₦10,000 before VAT", async () => {
+    const rule = serviceRuleFromSettings(await live());
+    expect(computeServiceChargeKobo(1_000_000, rule)).toBe(48_000); // ₦10,000 -> ₦480
+    expect(computeServiceChargeKobo(300_000, rule)).toBe(25_000); // floor
+    expect(computeServiceChargeKobo(25_000_000, rule)).toBe(1_000_000); // ₦250,000 -> capped ₦10,000
+  });
+
+  it("caps the giver's charge on a large gift and still covers the provider fee", async () => {
+    const settings = await live();
+    const b = computePaymentBreakdown({ goodsKobo: 25_000_000, rule: serviceRuleFromSettings(settings) });
+    // ₦10,000 + 7.5% VAT = ₦10,750.
+    expect(b.serviceChargeKobo).toBe(1_075_000);
+    const fees = feeRuleFromSettings(settings);
+    expect(b.gumdrupShareKobo - (b.vatKobo ?? 0)).toBeGreaterThanOrEqual(
+      estimateProviderFeesKobo(b.totalKobo, fees) + fees.feeSafetyMarginKobo,
+    );
+  });
+
+  it("never lets the cap refuse a gift: it rises to the provider's cost, but no higher than uncapped", async () => {
+    // A ₦5,000 cap on a ₦1,000,000 gift: 2.15% of the total is ~₦21,800, far above the cap.
+    // An uncapped provider fee (Flutterwave-style), where the floor matters.
+    const settings = { ...(await live()), serviceFeeMaxKobo: 500_000, providerFeePercent: 2.15, providerFeeCapKobo: 0, providerFeeFlatKobo: 0 };
+    const rule = serviceRuleFromSettings(settings);
+    const goods = 100_000_000;
+    const b = computePaymentBreakdown({ goodsKobo: goods, rule });
+    const fees = feeRuleFromSettings(settings);
+    const required = estimateProviderFeesKobo(b.totalKobo, fees) + fees.feeSafetyMarginKobo;
+    expect(b.gumdrupShareKobo - (b.vatKobo ?? 0)).toBeGreaterThanOrEqual(required);
+    // Only just enough: within a naira or two of the requirement, and below the uncapped 4.8%.
+    expect(b.gumdrupShareKobo - (b.vatKobo ?? 0) - required).toBeLessThan(500);
+    expect(b.serviceChargeKobo - (b.vatKobo ?? 0)).toBeLessThan(Math.round(goods * 0.048));
+  });
+
+  it("concierge: 3% of the basket, ₦200 minimum, ₦2,000 maximum, 75% to the store", async () => {
+    const rule = conciergeRuleFromSettings(await live());
+    expect(computeConciergeFee(400_000, rule)).toEqual({ conciergeFeeKobo: 20_000, storeShareKobo: 15_000, gumdrupShareKobo: 5_000 });
+    expect(computeConciergeFee(4_000_000, rule)).toEqual({ conciergeFeeKobo: 120_000, storeShareKobo: 90_000, gumdrupShareKobo: 30_000 });
+    expect(computeConciergeFee(20_000_000, rule).conciergeFeeKobo).toBe(200_000);
   });
 });

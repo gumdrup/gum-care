@@ -37,7 +37,7 @@
   padding: 0 var(--space-4) var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .heroCard {
@@ -63,7 +63,7 @@
 
 .bannerFallback {
   width: 100%;
-  height: 112px;
+  height: 88px;
   background-color: var(--color-panel);
   display: flex;
   align-items: center;
@@ -72,17 +72,17 @@
 
 .bannerMark {
   font-family: var(--font-heading);
-  font-size: 1.5rem;
+  font-size: 1.2rem;
   font-weight: 500;
   color: var(--color-text);
   letter-spacing: -0.02em;
 }
 
 .heroBody {
-  padding: var(--space-5);
+  padding: var(--space-4) var(--space-4) var(--space-5);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 
 .pillRow {
@@ -94,33 +94,33 @@
 .zonePill {
   display: inline-flex;
   align-items: center;
-  padding: 5px 11px;
-  border-radius: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background-color: var(--color-bg);
   color: var(--color-text-muted);
-  font-size: 0.74rem;
+  font-size: 0.66rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   text-transform: capitalize;
 }
 
 .coveredPill {
   display: inline-flex;
   align-items: center;
-  padding: 5px 11px;
-  border-radius: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
-  font-size: 0.74rem;
+  font-size: 0.66rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   text-transform: capitalize;
 }
 
 .title {
   font-family: var(--font-heading);
-  font-size: clamp(1.75rem, 4vw, 2.5rem);
-  line-height: 1.12;
+  font-size: clamp(1.5rem, 3.6vw, 2.05rem);
+  line-height: 1.1;
   letter-spacing: -0.02em;
   margin: 0;
 }
@@ -128,9 +128,9 @@
 .subtitle {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.98rem;
-  line-height: 1.55;
-  max-width: 62ch;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  max-width: 58ch;
 }
 
 .scheduleRow {
@@ -138,7 +138,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  font-size: 0.9rem;
+  margin-top: var(--space-1);
+  font-size: 0.8rem;
   color: var(--color-text-muted);
 }
 
@@ -148,7 +149,7 @@
   border-radius: 4px;
   background-color: var(--color-warning-bg);
   color: var(--color-warning-text);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   line-height: 1.45;
 }
 
@@ -166,7 +167,7 @@
   margin: 0;
   font-weight: 500;
   color: var(--color-success-text);
-  font-size: 0.95rem;
+  font-size: 0.84rem;
 }
 
 .alertBanner {
@@ -175,20 +176,20 @@
   border-radius: 4px;
   background-color: var(--color-warning-bg);
   color: var(--color-warning-text);
-  font-size: 0.92rem;
+  font-size: 0.82rem;
   line-height: 1.45;
 }
 
 .workspace {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .itemsSection {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-3);
   min-width: 0;
 }
 
@@ -201,30 +202,32 @@
 
 .sectionTitle {
   font-family: var(--font-heading);
-  font-size: 1.45rem;
+  font-size: 1.2rem;
   margin: 0;
 }
 
 .sectionMeta {
-  font-size: 0.9rem;
+  font-size: 0.78rem;
   color: var(--color-text-muted);
 }
 
 .emptyCard {
   background-color: var(--color-surface);
   border-radius: 4px;
-  padding: var(--space-5);
+  padding: var(--space-4);
   color: var(--color-text-muted);
+  font-size: 0.84rem;
 }
 
 .emptyCard p {
   margin: 0;
 }
 
+/* Two columns even on phones: a compact shop, not a long scroll. */
 .itemsGrid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--space-4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 .itemCard {
@@ -237,7 +240,7 @@
 
 .itemMedia {
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 1 / 1;
   background-color: var(--color-bg);
   overflow: hidden;
 }
@@ -256,31 +259,31 @@
   align-items: center;
   justify-content: center;
   font-family: var(--font-heading);
-  font-size: 2rem;
+  font-size: 1.6rem;
   color: var(--color-text-muted);
 }
 
 .itemContent {
-  padding: var(--space-4);
+  padding: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 6px;
   flex: 1;
 }
 
+/* Name above price on narrow cards; side by side once there's room. */
 .itemTop {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex-direction: column;
+  gap: 2px;
 }
 
 .itemName {
   margin: 0;
   font-family: var(--font-body);
-  font-size: 1rem;
+  font-size: 0.86rem;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.3;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -294,7 +297,7 @@
   border-radius: 4px;
   background-color: var(--color-panel);
   color: var(--color-accent-link);
-  font-size: 0.78rem;
+  font-size: 0.7rem;
   font-weight: 700;
   line-height: 1.2;
 }
@@ -302,28 +305,32 @@
 .itemPriceCol {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 1px;
   flex-shrink: 0;
 }
 
 .itemPrice {
-  font-weight: 500;
-  font-size: 0.98rem;
+  font-weight: 600;
+  font-size: 0.9rem;
   white-space: nowrap;
 }
 
 .itemUnitHint {
-  font-size: 0.76rem;
+  font-size: 0.68rem;
   color: var(--color-text-muted);
   white-space: nowrap;
 }
 
 .itemDesc {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.45;
+  font-size: 0.76rem;
+  line-height: 1.4;
   color: var(--color-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .itemActionRow {
@@ -340,12 +347,12 @@
   border: none;
   border-radius: 4px;
   font-family: var(--font-body);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.06em;
   text-transform: capitalize;
   cursor: pointer;
-  padding: 0 var(--space-4);
+  padding: 0 var(--space-3);
 }
 
 .primaryBtn,
@@ -374,11 +381,12 @@
   width: 100%;
   min-height: var(--touch-target);
   border-radius: 4px;
-  font-size: 0.76rem;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
+  text-align: center;
   text-transform: capitalize;
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
 }
 
 .beingGiftedBadge {
@@ -394,10 +402,10 @@
 .checkoutPanel {
   background-color: var(--color-surface);
   border-radius: 4px;
-  padding: var(--space-5);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-2);
 }
 
 .cartHeader {
@@ -409,12 +417,12 @@
 
 .cartTitle {
   font-family: var(--font-heading);
-  font-size: 1.4rem;
+  font-size: 1.15rem;
   margin: 0;
 }
 
 .cartCount {
-  font-size: 0.9rem;
+  font-size: 0.78rem;
   color: var(--color-text-muted);
   font-weight: 500;
 }
@@ -424,7 +432,7 @@
   flex-direction: column;
   gap: var(--space-2);
   color: var(--color-text-muted);
-  font-size: 0.94rem;
+  font-size: 0.82rem;
   line-height: 1.5;
 }
 
@@ -438,7 +446,7 @@
   border-radius: 4px;
   background-color: var(--color-success-bg);
   color: var(--color-success-text);
-  font-size: 0.88rem;
+  font-size: 0.78rem;
   line-height: 1.45;
 }
 
@@ -448,13 +456,13 @@
   border-radius: 4px;
   background-color: var(--color-panel);
   color: var(--color-text);
-  font-size: 0.88rem;
+  font-size: 0.78rem;
   line-height: 1.5;
 }
 
 .holdHint {
   margin: 0;
-  font-size: 0.85rem;
+  font-size: 0.76rem;
   color: var(--color-text-muted);
 }
 
@@ -471,7 +479,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) 0;
+  padding: var(--space-2) 0;
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -484,7 +492,7 @@
 
 .cartItemName {
   font-weight: 500;
-  font-size: 0.94rem;
+  font-size: 0.84rem;
 }
 
 .removeLink {
@@ -493,14 +501,14 @@
   padding: 0;
   color: var(--color-accent-link);
   font-family: var(--font-body);
-  font-size: 0.84rem;
+  font-size: 0.76rem;
   cursor: pointer;
   min-height: 28px;
 }
 
 .cartRowPrice {
   font-weight: 500;
-  font-size: 0.94rem;
+  font-size: 0.84rem;
   white-space: nowrap;
 }
 
@@ -508,7 +516,7 @@
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .totalRow {
@@ -516,7 +524,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  font-size: 0.94rem;
+  font-size: 0.82rem;
   font-weight: 700;
 }
 
@@ -533,33 +541,67 @@
 .feeLabel {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  font-size: 14px;
+  gap: 6px;
+  font-size: 0.82rem;
 }
 .feeItems {
-  font-size: 14px;
+  font-size: 0.82rem;
   font-weight: 700;
 }
 
+/* Small info icon next to "Service fee"; opens the explanation below the row. */
 .whyButton {
-  background-color: var(--color-bg);
-  color: var(--color-accent-link);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
   border: none;
-  border-radius: 4px;
-  padding: 2px 10px;
-  min-height: 28px;
-  font-family: var(--font-body);
-  font-size: 0.8rem;
-  font-weight: 500;
+  border-radius: 999px;
+  background: none;
+  color: var(--color-text-muted);
   cursor: pointer;
+  transition: color 150ms ease;
+}
+
+/* Invisible 36px tap area around the 16px icon. */
+.whyButton::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+
+.whyButton svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.whyDot {
+  fill: currentColor;
+  stroke-width: 1.4;
+}
+
+.whyButton:hover,
+.whyButton[aria-expanded="true"] {
+  color: var(--color-accent-link);
+}
+
+.whyButton:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .whyBox {
   background-color: var(--color-bg);
   color: var(--color-text-muted);
   border-radius: 4px;
-  padding: var(--space-3);
-  font-size: 0.86rem;
+  padding: 8px 10px;
+  font-size: 0.72rem;
   line-height: 1.45;
 }
 
@@ -569,23 +611,23 @@
 }
 
 .grandTotalRow {
-  padding-top: var(--space-3);
-  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  margin-top: 2px;
   border-top: 1px solid var(--color-border);
-  font-size: 1.05rem;
+  font-size: 0.95rem;
 }
 
 .grandTotalRow dt,
 .grandTotalRow dd {
   color: var(--color-text);
-  font-weight: 500;
+  font-weight: 700;
 }
 
 .checkoutForm {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding-top: var(--space-2);
+  gap: 10px;
+  padding-top: var(--space-1);
 }
 
 .fieldset {
@@ -594,12 +636,12 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .legend,
 .label {
-  font-size: 0.88rem;
+  font-size: 0.74rem;
   font-weight: 500;
   color: var(--color-text);
 }
@@ -609,24 +651,26 @@
   color: var(--color-text-muted);
 }
 
+/* Pill switch: blush track, the chosen option a white pill. */
 .togglePair {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 6px;
-  background-color: var(--color-bg);
-  border-radius: 4px;
+  gap: 3px;
+  padding: 3px;
+  background-color: var(--color-panel);
+  border-radius: 999px;
 }
 
 .toggleOption,
 .toggleOptionActive {
-  min-height: var(--touch-target);
+  min-height: 34px;
   border: none;
-  border-radius: 4px;
+  border-radius: 999px;
   font-family: var(--font-body);
-  font-size: 0.86rem;
+  font-size: 0.74rem;
   cursor: pointer;
-  padding: 8px 12px;
+  padding: 4px 10px;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .toggleOption {
@@ -636,20 +680,25 @@
 }
 
 .toggleOption:hover {
-  background-color: var(--color-surface);
   color: var(--color-text);
 }
 
 .toggleOptionActive {
-  background-color: var(--color-panel);
+  background-color: var(--color-surface);
   color: var(--color-accent-link);
   font-weight: 700;
+}
+
+.toggleOption:focus-visible,
+.toggleOptionActive:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .input,
@@ -661,8 +710,9 @@
   border: none;
   border-radius: 4px;
   font-family: var(--font-body);
-  font-size: 0.95rem;
-  padding: 10px 12px;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  padding: 7px 12px;
 }
 
 .input:focus-visible,
@@ -672,18 +722,23 @@
 }
 
 .input {
-  min-height: var(--touch-target);
+  min-height: 38px;
+}
+
+.textarea,
+textarea.input {
+  min-height: 0;
 }
 
 .personalShopperToggle {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 16px;
+  padding: 12px;
   border-radius: 4px;
   background-color: var(--color-panel);
   color: var(--color-text);
-  font-size: 0.9rem;
+  font-size: 0.76rem;
   line-height: 1.45;
   cursor: pointer;
 }
@@ -698,13 +753,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14px;
+  font-size: 0.82rem;
   color: var(--color-text);
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .shopperTotal {
-  font-size: 14px;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--color-text);
   white-space: nowrap;
@@ -719,8 +774,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 0;
-  font-size: 12px;
+  padding: 3px 0;
+  font-size: 0.74rem;
   color: var(--color-text-muted);
 }
 
@@ -732,8 +787,8 @@
 
 .shopperHint {
   display: block;
-  margin-top: 9px;
-  font-size: 10px;
+  margin-top: 8px;
+  font-size: 0.7rem;
   line-height: 1.5;
   color: var(--color-text-muted);
   opacity: 0.85;
@@ -772,8 +827,8 @@
   padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 0.84rem;
+  gap: 6px;
+  font-size: 0.76rem;
   line-height: 1.5;
   color: var(--color-text-muted);
 }
@@ -787,7 +842,7 @@
 }
 
 .fieldHint {
-  font-size: 0.8rem;
+  font-size: 0.68rem;
   color: var(--color-text-muted);
 }
 
@@ -795,16 +850,16 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  font-size: 0.86rem;
-  line-height: 1.45;
+  font-size: 0.72rem;
+  line-height: 1.4;
   color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .checkbox {
-  width: 18px;
-  height: 18px;
-  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
   flex-shrink: 0;
   accent-color: var(--color-accent-link);
 }
@@ -847,25 +902,35 @@
 
 @media (min-width: 600px) {
   .itemsGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 920px) {
   .heroBody {
-    padding: var(--space-6);
+    padding: var(--space-5) var(--space-6) var(--space-6);
+  }
+
+  .itemsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.95fr);
+    grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
     align-items: start;
-    gap: var(--space-6);
+    gap: var(--space-5);
   }
 
+  /* Pinned while the page scrolls. Never taller than the window, so it can always stick
+     and the Pay button stays reachable; longer contents scroll inside the box. */
   .checkoutPanel {
     position: sticky;
     top: var(--space-4);
+    max-height: calc(100vh - var(--space-4) * 2);
+    max-height: calc(100dvh - var(--space-4) * 2);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 
@@ -873,7 +938,7 @@
 .basketList {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
 
 @media (min-width: 768px) {
@@ -885,8 +950,8 @@
 .basketCard {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-5);
+  gap: var(--space-2);
+  padding: var(--space-4);
   border-radius: 4px;
   background-color: var(--color-surface);
   color: var(--color-text);
@@ -897,28 +962,187 @@
   min-height: var(--touch-target);
 }
 
-.basketCardHighlight {
+.basketCard:focus-visible {
   outline: 2px solid var(--color-primary);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+.basketCardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+/* The arrow says "this opens": nudges right and fills pink on hover and focus. */
+.basketArrow {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  transition: background-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.basketArrow svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.basketCard:hover .basketArrow,
+.basketCard:focus-visible .basketArrow {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  transform: translateX(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .basketArrow {
+    transition: none;
+  }
+  .basketCard:hover .basketArrow,
+  .basketCard:focus-visible .basketArrow {
+    transform: none;
+  }
 }
 
 .basketCardTop {
   display: flex;
   justify-content: space-between;
   gap: var(--space-3);
-  align-items: baseline;
+  align-items: center;
+}
+
+.basketCardHeading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Marks the suggested basket (first one not fully gifted) instead of an outline. */
+.startBadge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background-color: var(--color-panel);
+  color: var(--color-accent-link);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Basket progress ring with the percentage in the middle. */
+.progressRing {
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+
+.progressRing svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.progressRingTrack,
+.progressRingFill {
+  fill: none;
+  stroke-width: 6;
+}
+
+.progressRingTrack {
+  stroke: var(--color-border);
+}
+
+.progressRingFill {
+  stroke: var(--color-primary);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms ease;
+}
+
+.progressRingValue {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-text);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+/* "This month's goal" and "All baskets": one card, side by side at every width,
+   split by a hairline. */
+.progressPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+}
+
+.progressPanelTwo {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.progressPanelTwo > .progressStat + .progressStat {
+  padding-left: var(--space-4);
+  margin-left: var(--space-4);
+  border-left: 1px solid var(--color-border);
+}
+
+.progressStat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.progressStatLabel {
+  color: var(--color-text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.progressStatValue {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.progressStatOf {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .basketName {
   margin: 0;
   font-family: var(--font-heading);
-  font-size: 1.15rem;
+  font-size: 1rem;
+  line-height: 1.25;
 }
 
 .basketMeta {
   margin: 0;
   color: var(--color-text-muted);
-  font-size: 0.85rem;
+  font-size: 0.76rem;
+  line-height: 1.45;
 }
 
 .redeemTag {
@@ -928,21 +1152,54 @@
   border-radius: 999px;
   background-color: var(--color-lavender-soft);
   color: var(--color-text);
-  font-size: 0.78rem;
+  font-size: 0.68rem;
   font-weight: 600;
+}
+
+/* Room above and below the 8px track for the heart, which sits on the fill's end. */
+.progressBar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 24px;
 }
 
 .progressTrack {
   width: 100%;
-  height: 8px;
-  border-radius: 4px;
-  background-color: var(--color-bg);
+  height: 6px;
+  border-radius: 3px;
+  /* Blush line colour: visible on the page background and on white cards. */
+  background-color: var(--color-border);
   overflow: hidden;
 }
 
 .progressFill {
+  width: var(--progress, 0%);
   height: 100%;
-  background-color: var(--color-primary);
+  background-color: var(--bar-color, var(--color-primary));
+}
+
+/* Second bar colour (berry), so the two summary bars read apart. */
+.progressBerry {
+  --bar-color: var(--color-accent-link);
+}
+
+.progressHeart {
+  position: absolute;
+  top: 50%;
+  /* Clamped so the heart stays inside the bar at 0% and 100%. */
+  left: clamp(10px, var(--progress, 0%), calc(100% - 10px));
+  width: 20px;
+  height: 20px;
+  transform: translate(-50%, -50%);
+  fill: var(--bar-color, var(--color-primary));
+  stroke: var(--color-surface);
+  stroke-width: 2px;
+  paint-order: stroke;
+  /* Subtle lift so the heart reads above the bar (icon only; cards stay flat). */
+  filter: drop-shadow(0 1px 2px var(--color-icon-shadow));
+  pointer-events: none;
 }
 
 .overallProgress {
@@ -956,10 +1213,11 @@
   min-height: var(--touch-target);
   padding: 0 var(--space-3);
   border: none;
-  border-radius: 4px;
+  border-radius: 999px;
   background-color: var(--color-surface);
   color: var(--color-accent-link);
   font-family: var(--font-body);
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
 }
@@ -968,9 +1226,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-5);
+  padding: var(--space-4);
   border-radius: 4px;
   background-color: var(--color-surface);
+  font-size: 0.86rem;
 }
 
 .switchActions {
@@ -987,6 +1246,175 @@
   background-color: var(--color-bg);
   color: var(--color-text);
   font-family: var(--font-body);
+  font-size: 0.78rem;
   font-weight: 700;
   cursor: pointer;
+}
+
+/* ---- Phones: gift box as a drawer from the left, opened by a floating cart ---- */
+
+.cartClose,
+.cartFab,
+.cartBackdrop {
+  display: none;
+}
+
+@media (max-width: 919.98px) {
+  .checkoutPanel {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    width: min(400px, 88vw);
+    border-radius: 0 8px 8px 0;
+    padding-bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: translateX(-104%);
+    visibility: hidden;
+    transition:
+      transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      visibility 0s linear 280ms;
+  }
+
+  .checkoutPanelOpen {
+    transform: none;
+    visibility: visible;
+    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .cartHeader {
+    align-items: center;
+  }
+
+  .cartClose {
+    display: inline-grid;
+    place-items: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
+    border: none;
+    border-radius: 999px;
+    background-color: var(--color-bg);
+    color: var(--color-text);
+    font-size: 0.9rem;
+    cursor: pointer;
+  }
+
+  .cartBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    border: none;
+    padding: 0;
+    background-color: var(--color-overlay);
+    cursor: pointer;
+    animation: cartFade 200ms ease both;
+  }
+
+  .cartFab {
+    display: inline-grid;
+    place-items: center;
+    position: fixed;
+    left: var(--space-4);
+    bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
+    z-index: 50;
+    width: 56px;
+    height: 56px;
+    border: none;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+    cursor: pointer;
+    filter: drop-shadow(0 3px 8px var(--color-icon-shadow));
+    animation: cartFabIn 320ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  }
+
+  /* Hidden (not removed) while the drawer is open, so the pop-in plays only once. */
+  .cartFabHidden {
+    visibility: hidden;
+  }
+
+  .cartFab:focus-visible {
+    outline: 2px solid var(--color-accent-link);
+    outline-offset: 3px;
+  }
+
+  .cartFab svg {
+    width: 26px;
+    height: 26px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cartFabCount {
+    position: absolute;
+    top: -2px;
+    right: -2px;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background-color: var(--color-surface);
+    color: var(--color-accent-link);
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 22px;
+    text-align: center;
+    animation: cartBump 360ms ease both;
+  }
+
+  /* Room at the bottom so the floating cart never covers the last item's button. */
+  .container {
+    padding-bottom: calc(var(--space-8) + 64px);
+  }
+}
+
+@keyframes cartFabIn {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cartBump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cartFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checkoutPanel,
+  .checkoutPanelOpen {
+    transition: none;
+  }
+  .cartFab,
+  .cartFabCount,
+  .cartBackdrop {
+    animation: none;
+  }
 }

@@ -44,7 +44,7 @@ export interface AdminOverviewView {
     conciergeRevenueKobo: number;
     /** Output VAT collected (owed to FIRS). */
     vatCollectedKobo: number;
-    /** Input VAT inside Flutterwave's fees. */
+    /** Input VAT inside the payment provider's fees. */
     providerVatKobo: number;
   } | null;
   /** Root only: stores by credit still owed, highest first (top 6), and how many stores in total. */

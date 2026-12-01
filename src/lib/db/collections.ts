@@ -863,6 +863,8 @@ export interface OrderSplitSnapshot {
 export interface OrderFeeSnapshot {
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
+  /** Goods service charge cap before VAT (absent on orders before the cap; 0 = uncapped). */
+  serviceFeeMaxKobo?: number;
   conciergePercent: number;
   conciergeStoreSharePercent: number;
   conciergeMinKobo: number;

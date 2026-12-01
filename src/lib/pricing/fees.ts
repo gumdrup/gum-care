@@ -38,6 +38,12 @@ export interface ServiceChargeRule {
   /** Goods only, with the minimum below. */
   serviceFeePercent: number;
   serviceFeeMinKobo: number;
+  /**
+   * Cap on the goods charge before VAT (0 or omitted = uncapped). With `coverProviderFees`
+   * the capped charge still rises as far as the processor's fee + margin need, up to the
+   * uncapped amount, so a capped gift is never refused for not covering fees.
+   */
+  serviceFeeMaxKobo?: number;
   /** Concierge fee + delivery cost, no minimum. Omitted = 0. */
   deliveryServiceFeePercent?: number;
   /**
@@ -56,15 +62,25 @@ export function vatInsideKobo(inclusiveKobo: number, vatPercent: number): number
   return Math.round((inclusiveKobo * vatPercent) / (100 + vatPercent));
 }
 
-/**
- * Goods service charge: `max(round(base × percent), floor)`, and 0 when the base is 0.
- */
-export function computeServiceChargeKobo(baseKobo: number, rule: ServiceChargeRule): number {
+/** Goods service charge before any cap: `max(round(base × percent), floor)`, 0 when the base is 0. */
+function uncappedServiceChargeKobo(baseKobo: number, rule: ServiceChargeRule): number {
   assertNonNegativeKobo(baseKobo, "Service charge base");
   assertNonNegativeKobo(rule.serviceFeeMinKobo, "Minimum service charge");
   assertPercent(rule.serviceFeePercent, "Service charge percentage");
   if (baseKobo === 0) return 0;
   return Math.max(percentOfKobo(baseKobo, rule.serviceFeePercent), rule.serviceFeeMinKobo);
+}
+
+/**
+ * Goods service charge: `max(round(base × percent), floor)`, capped at `serviceFeeMaxKobo`
+ * when set, and 0 when the base is 0. (The processor-fee floor on a capped charge is
+ * applied in `computePaymentBreakdown`, which knows the full total.)
+ */
+export function computeServiceChargeKobo(baseKobo: number, rule: ServiceChargeRule): number {
+  const uncapped = uncappedServiceChargeKobo(baseKobo, rule);
+  const cap = rule.serviceFeeMaxKobo ?? 0;
+  assertNonNegativeKobo(cap, "Maximum service charge");
+  return cap > 0 ? Math.min(uncapped, cap) : uncapped;
 }
 
 export interface ConciergeRule {
@@ -182,7 +198,8 @@ export function computePaymentBreakdown(params: {
     throw new RangeError("Concierge store share cannot exceed the concierge fee.");
   }
 
-  const goodsServiceKobo = computeServiceChargeKobo(goodsKobo, params.rule);
+  let goodsServiceKobo = computeServiceChargeKobo(goodsKobo, params.rule);
+  const uncappedGoodsServiceKobo = uncappedServiceChargeKobo(goodsKobo, params.rule);
   const deliveryBaseKobo = conciergeFeeKobo + deliveryCostKobo;
   const storeShareKobo = goodsKobo + conciergeStoreShareKobo + deliveryCostKobo;
   let deliveryServiceKobo =
@@ -193,6 +210,20 @@ export function computePaymentBreakdown(params: {
   const vatOn = () => percentOfKobo(goodsServiceKobo + deliveryServiceKobo + gumdrupConciergeCutKobo, vatPercent);
 
   const fees = params.rule.coverProviderFees;
+  if (fees && goodsServiceKobo < uncappedGoodsServiceKobo) {
+    // The cap is binding. Raise the capped charge only as far as needed for Gumdrup's
+    // share (excluding VAT) to cover the processor's fee + margin, never above the
+    // uncapped charge, so the cap never causes a gift to be refused.
+    for (let pass = 0; pass < 8; pass += 1) {
+      const vat = vatOn();
+      const total = goodsKobo + deliveryBaseKobo + goodsServiceKobo + deliveryServiceKobo + vat;
+      const required = estimateProviderFeesKobo(total, fees) + fees.feeSafetyMarginKobo;
+      const shortfall = required - (total - storeShareKobo - vat);
+      if (shortfall <= 0) break;
+      goodsServiceKobo = Math.min(uncappedGoodsServiceKobo, goodsServiceKobo + shortfall);
+      if (goodsServiceKobo === uncappedGoodsServiceKobo) break;
+    }
+  }
   if (fees && deliveryBaseKobo > 0) {
     // Raise only as far as needed: Gumdrup's share, excluding the VAT it owes, must
     // cover the estimated processor fee + margin. A few passes settle it (the fee grows
@@ -228,6 +259,7 @@ export function serviceRuleFromSettings(settings: AppSettings): ServiceChargeRul
   return {
     serviceFeePercent: settings.serviceFeePercent,
     serviceFeeMinKobo: settings.serviceFeeMinKobo,
+    serviceFeeMaxKobo: settings.serviceFeeMaxKobo,
     deliveryServiceFeePercent: settings.personalShopperServiceFeePercent,
     coverProviderFees: feeRuleFromSettings(settings),
     vatPercent: settings.vatPercent,

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
+import { LEGACY_FEE_SETTINGS } from "@/lib/settings/test-fixtures";
 import { checkSplitPayment, estimateProviderFeesKobo, feeRuleFromSettings, isSplitConfirmed } from "./split-guard";
 import { readFlutterwaveSplit } from "./flutterwave";
 
-const rule = feeRuleFromSettings(DEFAULT_SETTINGS);
+const rule = feeRuleFromSettings(LEGACY_FEE_SETTINGS);
 
 describe("split payment safety guard", () => {
   it("passes a small gift: ₦3,000 of goods + ₦250 service charge", () => {
@@ -24,9 +24,9 @@ describe("split payment safety guard", () => {
   });
 
   it("follows the fee settings, so a settings change changes the next estimate", () => {
-    const capped = feeRuleFromSettings({ ...DEFAULT_SETTINGS, providerFeePercent: 1.4, providerFeeCapKobo: 200_000 });
+    const capped = feeRuleFromSettings({ ...LEGACY_FEE_SETTINGS, providerFeePercent: 1.4, providerFeeCapKobo: 200_000 });
     expect(estimateProviderFeesKobo(50_000_000, capped)).toBe(200_000 + 5_000);
-    const withFlat = feeRuleFromSettings({ ...DEFAULT_SETTINGS, providerFeeFlatKobo: 10_000 });
+    const withFlat = feeRuleFromSettings({ ...LEGACY_FEE_SETTINGS, providerFeeFlatKobo: 10_000 });
     expect(estimateProviderFeesKobo(100_000, withFlat)).toBe(2_150 + 10_000);
   });
 
@@ -47,5 +47,22 @@ describe("split payment safety guard", () => {
     });
     expect(readFlutterwaveSplit({ amount: 1000 })).toEqual({ status: "unknown" });
     expect(readFlutterwaveSplit({ subaccounts: [{ id: 42 }] })).toEqual({ status: "unknown" });
+  });
+});
+
+describe("Paystack fee estimate (default settings)", () => {
+  it("matches 1.5% + ₦100, capped at ₦2,000, plus VAT, and never under-counts", async () => {
+    const { DEFAULT_SETTINGS } = await import("@/lib/settings/schema");
+    const paystack = feeRuleFromSettings(DEFAULT_SETTINGS);
+    const actual = (totalKobo: number) => Math.ceil(Math.min(totalKobo * 0.015 + 10_000, 200_000) * 1.075);
+    for (const total of [300_000, 1_000_000, 5_000_000, 12_666_700, 20_000_000, 100_000_000]) {
+      const stamp = total > DEFAULT_SETTINGS.stampDutyThresholdKobo ? DEFAULT_SETTINGS.stampDutyKobo : 0;
+      const estimate = estimateProviderFeesKobo(total, paystack) - stamp;
+      expect(estimate).toBeGreaterThanOrEqual(actual(total));
+      // Within ₦15 of the real fee: close enough not to refuse safe gifts.
+      expect(estimate - actual(total)).toBeLessThanOrEqual(1_500);
+    }
+    // Large payments stop at ₦2,150 (₦2,000 + VAT).
+    expect(estimateProviderFeesKobo(100_000_000, paystack) - DEFAULT_SETTINGS.stampDutyKobo).toBe(215_000);
   });
 });

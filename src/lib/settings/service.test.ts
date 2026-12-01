@@ -159,3 +159,20 @@ describe("settings service, 60s cache, and audit log", () => {
     expect(current.itemsPerBasket).toBe(DEFAULT_SETTINGS.itemsPerBasket);
   });
 });
+
+describe("store concierge share must fit inside the concierge rate", () => {
+  it("refuses a store share above the concierge rate and suggests the 75% value", async () => {
+    invalidateSettingsCache();
+    const { store } = createInMemorySettingsStore();
+    const actor = { userId: "root", email: "root@gumdrup.com" };
+    await expect(
+      updateSettings({ personalShopperConciergePercent: 3, personalShopperStoreSharePercent: 3.75 }, actor, { store, useCache: false }),
+    ).rejects.toThrow(/use 2\.25/);
+    const saved = await updateSettings(
+      { personalShopperConciergePercent: 3, personalShopperStoreSharePercent: 2.25 },
+      actor,
+      { store, useCache: false },
+    );
+    expect(saved.settings.personalShopperStoreSharePercent).toBe(2.25);
+  });
+});

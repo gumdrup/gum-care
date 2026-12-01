@@ -19,7 +19,7 @@ import {
   type WhatsAppAlertPayload,
   type WhatsAppSender,
 } from "@/lib/notifications/whatsapp";
-import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
+import { LEGACY_FEE_SETTINGS } from "@/lib/settings/test-fixtures";
 import type { SettingsServiceDeps } from "@/lib/settings/service";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
 import { buildBasket } from "@/lib/lists/test-fixtures";
@@ -209,7 +209,7 @@ function fixture() {
   const settingsDeps: SettingsServiceDeps = {
     store: {
       readAll: async () =>
-        Object.entries(DEFAULT_SETTINGS).map(([key, value]) => ({
+        Object.entries(LEGACY_FEE_SETTINGS).map(([key, value]) => ({
           key,
           value,
         })),
@@ -307,7 +307,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     const store = buildActiveStore(STORE);
     // 5% of a ₦40,000 list = ₦2,000 concierge: ₦1,500 (75%) to the store.
     const quote = quoteListDelivery({
-      settings: DEFAULT_SETTINGS,
+      settings: LEGACY_FEE_SETTINGS,
       store,
       recipientLocation: { lat: 9.1125, lng: STORE.lng },
       listTotalKobo: 4_000_000,
@@ -326,7 +326,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     const around = { lat: 9.1125, lng: STORE.lng };
     expect(
       quoteListDelivery({
-        settings: DEFAULT_SETTINGS,
+        settings: LEGACY_FEE_SETTINGS,
         store: null,
         recipientLocation: around,
         listTotalKobo: 1,
@@ -334,7 +334,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     ).toBe("no_store");
     expect(
       quoteListDelivery({
-        settings: DEFAULT_SETTINGS,
+        settings: LEGACY_FEE_SETTINGS,
         store,
         recipientLocation: null,
         listTotalKobo: 1,
@@ -342,7 +342,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     ).toBe("no_location");
     expect(
       quoteListDelivery({
-        settings: DEFAULT_SETTINGS,
+        settings: LEGACY_FEE_SETTINGS,
         store,
         recipientLocation: around,
         listTotalKobo: 1,
@@ -352,7 +352,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     // Every store handles deliveries now: a delivery-only store still quotes.
     expect(
       quoteListDelivery({
-        settings: DEFAULT_SETTINGS,
+        settings: LEGACY_FEE_SETTINGS,
         store: { ...store, acceptsWalkIns: false },
         recipientLocation: around,
         listTotalKobo: 1,
@@ -360,7 +360,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     ).toBe("eligible");
     expect(
       quoteListDelivery({
-        settings: DEFAULT_SETTINGS,
+        settings: LEGACY_FEE_SETTINGS,
         store,
         recipientLocation: { lat: 9.2, lng: STORE.lng },
         listTotalKobo: 1,
