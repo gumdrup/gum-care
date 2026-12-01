@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import { formatKobo } from "@/lib/money";
+import { DELIVERY_ESTIMATE_COPY } from "@/lib/personal-shopper/copy";
 import type {
   OwnerBasketSummary,
   ProfileSummaryForOwner,
@@ -720,6 +721,9 @@ export function BasketSectionClient({
                             ? "Friends can add delivery, and you choose whether to use it. You can always go in yourself."
                             : "Off: friends won't see delivery for this basket and you'll collect it in store. Any delivery credit already covered stays yours."}
                       </span>
+                      {basket.allowShopper && (
+                        <span className={styles.reminderSub}>{DELIVERY_ESTIMATE_COPY}</span>
+                      )}
                     </span>
                   </label>
                 )}

@@ -19,11 +19,12 @@ export interface AuthorizedPartnerStore {
   name: string;
   branchName: string;
   displayName: string;
+  /** Public shop page: gumdrup.com/s/<slug>. */
+  slug: string;
   area: string;
   city: string;
   bankName: string;
   bankLast4: string;
-  maxProductSlotsOverride: number | null;
   role: PartnerStoreRole;
   status: PartnerStoreStatus;
   /** Off = delivery only: the store app shows its delivery queue and no counter redemption. */
@@ -61,11 +62,11 @@ function serializeAuthorizedStore(
     name: doc.name,
     branchName: doc.branchName,
     displayName: formatStoreDisplayName(doc.name, doc.branchName),
+    slug: doc.slug,
     area: doc.area,
     city: doc.city,
     bankName: doc.bankName,
     bankLast4: doc.bankLast4,
-    maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
     role: resolveStoreRole(doc, actor),
     status: doc.status,
     acceptsWalkIns: storeAcceptsWalkIns(doc),

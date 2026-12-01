@@ -26,12 +26,12 @@ import { formatKobo } from "@/lib/money";
 import { computePaymentBreakdown, serviceRuleFromSettings, vatInsideKobo } from "@/lib/pricing/fees";
 import {
   buildPersonalShopperSummary,
-  completeDeliveryShortfallAndDispatch,
   createMongoPersonalShopperRepository,
   createPersonalShopperOrderOnSettlement,
-  prepareDeliveryShortfall,
-  settleRiderTopUp,
+  simpleDeliveryStatus,
+  storeDeliveryDistanceKm,
   type PersonalShopperDeps,
+  type SimpleDeliveryStatus,
   type PersonalShopperSummaryDto,
 } from "@/lib/personal-shopper/service";
 import {
@@ -501,7 +501,11 @@ async function personalShopperFor(ctx: GiftContext, b: BasketContext, deps: Gift
     coveredBy && (!deps.store || deps.personalShopperDeps)
       ? await (deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository()).findByPackageAndBasket(ctx.packageId, b.basketId)
       : null;
+  const deliveryDistanceKm = existingOrder || coveredBy
+    ? null
+    : await storeDeliveryDistanceKm(b.store, ctx.profile.location, deps.personalShopperDeps);
   return buildPersonalShopperSummary({
+    deliveryDistanceKm,
     settings: ctx.settings,
     store: b.store,
     recipientLocation: ctx.profile.location ?? null,
@@ -1193,118 +1197,6 @@ export async function createCheckout(
   );
 }
 
-/** Delivery-only split checkout (shortfall at dispatch, rider top-up). 100% of the amount goes to the store. */
-async function createDeliveryOnlyCheckout(params: {
-  kind: "delivery_shortfall" | "rider_topup";
-  ownerUserId: string;
-  ownerEmail: string;
-  psOrderId: string;
-  packageId: string;
-  basketId: string;
-  basketName: string;
-  storeId: string;
-  amountKobo: number;
-  reference: string;
-  returnUrl: string;
-  description: string;
-  deps: GiftingDeps;
-}): Promise<{ reference: string; checkoutUrl: string }> {
-  const { deps } = params;
-  const gstore = storeOf(deps);
-  const [settings, store, profile] = await Promise.all([
-    getSettings(deps.settingsDeps),
-    gstore.findPartnerStore(params.storeId),
-    gstore.findProfileByUserId(params.ownerUserId),
-  ]);
-  if (!store || !isStoreSelectable(store) || !store.subaccountCode) {
-    throw new GiftingError(409, "STORE_UNAVAILABLE", "This store cannot take payment right now.");
-  }
-  const breakdown = computePaymentBreakdown({
-    goodsKobo: 0,
-    delivery: { conciergeFeeKobo: 0, conciergeStoreShareKobo: 0, deliveryCostKobo: params.amountKobo },
-    rule: serviceRuleFromSettings(settings),
-  });
-  const provider = deps.provider ?? getPaymentProvider();
-  const email = checkoutEmailSchema.parse(params.ownerEmail);
-  const order = buildOrder({
-    reference: params.reference,
-    kind: params.kind,
-    ctx: { packageId: params.packageId, ownerUserId: params.ownerUserId, settings },
-    basket: { basketId: params.basketId, name: params.basketName },
-    store: store as PartnerStoreDocument & { subaccountCode: string },
-    payerType: "owner",
-    holdToken: `${params.kind}:${params.reference}`,
-    giver: { displayName: profile?.name ?? null, anonymous: false, note: null, email },
-    lines: [],
-    breakdown,
-    personalShopperOrderId: params.psOrderId,
-    reminderConsent: null,
-    providerName: provider.name,
-    now: clock(deps),
-  });
-  return startSplitPayment({ order, provider, email, description: params.description, returnUrl: params.returnUrl, deps });
-}
-
-/**
- * At dispatch, when delivery credit does not cover concierge + the recomputed delivery
- * cost, she pays the difference here. It is delivery cost, so it goes 100% to the store.
- */
-export async function createDeliveryShortfallCheckout(
-  params: { ownerUserId: string; ownerEmail: string; dispatch: unknown; returnOrigin: string },
-  deps: GiftingDeps = {},
-): Promise<{ reference: string; checkoutUrl: string; shortfallKobo: number }> {
-  const reference = `gd_short_${crypto.randomBytes(8).toString("hex")}`;
-  const { order, quote } = await prepareDeliveryShortfall(params.ownerUserId, params.dispatch, reference, psDeps(deps));
-  const started = await createDeliveryOnlyCheckout({
-    kind: "delivery_shortfall",
-    ownerUserId: params.ownerUserId,
-    ownerEmail: params.ownerEmail,
-    psOrderId: order._id!.toHexString(),
-    packageId: order.packageId,
-    basketId: order.basketId,
-    basketName: order.basketName,
-    storeId: order.storeId,
-    amountKobo: quote.shortfallKobo,
-    reference,
-    returnUrl: `${params.returnOrigin.replace(/\/+$/, "")}/my-list/actions?delivery=paid`,
-    description: "Gumdrup delivery",
-    deps,
-  });
-  return { ...started, shortfallKobo: quote.shortfallKobo };
-}
-
-/** She pays the part of an approved rider top-up her delivery credit did not cover. */
-export async function createRiderTopUpCheckout(
-  params: { ownerUserId: string; ownerEmail: string; psOrderId: string; returnOrigin: string },
-  deps: GiftingDeps = {},
-): Promise<{ reference: string; checkoutUrl: string; amountKobo: number }> {
-  const repo = psDeps(deps).repo ?? createMongoPersonalShopperRepository();
-  const order = await repo.findById(params.psOrderId);
-  const rider = order?.riderAdjustment;
-  const due = rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0;
-  if (!order || order.ownerUserId !== params.ownerUserId || due <= 0) {
-    throw new GiftingError(404, "NOTHING_DUE", "There is no rider top-up to pay.");
-  }
-  const reference = `gd_rider_${crypto.randomBytes(8).toString("hex")}`;
-  await repo.setRiderOutstandingReference(params.psOrderId, reference, clock(deps));
-  const started = await createDeliveryOnlyCheckout({
-    kind: "rider_topup",
-    ownerUserId: params.ownerUserId,
-    ownerEmail: params.ownerEmail,
-    psOrderId: params.psOrderId,
-    packageId: order.packageId,
-    basketId: order.basketId,
-    basketName: order.basketName,
-    storeId: order.storeId,
-    amountKobo: due,
-    reference,
-    returnUrl: `${params.returnOrigin.replace(/\/+$/, "")}/my-list/actions?rider=paid`,
-    description: "Gumdrup rider fare top-up",
-    deps,
-  });
-  return { ...started, amountKobo: due };
-}
-
 function orderIdOf(order: OrderDocument): string {
   return order._id ? order._id.toHexString() : order.reference;
 }
@@ -1502,7 +1394,11 @@ async function settleGiftOrder(order: OrderDocument, deps: GiftingDeps): Promise
   }
 }
 
-/** Shortfall and rider top-ups: credit the delivery amount, then spend it where it was owed. */
+/**
+ * Legacy delivery-only orders (shortfall at dispatch, rider top-up). No longer created: the store
+ * now collects any delivery balance by phone. An older one that settles still becomes her
+ * delivery credit at the store, so no money goes missing.
+ */
 async function settleDeliveryOnlyOrder(order: OrderDocument, deps: GiftingDeps): Promise<void> {
   const orderId = orderIdOf(order);
   if (ledgerEnabled(deps) && order.storeShareKobo > 0) {
@@ -1519,12 +1415,6 @@ async function settleDeliveryOnlyOrder(order: OrderDocument, deps: GiftingDeps):
       },
       deps.creditsDeps,
     );
-  }
-  if (!order.personalShopperOrderId || (deps.store && !deps.personalShopperDeps)) return;
-  if (order.kind === "delivery_shortfall") {
-    await completeDeliveryShortfallAndDispatch(order.personalShopperOrderId, order.reference, psDeps(deps));
-  } else if (order.kind === "rider_topup") {
-    await settleRiderTopUp(order.personalShopperOrderId, order.reference, psDeps(deps));
   }
 }
 
@@ -1640,6 +1530,11 @@ export interface OrderView {
   storeShareKobo: number;
   /** True when one or more items went to another giver first; the money is still credit at the store. */
   creditedInsteadOfItems: boolean;
+  /**
+   * The basket's Personal Shopper delivery this cycle, when there is one: Paid -> Dispatched -> Delivered.
+   * Status only (no address or tracking link): anyone holding the order link sees it.
+   */
+  delivery: { status: SimpleDeliveryStatus } | null;
 }
 
 export async function getOrderView(reference: string, deps: GiftingDeps = {}): Promise<OrderView | null> {
@@ -1665,5 +1560,13 @@ export async function getOrderView(reference: string, deps: GiftingDeps = {}): P
     totalKobo: order.totalKobo,
     storeShareKobo: order.storeShareKobo,
     creditedInsteadOfItems: order.lines.some((l) => l.status === "credited"),
+    delivery: await deliveryStatusForOrder(order, deps),
   };
+}
+
+async function deliveryStatusForOrder(order: OrderDocument, deps: GiftingDeps): Promise<OrderView["delivery"]> {
+  if (order.status !== "paid" || (deps.store && !deps.personalShopperDeps)) return null;
+  const repo = deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository();
+  const psOrder = await repo.findByPackageAndBasket(order.packageId, order.basketId);
+  return psOrder ? { status: simpleDeliveryStatus(psOrder.status) } : null;
 }

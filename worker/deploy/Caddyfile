@@ -1,0 +1,10 @@
+# Caddy gets and renews TLS certificates automatically once DNS points at the VPS.
+
+{$WORKER_HOST} {
+	encode gzip
+	reverse_proxy worker:8080
+}
+
+{$REALTIME_HOST} {
+	reverse_proxy realtime:8081
+}

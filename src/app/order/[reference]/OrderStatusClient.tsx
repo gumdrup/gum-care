@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import type { OrderView } from "@/lib/gifting/service";
+import { useRealtime } from "@/lib/realtime/useRealtime";
 import { formatKobo } from "@/lib/money";
 import styles from "./order.module.css";
 
@@ -62,6 +63,9 @@ function usePendingOrderPolling(status: OrderView["status"]): boolean {
 
 export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
   const order = initialOrder;
+  const liveRouter = useRouter();
+  // Gifters see Paid -> Dispatched -> Delivered move without refreshing.
+  useRealtime(["basket.delivery"], () => liveRouter.refresh(), { order: order.reference, enabled: Boolean(order.delivery) });
   const whose = order.payerType === "owner" ? "your" : `${order.ownerDisplayName}'s`;
   const confirming = usePendingOrderPolling(order.status);
 
@@ -111,11 +115,9 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                   : `Thank you for showing up for ${order.ownerDisplayName}`}
               </h1>
               <p className={styles.copy}>
-                {order.kind === "delivery_shortfall"
-                  ? `Your delivery is paid and ${order.storeName} has been alerted.`
-                  : order.kind === "rider_topup"
-                    ? `The rider fare top-up is paid to ${order.storeName}.`
-                    : order.personalShopperIncluded
+                {order.kind !== "gift"
+                  ? `Your delivery payment is now ${whose} delivery credit at ${order.storeName}.`
+                  : order.personalShopperIncluded
                       ? `The full item and delivery amounts are now ${whose} Care Credits at ${order.storeName}, ready for Personal Shopper delivery.`
                       : `The full item amount is now ${whose} Care Credits at ${order.storeName}, ready to redeem with her Care Pass.`}
               </p>
@@ -156,6 +158,23 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                 refund.
               </p>
             </>
+          )}
+
+          {order.delivery && (
+            <div className={styles.section}>
+              <h2 className={styles.subHeading}>Delivery</h2>
+              <ol className={styles.deliverySteps} aria-label="Delivery status">
+                {(["paid", "dispatched", "delivered"] as const).map((step, i, all) => (
+                  <li
+                    key={step}
+                    className={i <= all.indexOf(order.delivery!.status) ? styles.deliveryStepDone : styles.deliveryStep}
+                    aria-current={step === order.delivery!.status ? "step" : undefined}
+                  >
+                    {step === "paid" ? "Paid" : step === "dispatched" ? "Dispatched" : "Delivered"}
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
 
           {order.status === "paid" && order.creditedInsteadOfItems && (

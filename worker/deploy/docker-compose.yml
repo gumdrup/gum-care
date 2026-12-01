@@ -1,0 +1,66 @@
+# VPS stack: worker, realtime (Socket.IO), Redis and Caddy (TLS).
+# Put this folder on the VPS (e.g. /opt/gumdrup), create .env from .env.example, then:
+#   docker compose pull && docker compose up -d
+# Redis has NO published port: only the two app containers can reach it.
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  worker:
+    image: ${WORKER_IMAGE:-ghcr.io/gumdrup/gum-care-worker:latest}
+    command: ["worker"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      PORT: "8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 40s
+
+  realtime:
+    image: ${WORKER_IMAGE:-ghcr.io/gumdrup/gum-care-worker:latest}
+    command: ["realtime"]
+    env_file: .env
+    environment:
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      PORT: "8081"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      WORKER_HOST: ${WORKER_HOST:?set WORKER_HOST in .env}
+      REALTIME_HOST: ${REALTIME_HOST:?set REALTIME_HOST in .env}
+    depends_on:
+      - worker
+      - realtime
+    restart: unless-stopped
+
+volumes:
+  redis-data:
+  caddy-data:
+  caddy-config:

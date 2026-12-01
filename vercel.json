@@ -1,30 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "schedules": {
-    "open-packages": {
-      "schedule": "0 * * * *",
-      "timezone": "UTC",
-      "path": "/api/cron/open-packages",
-      "requestMethod": "POST"
-    },
-    "due-reminders": {
-      "schedule": "0 * * * *",
-      "timezone": "UTC",
-      "path": "/api/cron/reminders",
-      "requestMethod": "POST"
-    },
-    "escalate-deliveries": {
-      "schedule": "*/20 * * * *",
-      "timezone": "UTC",
-      "path": "/api/cron/escalate-deliveries",
-      "requestMethod": "POST"
-    },
-    "store-purchase-digest": {
-      "schedule": "0 7 * * *",
-      "timezone": "UTC",
-      "path": "/api/cron/purchase-digest",
-      "requestMethod": "POST"
-    }
-  }
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)worker' ':(exclude).github'"
 }

@@ -1,0 +1,10 @@
+**/node_modules
+**/.next
+**/dist
+**/.env*
+**/*.tsbuildinfo
+.git
+public
+scripts
+docs
+worker/deploy

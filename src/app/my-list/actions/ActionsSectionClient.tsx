@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import type { ResolvedPlace } from "@/lib/location/places";
 import { formatKobo } from "@/lib/money";
+import { DELIVERY_ESTIMATE_COPY } from "@/lib/personal-shopper/copy";
+import { useRealtime } from "@/lib/realtime/useRealtime";
 import type {
   DispatchQuoteDto,
   RecipientActionsOverviewDto,
@@ -23,17 +25,13 @@ interface ActionsSectionClientProps {
   focusOrderId?: string | null;
 }
 
-const DELIVERY_STATUS_LABELS: Record<
-  RecipientActionsOverviewDto["personalShopperOrders"][number]["status"],
-  string
-> = {
-  awaiting_recipient: "Ready for you to initiate",
-  open: "Sent to store — waiting for concierge",
-  claimed: "Claimed by store concierge",
-  shopping: "Shopping in store",
-  out_for_delivery: "Out for delivery",
-  delivered: "Delivered",
-};
+type ActionsOrder = RecipientActionsOverviewDto["personalShopperOrders"][number];
+
+/** She sees the simple steps (Paid -> Dispatched -> Delivered); before she sends it, it's her move. */
+function statusLabel(order: ActionsOrder): string {
+  if (order.status === "awaiting_recipient") return "Ready for you to send";
+  return order.simpleStatus === "delivered" ? "Delivered" : order.simpleStatus === "dispatched" ? "Dispatched" : "Paid";
+}
 
 export function ActionsSectionClient({
   initialProfile,
@@ -43,11 +41,16 @@ export function ActionsSectionClient({
 }: ActionsSectionClientProps) {
   const [profile, setProfile] = useState(initialProfile);
   const [overview, setOverview] = useState(initialOverview);
+  const router = useRouter();
+
+  // The store claimed, dispatched or delivered, or sent a till total: reload the page's data.
+  useEffect(() => setOverview(initialOverview), [initialOverview]);
+  useRealtime(["delivery.updated", "till-spend.updated"], () => router.refresh());
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(
     topUpPaidNotice
-      ? "Payment received. Your delivery is being sent to the store."
+      ? "Payment received."
       : null,
   );
 
@@ -163,7 +166,7 @@ function DeliveryOrderCard({
   setSuccess,
   onDispatched,
 }: {
-  psOrder: RecipientActionsOverviewDto["personalShopperOrders"][number];
+  psOrder: ActionsOrder;
   overview: RecipientActionsOverviewDto;
   setError: (message: string | null) => void;
   setSuccess: (message: string | null) => void;
@@ -254,13 +257,11 @@ function DeliveryOrderCard({
         return;
       }
 
-      if (data.requiresTopUp && typeof data.checkoutUrl === "string") {
-        window.location.assign(data.checkoutUrl);
-        return;
-      }
-
+      const balanceDueKobo = typeof data.balanceDueKobo === "number" ? data.balanceDueKobo : 0;
       setSuccess(
-        `Sent to ${psOrder.storeName}! A store concierge will reach out to confirm your drop-off.`,
+        balanceDueKobo > 0
+          ? `Sent to ${psOrder.storeName}! The final delivery cost is ${formatKobo(balanceDueKobo)} more than your delivery credit, so the store will call you for the balance before dispatching.`
+          : `Sent to ${psOrder.storeName}! A store concierge will reach out to confirm your drop-off.`,
       );
       onDispatched();
       router.refresh();
@@ -271,33 +272,8 @@ function DeliveryOrderCard({
     }
   }
 
-  async function handlePayRiderTopUp(orderId: string) {
-    setError(null);
-    setDispatching(true);
-    try {
-      const res = await fetch("/api/me/personal-shopper/rider-topup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId }),
-      });
-      const data = await res.json();
-      if (!res.ok || typeof data.checkoutUrl !== "string") {
-        setError(data.error ?? "Could not start the payment.");
-        return;
-      }
-      window.location.assign(data.checkoutUrl);
-    } catch {
-      setError("Network error starting the payment.");
-    } finally {
-      setDispatching(false);
-    }
-  }
-
   const readyToTapDispatch =
     overview.cycleReady || (overview.canCloseEarlyAndDeliver && closeEarlyConfirmed);
-  const needsTopUp = Boolean(
-    useDifferentLocation && quote && quote.inRange && quote.shortfallKobo > 0,
-  );
   const customOutOfRange = Boolean(useDifferentLocation && quote && !quote.inRange);
 
   return (
@@ -324,7 +300,7 @@ function DeliveryOrderCard({
                   : styles.badgeSuccess
               }
             >
-              {DELIVERY_STATUS_LABELS[psOrder.status]}
+              {statusLabel(psOrder)}
             </span>
           </div>
 
@@ -340,10 +316,10 @@ function DeliveryOrderCard({
                   <strong>Saved delivery address:</strong>{" "}
                   {psOrder.deliveryAddress ||
                     `${psOrder.deliveryArea}, ${psOrder.deliveryCity}`}{" "}
-                  (delivery quoted at {formatKobo(psOrder.quotedDeliveryCostKobo)}; the
-                  final cost is worked out from the real distance when you send it)
+                  (delivery quoted at {formatKobo(psOrder.quotedDeliveryCostKobo)})
                 </span>
               </div>
+              <p className={styles.hint}>{DELIVERY_ESTIMATE_COPY}</p>
 
               <label className={styles.reminderToggle}>
                 <input
@@ -390,22 +366,21 @@ function DeliveryOrderCard({
                     </div>
                   )}
 
-                  {quote && quote.inRange && quote.shortfallKobo === 0 && (
+                  {quote && quote.inRange && quote.balanceDueKobo === 0 && (
                     <div role="status" className={styles.bannerSuccess}>
                       Covered by your concierge credit: ₦0 extra.
                     </div>
                   )}
 
-                  {quote && quote.inRange && quote.shortfallKobo > 0 && (
+                  {quote && quote.inRange && quote.balanceDueKobo > 0 && (
                     <div role="status" className={styles.multiStoreNotice}>
-                      <strong>
-                        Extra delivery fee: +{formatKobo(quote.shortfallKobo)}
-                      </strong>
+                      <strong>About {formatKobo(quote.balanceDueKobo)} more for this drop-off</strong>
                       <span>
-                        This drop-off ({quote.distanceKm.toFixed(1)} km) needs{" "}
-                        {formatKobo(quote.dueKobo)} for the shopper and delivery, and
-                        your concierge credit is {formatKobo(quote.deliveryCreditKobo)}.
-                        Pay the difference or send to your saved address.
+                        This drop-off ({quote.distanceKm.toFixed(1)} km by road) needs{" "}
+                        {formatKobo(quote.dueKobo)} for the shopper and delivery, and your
+                        concierge credit is {formatKobo(quote.deliveryCreditKobo)}.{" "}
+                        {psOrder.storeName} will call you for the balance before dispatching,
+                        or send it to your saved address instead.
                       </span>
                     </div>
                   )}
@@ -447,50 +422,20 @@ function DeliveryOrderCard({
               )}
 
               <div className={styles.rowActions}>
-                {needsTopUp ? (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.primaryButton}
-                      disabled={dispatching || quoting || !readyToTapDispatch}
-                      onClick={() => handleDispatch(false)}
-                    >
-                      {dispatching
-                        ? "Starting checkout…"
-                        : `Pay +${formatKobo(quote?.shortfallKobo ?? 0)} & deliver here`}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.secondaryButton}
-                      disabled={dispatching || !readyToTapDispatch}
-                      onClick={() => {
-                        setUseDifferentLocation(false);
-                        setCustomPlace(null);
-                        setQuote(null);
-                        void handleDispatch(true);
-                      }}
-                    >
-                      Deliver to my saved address
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    disabled={
-                      dispatching ||
-                      quoting ||
-                      customOutOfRange ||
-                      (useDifferentLocation && !customPlace) ||
-                      !readyToTapDispatch
-                    }
-                    onClick={() => handleDispatch(false)}
-                  >
-                    {dispatching
-                      ? "Sending to store…"
-                      : "Confirm & notify store to deliver"}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={
+                    dispatching ||
+                    quoting ||
+                    customOutOfRange ||
+                    (useDifferentLocation && !customPlace) ||
+                    !readyToTapDispatch
+                  }
+                  onClick={() => handleDispatch(false)}
+                >
+                  {dispatching ? "Sending to store…" : "Confirm & notify store to deliver"}
+                </button>
               </div>
             </div>
           ) : (
@@ -512,29 +457,54 @@ function DeliveryOrderCard({
                   {psOrder.customLocationUsed ? " (one-off address)" : ""}
                 </span>
               </div>
-              {psOrder.riderTopUpDueKobo > 0 && (
+              <DeliveryProgress order={psOrder} />
+              {psOrder.balanceDueKobo > 0 && psOrder.simpleStatus === "paid" && (
                 <div role="status" className={styles.multiStoreNotice}>
-                  <strong>Rider fare top-up: {formatKobo(psOrder.riderTopUpDueKobo)}</strong>
+                  <strong>Balance to pay the store: {formatKobo(psOrder.balanceDueKobo)}</strong>
                   <span>
-                    The rider fare came to more than the delivery cost. Your delivery
-                    credit covered part of it; this is the rest, paid to {psOrder.storeName}.
+                    The final delivery cost came to more than your delivery credit.{" "}
+                    {psOrder.storeName} will call you to collect it before dispatching.
                   </span>
                 </div>
               )}
-              <div className={styles.rowActions}>
-                {psOrder.riderTopUpDueKobo > 0 && (
-                  <button
-                    type="button"
-                    className={styles.primaryButton}
-                    disabled={dispatching}
-                    onClick={() => void handlePayRiderTopUp(psOrder.id)}
-                  >
-                    Pay {formatKobo(psOrder.riderTopUpDueKobo)}
-                  </button>
-                )}
-              </div>
             </div>
           )}
         </section>
+  );
+}
+
+/** Paid -> Dispatched -> Delivered, with the store's tracking link or note once dispatched. */
+export function DeliveryProgress({
+  order,
+}: {
+  order: Pick<ActionsOrder, "simpleStatus" | "trackingUrl" | "trackingNote" | "storeName">;
+}) {
+  const steps = ["paid", "dispatched", "delivered"] as const;
+  const reached = steps.indexOf(order.simpleStatus);
+  const label = { paid: "Paid", dispatched: "Dispatched", delivered: "Delivered" } as const;
+  return (
+    <div className={styles.form}>
+      <ol className={styles.deliverySteps} aria-label="Delivery status">
+        {steps.map((step, i) => (
+          <li
+            key={step}
+            className={i <= reached ? styles.deliveryStepDone : styles.deliveryStep}
+            aria-current={i === reached ? "step" : undefined}
+          >
+            {label[step]}
+          </li>
+        ))}
+      </ol>
+      {order.simpleStatus !== "paid" && (order.trackingUrl || order.trackingNote) && (
+        <p className={styles.hint}>
+          {order.trackingNote ? <>{order.storeName}: {order.trackingNote} </> : null}
+          {order.trackingUrl ? (
+            <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer nofollow">
+              Track the rider
+            </a>
+          ) : null}
+        </p>
+      )}
+    </div>
   );
 }

@@ -127,9 +127,9 @@ export default async function PartnerWithUsPage() {
               <div>
                 <strong>Upload your shelf staples</strong>
                 <p className={styles.proseMuted}>
-                  Add up to {settings.defaultStoreProductSlots} skincare, hair
-                  care, body care, and optional care products, and update shelf
-                  prices anytime.
+                  Import your catalogue from a spreadsheet, or add skincare, hair
+                  care and body care products one by one, and update shelf prices
+                  anytime.
                 </p>
               </div>
             </li>

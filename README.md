@@ -130,6 +130,9 @@ Every variable is templated in [`.env.example`](./.env.example). Never commit re
 | `PAYSTACK_BASE_URL` | Payments (opt) | Paystack API base URL (defaults to `https://api.paystack.co`). |
 | `FLUTTERWAVE_SECRET_KEY` | Payments (fallback) | Flutterwave secret key, only when `PAYMENT_PROVIDER=flutterwave`. |
 | `FLUTTERWAVE_WEBHOOK_HASH` | Payments (fallback) | Flutterwave dashboard webhook hash (`verif-hash` header). |
+| `WORKER_URL` | Worker | Worker base URL (e.g. `https://worker.gumdrup.com`). Unset: jobs wait in the `worker_outbox` collection. See [`worker/README.md`](./worker/README.md). |
+| `REALTIME_URL` | Worker | Socket service base URL (e.g. `https://rt.gumdrup.com`). Unset: realtime events are skipped. |
+| `WORKER_SHARED_SECRET` | Worker | Signs Next → worker/socket requests and realtime tokens. Same value on Vercel and the VPS (`openssl rand -hex 32`). |
 | `POSTHOG_API_KEY` | Phase 6 (opt) | PostHog project API key for non-PII PRD metrics. |
 | `POSTHOG_HOST` | Phase 6 (opt) | PostHog ingest host (defaults to `https://eu.i.posthog.com`). |
 | `ERROR_MONITOR_WEBHOOK_URL` | Phase 6 (opt) | Optional webhook endpoint receiving redacted error reports. |

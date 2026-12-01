@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publishOrderChanged } from "@/lib/realtime/publish";
 import { ZodError } from "zod";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { decideTillSpend, TillSpendError } from "@/lib/personal-shopper/till-spend";
@@ -15,6 +16,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     }
     const body: unknown = await request.json().catch(() => null);
     const message = await decideTillSpend(body, actor.userId);
+    const orderId = (body as { orderId?: unknown } | null)?.orderId;
+    if (typeof orderId === "string") await publishOrderChanged(orderId, { tillSpend: true });
     return NextResponse.json({ ok: true, message }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof TillSpendError) {

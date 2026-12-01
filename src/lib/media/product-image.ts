@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import sharp, { type Metadata } from "sharp";
+import { parseSafeUrl, safeFetchImage, SafeFetchError } from "./safe-fetch";
 import {
   createR2MediaStorage,
   HeaderImageError,
@@ -67,49 +68,6 @@ export function isAlreadyGumdrupHostedImage(
   if (base && (url === base || url.startsWith(`${base}/`))) {
     return true;
   }
-  return false;
-}
-
-function isBlockedPrivateHost(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    !host ||
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal") ||
-    host === "::1" ||
-    host === "0:0:0:0:0:0:0:1"
-  ) {
-    return true;
-  }
-
-  // Block IPv4 loopback, private RFC1918, link-local (AWS/GCP metadata), and 0.0.0.0
-  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const octets = ipv4Match.slice(1).map(Number);
-    if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-      return true;
-    }
-    const [a, b] = octets as [number, number, number, number];
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 100 && b >= 64 && b <= 127)
-    ) {
-      return true;
-    }
-  }
-
-  // Block IPv6 unique-local (fc00::/7) and link-local (fe80::/10)
-  if (/^(fc|fd|fe[89ab])[0-9a-f]{0,2}:/i.test(host)) {
-    return true;
-  }
-
   return false;
 }
 
@@ -229,101 +187,13 @@ export async function mirrorExternalProductImageUrl(
     return trimmed;
   }
 
-  let parsed: URL;
+  let rawBuffer: Buffer;
   try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new ProductImageError(
-      400,
-      "INVALID_URL",
-      "Enter a valid image URL starting with https://.",
-    );
-  }
-
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new ProductImageError(
-      400,
-      "INVALID_URL",
-      "Image URL must use http:// or https://.",
-    );
-  }
-
-  if (isBlockedPrivateHost(parsed.hostname)) {
-    throw new ProductImageError(
-      400,
-      "UNSAFE_URL",
-      "That image URL cannot be imported. Please upload the image file directly.",
-    );
-  }
-
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
-
-  let response: Response;
-  try {
-    response = await fetchImpl(parsed.toString(), {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        Accept: "image/webp,image/png,image/jpeg,image/*;q=0.8",
-      },
-    });
-  } catch {
-    clearTimeout(timeout);
-    throw new ProductImageError(
-      400,
-      "FETCH_FAILED",
-      "We could not download that image URL. Try uploading the image file directly.",
-    );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  if (!response.ok) {
-    throw new ProductImageError(
-      400,
-      "FETCH_FAILED",
-      `Could not download image from that link (HTTP ${response.status}). Try uploading the file directly.`,
-    );
-  }
-
-  // Re-check final URL host after redirects against SSRF.
-  if (response.url) {
-    try {
-      const finalUrl = new URL(response.url);
-      if (isBlockedPrivateHost(finalUrl.hostname)) {
-        throw new ProductImageError(
-          400,
-          "UNSAFE_URL",
-          "That image URL redirected to an unsupported host. Please upload the file directly.",
-        );
-      }
-    } catch (error) {
-      if (error instanceof ProductImageError) throw error;
-    }
-  }
-
-  const contentLengthHeader = response.headers.get("content-length");
-  if (contentLengthHeader) {
-    const declaredBytes = Number(contentLengthHeader);
-    if (Number.isFinite(declaredBytes) && declaredBytes > PRODUCT_IMAGE_MAX_BYTES) {
-      throw new ProductImageError(
-        400,
-        "FILE_TOO_LARGE",
-        "Linked image is larger than 5 MB. Please upload a smaller photo.",
-      );
-    }
-  }
-
-  const rawBuffer = Buffer.from(await response.arrayBuffer());
-  if (rawBuffer.byteLength > PRODUCT_IMAGE_MAX_BYTES) {
-    throw new ProductImageError(
-      400,
-      "FILE_TOO_LARGE",
-      "Linked image is larger than 5 MB. Please upload a smaller photo.",
-    );
+    rawBuffer = deps.fetchImpl
+      ? await legacyFetch(trimmed, deps.fetchImpl)
+      : (await safeFetchImage(trimmed, { maxBytes: PRODUCT_IMAGE_MAX_BYTES, timeoutMs: 10_000 })).buffer;
+  } catch (error) {
+    throw toProductImageError(error);
   }
 
   const uploaded = await uploadProductImageBuffer(
@@ -331,4 +201,33 @@ export async function mirrorExternalProductImageUrl(
     deps,
   );
   return uploaded.url;
+}
+
+function toProductImageError(error: unknown): ProductImageError {
+  if (error instanceof ProductImageError) return error;
+  if (error instanceof SafeFetchError) {
+    const code =
+      error.code === "INVALID_URL" ? "INVALID_URL"
+      : error.code === "UNSAFE_URL" ? "UNSAFE_URL"
+      : error.code === "FILE_TOO_LARGE" ? "FILE_TOO_LARGE"
+      : error.code === "NOT_IMAGE" ? "INVALID_IMAGE"
+      : "FETCH_FAILED";
+    const message =
+      code === "UNSAFE_URL" ? "That image URL cannot be imported. Please upload the image file directly."
+      : code === "FILE_TOO_LARGE" ? "Linked image is larger than 5 MB. Please upload a smaller photo."
+      : code === "INVALID_URL" ? "Enter a valid image URL starting with https://."
+      : `${error.message} Try uploading the image file directly.`;
+    return new ProductImageError(400, code, message);
+  }
+  return new ProductImageError(400, "FETCH_FAILED", "We could not download that image URL. Try uploading the image file directly.");
+}
+
+/** Test seam: an injected fetch (no network), with the same URL rules. */
+async function legacyFetch(rawUrl: string, fetchImpl: typeof fetch): Promise<Buffer> {
+  const url = parseSafeUrl(rawUrl);
+  const response = await fetchImpl(url.toString(), { method: "GET", redirect: "error" });
+  if (!response.ok) throw new SafeFetchError("FETCH_FAILED", `Could not download image from that link (HTTP ${response.status}).`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.byteLength > PRODUCT_IMAGE_MAX_BYTES) throw new SafeFetchError("FILE_TOO_LARGE", "The image is too large.");
+  return buffer;
 }

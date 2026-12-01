@@ -18,6 +18,12 @@ describe("productActionSchema", () => {
       productId: "p1",
       priceKobo: 300_000,
     });
+    expect(productActionSchema.parse({ action: "set_stock", productId: "p1", inStock: false })).toEqual({
+      action: "set_stock",
+      productId: "p1",
+      inStock: false,
+    });
+    expect(productActionSchema.parse({ action: "set_photo", productId: "p1", photoUrl: "" })).toMatchObject({ action: "set_photo" });
     expect(productActionSchema.parse({ action: "deactivate", productId: "p1" })).toEqual({
       action: "deactivate",
       productId: "p1",

@@ -33,13 +33,10 @@ import {
   getPartnerDeliveryAlerts,
   getRecipientActionsOverview,
   initiatePersonalShopperDispatch,
+  simpleDeliveryStatus,
   listPartnerDeliveriesForStore,
-  listPendingRiderAdjustmentsForAdmin,
   PersonalShopperError,
   quoteListDelivery,
-  requestRiderFareAdjustment,
-  reviewRiderFareAdjustment,
-  settleRiderTopUp,
 } from "./service";
 
 const STORE = { lat: 9.0765, lng: 7.4828 };
@@ -515,86 +512,38 @@ describe("Personal Shopper partner workflow", () => {
     expect(f.ledger.entries.filter((e) => e.type === "debit")).toHaveLength(0);
   });
 
-  it("rider fare top-ups draw from delivery credit first, then from her through a split checkout", async () => {
+  it("dispatch records a tracking link and note, and she sees Paid -> Dispatched -> Delivered", async () => {
     const f = fixture();
     const order = await f.paidOrder();
     const orderId = order._id!.toHexString();
-    // Leave ₦500 of delivery credit after dispatch.
-    await recordPaymentCredit(
-      {
-        recipientId: "user-zara",
-        storeId: f.storeId,
-        cycleId: f.pkgId,
-        kind: "delivery",
-        amountKobo: 50_000,
-        orderId: "ord-extra",
-      },
-      f.deps.creditsDeps,
-    );
     await initiatePersonalShopperDispatch("user-zara", { orderId }, f.deps);
-    await claimPersonalShopperOrder(
-      orderId,
+    let mine = (await getRecipientActionsOverview("user-zara", f.deps)).personalShopperOrders[0]!;
+    expect(mine.simpleStatus).toBe("paid");
+
+    await claimPersonalShopperOrder(orderId, f.storeId, "concierge@hmedix.example", f.deps);
+    await expect(
+      advancePersonalShopperOrderStatus(
+        { orderId, nextStatus: "out_for_delivery", trackingUrl: "javascript:alert(1)" },
+        f.storeId,
+        f.deps,
+      ),
+    ).rejects.toThrow();
+    const sent = await advancePersonalShopperOrderStatus(
+      { orderId, nextStatus: "out_for_delivery", trackingUrl: "https://bolt.eu/track/abc", trackingNote: "Rider Musa, white Corolla" },
       f.storeId,
-      "concierge@hmedix.example",
       f.deps,
     );
-    await advancePersonalShopperOrderStatus(
-      { orderId, nextStatus: "out_for_delivery" },
-      f.storeId,
-      f.deps,
-    );
+    expect(sent).toMatchObject({ trackingUrl: "https://bolt.eu/track/abc", trackingNote: "Rider Musa, white Corolla" });
+    mine = (await getRecipientActionsOverview("user-zara", f.deps)).personalShopperOrders[0]!;
+    expect(mine).toMatchObject({ simpleStatus: "dispatched", trackingUrl: "https://bolt.eu/track/abc" });
+  });
 
-    // Actual fare ₦4,500 vs ₦3,000 delivery cost → ₦1,500 top-up (under the ₦2,000 cap).
-    await requestRiderFareAdjustment(
-      {
-        orderId,
-        actualFareKobo: 450_000,
-        receiptPhotoUrl: "https://media.gumdrup.com/r.webp",
-      },
-      f.storeId,
-      "concierge@hmedix.example",
-      f.deps,
-    );
-    expect(await listPendingRiderAdjustmentsForAdmin(f.deps)).toHaveLength(1);
-
-    const reviewed = await reviewRiderFareAdjustment(
-      { orderId, decision: "approved" },
-      "founder@gumdrup.com",
-      f.deps,
-    );
-    expect(reviewed).toMatchObject({
-      approvedTopUpKobo: 150_000,
-      creditSpentKobo: 50_000,
-      outstandingKobo: 100_000,
-    });
-    expect(await f.delivery()).toBe(0);
-
-    const overview = await getRecipientActionsOverview("user-zara", f.deps);
-    expect(overview.personalShopperOrders[0]?.riderTopUpDueKobo).toBe(100_000);
-
-    // Her split checkout settles: the payment is credited, then spent on the rider fare.
-    await f.repo.setRiderOutstandingReference(
-      orderId,
-      "gd_rider_1",
-      new Date(),
-    );
-    await recordPaymentCredit(
-      {
-        recipientId: "user-zara",
-        storeId: f.storeId,
-        cycleId: f.pkgId,
-        kind: "delivery",
-        amountKobo: 100_000,
-        orderId: "gd_rider_1",
-      },
-      f.deps.creditsDeps,
-    );
-    expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(true);
-    expect(await settleRiderTopUp(orderId, "gd_rider_1", f.deps)).toBe(false);
-    expect(await f.delivery()).toBe(0);
-    expect(
-      (await getRecipientActionsOverview("user-zara", f.deps))
-        .personalShopperOrders[0]?.riderTopUpDueKobo,
-    ).toBe(0);
+  it("maps every store step to the simple status", () => {
+    expect(simpleDeliveryStatus("awaiting_recipient")).toBe("paid");
+    expect(simpleDeliveryStatus("open")).toBe("paid");
+    expect(simpleDeliveryStatus("claimed")).toBe("paid");
+    expect(simpleDeliveryStatus("shopping")).toBe("paid");
+    expect(simpleDeliveryStatus("out_for_delivery")).toBe("dispatched");
+    expect(simpleDeliveryStatus("delivered")).toBe("delivered");
   });
 });

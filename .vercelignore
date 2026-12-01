@@ -1,0 +1,2 @@
+# The worker runs on the VPS (see worker/README.md), never on Vercel.
+worker/

@@ -11,8 +11,7 @@ export function createMemoryPersonalShopperRepository(
 ): PersonalShopperRepository & { orders: PersonalShopperOrderDocument[] } {
   const orders: PersonalShopperOrderDocument[] = [];
   const byId = (id: string) => orders.find((o) => o._id?.toHexString() === id);
-  const copy = (o: PersonalShopperOrderDocument | undefined) =>
-    o ? { ...o, riderAdjustment: o.riderAdjustment ? { ...o.riderAdjustment } : o.riderAdjustment } : null;
+  const copy = (o: PersonalShopperOrderDocument | undefined) => (o ? { ...o } : null);
 
   return {
     orders,
@@ -69,56 +68,10 @@ export function createMemoryPersonalShopperRepository(
       Object.assign(o, { redemptionId, tillAmountKobo, ...(tillReceiptPhotoUrl !== undefined ? { tillReceiptPhotoUrl } : {}), updatedAt: now });
       return copy(o);
     },
-    async saveRiderAdjustment({ id, storeId, adjustment, now }) {
-      const o = byId(id);
-      if (!o || o.storeId !== storeId || o.riderAdjustment?.status === "approved") return null;
-      if (o.status !== "out_for_delivery" && o.status !== "delivered") return null;
-      Object.assign(o, { riderAdjustment: { ...adjustment }, updatedAt: now });
-      return copy(o);
-    },
-    async reviewRiderAdjustment({ id, decision, approvedTopUpKobo, creditSpentKobo, outstandingKobo, rejectionReason, reviewerEmail, now }) {
-      const o = byId(id);
-      if (!o?.riderAdjustment || o.riderAdjustment.status !== "pending") return null;
-      o.riderAdjustment = {
-        ...o.riderAdjustment,
-        status: decision,
-        approvedTopUpKobo: decision === "approved" ? approvedTopUpKobo : null,
-        creditSpentKobo,
-        outstandingKobo,
-        outstandingReference: null,
-        outstandingPaidAt: null,
-        rejectionReason: decision === "rejected" ? rejectionReason : null,
-        reviewedByEmail: reviewerEmail,
-        reviewedAt: now,
-      };
-      o.updatedAt = now;
-      return copy(o);
-    },
-    async listPendingRiderAdjustments() {
-      return orders.filter((o) => o.riderAdjustment?.status === "pending").map((o) => ({ ...o }));
-    },
-    async setRiderOutstandingReference(id, reference) {
-      const o = byId(id);
-      if (o?.riderAdjustment?.status === "approved" && !o.riderAdjustment.outstandingPaidAt) {
-        o.riderAdjustment.outstandingReference = reference;
-      }
-    },
-    async markRiderOutstandingPaid(id, reference, now) {
-      const o = byId(id);
-      if (!o?.riderAdjustment || o.riderAdjustment.outstandingReference !== reference || o.riderAdjustment.outstandingPaidAt) return false;
-      o.riderAdjustment.outstandingPaidAt = now;
-      return true;
-    },
     async dispatchToStoreAtomically({ id, ownerUserId, patch, now }) {
       const o = byId(id);
       if (!o || o.ownerUserId !== ownerUserId || o.status !== "awaiting_recipient") return null;
-      Object.assign(o, patch, { status: "open", dispatchedAt: now, pendingShortfall: null, updatedAt: now });
-      return copy(o);
-    },
-    async savePendingShortfall({ id, ownerUserId, pendingShortfall, now }) {
-      const o = byId(id);
-      if (!o || o.ownerUserId !== ownerUserId || o.status !== "awaiting_recipient") return null;
-      Object.assign(o, { pendingShortfall: { ...pendingShortfall }, updatedAt: now });
+      Object.assign(o, patch, { status: "open", dispatchedAt: now, updatedAt: now });
       return copy(o);
     },
     async findProfileByUserId(userId) {

@@ -26,7 +26,6 @@ async function loadStoresView() {
     /** Applications still to act on (new or reviewed). Onboarded/dismissed load in pages. */
     applications,
     archivedApplicationsCount,
-    defaultSlotCap: settings.defaultStoreProductSlots,
     discoveryRadiusKm: settings.storeDiscoveryRadiusKm,
   };
 }

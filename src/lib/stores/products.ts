@@ -1,15 +1,13 @@
 import { ObjectId } from "mongodb";
-import { clampPageSize, decodeCursor, DEFAULT_PAGE_SIZE, olderThan, pageInMemory } from "@/lib/pagination";
+import { decodeCursor, DEFAULT_PAGE_SIZE, olderThan, pageInMemory } from "@/lib/pagination";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
-  type PartnerStoreDocument,
   type StoreProductApprovalStatus,
   type StoreProductDocument,
 } from "@/lib/db/collections";
-import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
-import type { AppSettings } from "@/lib/settings/schema";
+import type { SettingsServiceDeps } from "@/lib/settings/service";
 import {
   listActiveCareCategories,
   type CareCategoryServiceDeps,
@@ -32,6 +30,10 @@ export interface StoreProductDto {
   brandName: string | null;
   photoUrl: string;
   priceKobo: number;
+  inStock: boolean;
+  sku: string | null;
+  /** The automatic photo check hid this product's photo; the store should add another. */
+  photoFlagged: boolean;
   approvalStatus: StoreProductApprovalStatus;
   rejectionReason: string | null;
   active: boolean;
@@ -39,21 +41,26 @@ export interface StoreProductDto {
   updatedAt: string;
 }
 
-export { analyzeBasketStores, type BasketStoreAnalysis } from "./basket";
-
-export function effectiveStoreSlotLimit(
-  store: Pick<PartnerStoreDocument, "maxProductSlotsOverride">,
-  settings: Pick<AppSettings, "defaultStoreProductSlots">,
-): number {
-  if (
-    typeof store.maxProductSlotsOverride === "number" &&
-    Number.isInteger(store.maxProductSlotsOverride) &&
-    store.maxProductSlotsOverride >= 1
-  ) {
-    return store.maxProductSlotsOverride;
-  }
-  return settings.defaultStoreProductSlots;
+/** Lowercase, no accents or punctuation, single spaces. Used to match products across uploads. */
+export function normalizeForMatch(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
+
+export function productMatchKey(name: string, brandName: string | null | undefined): string {
+  return `${normalizeForMatch(name)}|${normalizeForMatch(brandName)}`;
+}
+
+/** Photographed products first, then by name: products without a photo sort lower. */
+export function sortProductsForCatalogue<T extends { photoUrl: string; name: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => Number(!a.photoUrl) - Number(!b.photoUrl) || a.name.localeCompare(b.name));
+}
+
+export { analyzeBasketStores, type BasketStoreAnalysis } from "./basket";
 
 function isAllowedProductPhotoUrl(url: string): boolean {
   if (!url) return true;
@@ -94,15 +101,15 @@ export const submitStoreProductSchema = z.object({
     .int("Price must be integer kobo.")
     .min(100, "Price must be at least ₦1.")
     .max(50_000_000, "Price exceeds maximum allowed."),
-  /** Optional existing active product id in the same store to deactivate/replace when slots are full. */
-  replaceProductId: z.string().trim().optional(),
+  inStock: z.boolean().optional().default(true),
+  sku: z.string().trim().max(64).nullable().optional(),
 });
 
 export interface StoreProductRepository {
   /**
-   * A store's products. `current` = active and pending or approved (the ones using slots,
-   * so at most the slot limit: returned in full). `archive` = everything else (deactivated
-   * or rejected), newest first, `limit + 1` rows older than `cursor`. No scope = all.
+   * A store's products. `current` = active and not rejected (returned in full). `archive` =
+   * everything else (deactivated or rejected), newest first, `limit + 1` rows older than
+   * `cursor`. No scope = all.
    */
   listByStore(
     storeId: string,
@@ -121,7 +128,6 @@ export interface StoreProductRepository {
   /** How many products are in each review status (for the filter tabs). */
   countByStatus?(): Promise<Record<StoreProductApprovalStatus, number>>;
   findById(id: string): Promise<StoreProductDocument | null>;
-  countActiveForStore(storeId: string): Promise<number>;
   insert(doc: StoreProductDocument): Promise<StoreProductDocument>;
   update(
     id: string,
@@ -143,11 +149,11 @@ export function createMongoStoreProductRepository(): StoreProductRepository {
       const db = await getDb();
       const { storeProducts } = getCollections(db);
       if (scope?.kind === "current") {
-        return storeProducts.find({ storeId, ...USES_SLOT }).sort({ createdAt: -1 }).toArray();
+        return storeProducts.find({ storeId, ...CURRENT }).sort({ createdAt: -1 }).toArray();
       }
       if (scope?.kind === "archive") {
         return storeProducts
-          .find({ storeId, $nor: [USES_SLOT], ...olderThan("createdAt", decodeCursor(scope.cursor)) })
+          .find({ storeId, $nor: [CURRENT], ...olderThan("createdAt", decodeCursor(scope.cursor)) })
           .sort({ createdAt: -1, _id: -1 })
           .limit(scope.limit + 1)
           .toArray();
@@ -160,7 +166,7 @@ export function createMongoStoreProductRepository(): StoreProductRepository {
 
     async countArchivedForStore(storeId) {
       const db = await getDb();
-      return getCollections(db).storeProducts.countDocuments({ storeId, $nor: [USES_SLOT] });
+      return getCollections(db).storeProducts.countDocuments({ storeId, $nor: [CURRENT] });
     },
 
     async listByStoresApproved(storeIds) {
@@ -171,7 +177,10 @@ export function createMongoStoreProductRepository(): StoreProductRepository {
         .find({
           storeId: { $in: storeIds },
           active: true,
-          approvalStatus: "approved",
+          // Not hidden by a Gumdrup admin. (There is no review step: "pending" is a legacy value.)
+          approvalStatus: { $ne: "rejected" },
+          // Browsing shows what she can add now; items already on a list still load by ID.
+          inStock: { $ne: false },
         })
         .sort({ name: 1 })
         .toArray();
@@ -204,16 +213,6 @@ export function createMongoStoreProductRepository(): StoreProductRepository {
       const db = await getDb();
       const { storeProducts } = getCollections(db);
       return storeProducts.findOne({ _id: new ObjectId(id) });
-    },
-
-    async countActiveForStore(storeId) {
-      const db = await getDb();
-      const { storeProducts } = getCollections(db);
-      return storeProducts.countDocuments({
-        storeId,
-        active: true,
-        approvalStatus: { $in: ["pending", "approved"] },
-      });
     },
 
     async insert(doc) {
@@ -252,6 +251,9 @@ function serializeProduct(
     brandName: doc.brandName ?? null,
     photoUrl: doc.photoUrl,
     priceKobo: doc.priceKobo,
+    inStock: doc.inStock !== false,
+    sku: doc.sku ?? null,
+    photoFlagged: doc.photoModeration?.status === "flagged" && !doc.photoUrl,
     approvalStatus: doc.approvalStatus,
     rejectionReason: doc.rejectionReason ?? null,
     active: doc.active,
@@ -282,14 +284,9 @@ async function loadLookupMaps(deps: StoreProductServiceDeps) {
   return { storeNames, categoryNames, stores, categories };
 }
 
-/**
- * Submits a product for a partner store into a Gumdrup-owned category.
- * Enforces the store's effective slot cap (global default or per-store override).
- * Supports replacing an existing active product in one step when slots are full.
- */
+/** Adds or edits one product for a partner store, in a Gumdrup category. */
 export async function submitStoreProduct(
   rawInput: unknown,
-  options: { autoApprove?: boolean } = {},
   deps: StoreProductServiceDeps = {},
 ): Promise<StoreProductDto> {
   const parsed = submitStoreProductSchema.parse(rawInput);
@@ -298,10 +295,9 @@ export async function submitStoreProduct(
     deps.partnerStoreRepo ?? createMongoPartnerStoreRepository();
   const now = (deps.now ?? (() => new Date()))();
 
-  const [store, activeCategories, settings] = await Promise.all([
+  const [store, activeCategories] = await Promise.all([
     partnerRepo.findById(parsed.storeId),
     listActiveCareCategories(deps.categoryDeps),
-    getSettings(deps.settingsDeps),
   ]);
 
   if (!store) {
@@ -323,8 +319,6 @@ export async function submitStoreProduct(
     );
   }
 
-  const slotLimit = effectiveStoreSlotLimit(store, settings);
-
   if (parsed.id) {
     const existing = await productRepo.findById(parsed.id);
     if (!existing || existing.storeId !== parsed.storeId) {
@@ -342,8 +336,9 @@ export async function submitStoreProduct(
       brandName: parsed.brandName ?? null,
       photoUrl: parsed.photoUrl,
       priceKobo: parsed.priceKobo,
-      approvalStatus: options.autoApprove ? "approved" : "pending",
-      rejectionReason: null,
+      inStock: parsed.inStock,
+      ...(parsed.sku !== undefined ? { sku: parsed.sku || null } : {}),
+      matchKey: productMatchKey(parsed.name, parsed.brandName),
       updatedAt: now,
     });
     if (!updated) {
@@ -357,36 +352,6 @@ export async function submitStoreProduct(
     return serializeProduct(updated, storeNames, categoryNames);
   }
 
-  // Creating a new product: verify slot cap (allowing explicit replacement).
-  let activeCount = await productRepo.countActiveForStore(parsed.storeId);
-  if (parsed.replaceProductId) {
-    const toReplace = await productRepo.findById(parsed.replaceProductId);
-    if (
-      !toReplace ||
-      toReplace.storeId !== parsed.storeId ||
-      !toReplace.active
-    ) {
-      throw new StoreServiceError(
-        400,
-        "INVALID_REPLACEMENT",
-        "The item selected to replace is no longer active.",
-      );
-    }
-    await productRepo.update(parsed.replaceProductId, {
-      active: false,
-      updatedAt: now,
-    });
-    activeCount = Math.max(0, activeCount - 1);
-  }
-
-  if (activeCount >= slotLimit) {
-    throw new StoreServiceError(
-      409,
-      "SLOT_LIMIT_REACHED",
-      `This store has used all ${slotLimit} product slots. Deactivate or replace an existing item to add a new one.`,
-    );
-  }
-
   const created = await productRepo.insert({
     storeId: parsed.storeId,
     categoryId: category.id,
@@ -395,7 +360,11 @@ export async function submitStoreProduct(
     brandName: parsed.brandName ?? null,
     photoUrl: parsed.photoUrl,
     priceKobo: parsed.priceKobo,
-    approvalStatus: options.autoApprove ? "approved" : "pending",
+    inStock: parsed.inStock,
+    sku: parsed.sku || null,
+    matchKey: productMatchKey(parsed.name, parsed.brandName),
+    // Live at once: there is no review step. Admins can hide a product afterwards.
+    approvalStatus: "approved",
     rejectionReason: null,
     active: true,
     createdAt: now,
@@ -452,6 +421,38 @@ export async function updateStoreProductPrice(
   return serializeProduct(updated, storeNames, categoryNames);
 }
 
+/** Store sets a product in or out of stock, or changes its photo (a Gumdrup-hosted URL, or "" to remove). */
+export async function updateStoreProductListing(
+  params: {
+    productId: string;
+    storeId: string;
+    inStock?: boolean;
+    photo?: { url: string; moderation: "approved" | "pending" };
+  },
+  deps: StoreProductServiceDeps = {},
+): Promise<StoreProductDto> {
+  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
+  const existing = await productRepo.findById(params.productId);
+  if (!existing || existing.storeId !== params.storeId) {
+    throw new StoreServiceError(404, "PRODUCT_NOT_FOUND", "Store product was not found.");
+  }
+  const now = (deps.now ?? (() => new Date()))();
+  const patch: Partial<StoreProductDocument> = { updatedAt: now };
+  if (params.inStock !== undefined) patch.inStock = params.inStock;
+  if (params.photo) {
+    if (params.photo.url && !isAllowedProductPhotoUrl(params.photo.url)) {
+      throw new StoreServiceError(400, "INVALID_PHOTO", "Upload the photo first.");
+    }
+    patch.photoUrl = params.photo.url;
+    patch.photoSourceHash = null;
+    patch.photoModeration = params.photo.url ? { status: params.photo.moderation, checkedAt: params.photo.moderation === "approved" ? now : null } : null;
+  }
+  const updated = await productRepo.update(params.productId, patch);
+  if (!updated) throw new StoreServiceError(404, "PRODUCT_NOT_FOUND", "Store product was not found.");
+  const { storeNames, categoryNames } = await loadLookupMaps(deps);
+  return serializeProduct(updated, storeNames, categoryNames);
+}
+
 export async function deactivateStoreProduct(
   params: { productId: string; storeId: string },
   deps: StoreProductServiceDeps = {},
@@ -481,53 +482,14 @@ export async function deactivateStoreProduct(
   return serializeProduct(updated, storeNames, categoryNames);
 }
 
-/** Root Admin 1-click approval or rejection of a store product submission. */
-export async function reviewStoreProduct(
-  params: {
-    productId: string;
-    decision: "approved" | "rejected";
-    rejectionReason?: string | null;
-  },
-  deps: StoreProductServiceDeps = {},
-): Promise<StoreProductDto> {
-  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
-  const existing = await productRepo.findById(params.productId);
-  if (!existing) {
-    throw new StoreServiceError(
-      404,
-      "PRODUCT_NOT_FOUND",
-      "Store product was not found.",
-    );
-  }
-  const now = (deps.now ?? (() => new Date()))();
-  const updated = await productRepo.update(params.productId, {
-    approvalStatus: params.decision,
-    rejectionReason:
-      params.decision === "rejected"
-        ? params.rejectionReason?.trim() || "Does not fit Gumdrup care guidelines."
-        : null,
-    active: params.decision === "approved" ? existing.active : false,
-    updatedAt: now,
-  });
-  if (!updated) {
-    throw new StoreServiceError(
-      404,
-      "PRODUCT_NOT_FOUND",
-      "Store product was not found.",
-    );
-  }
-  const { storeNames, categoryNames } = await loadLookupMaps(deps);
-  return serializeProduct(updated, storeNames, categoryNames);
-}
+/** Active and not rejected: the store's current catalogue. */
+const CURRENT = { active: true, approvalStatus: { $in: ["pending", "approved"] as StoreProductApprovalStatus[] } };
 
-/** Active and pending or approved: the products that use one of the store's slots. */
-const USES_SLOT = { active: true, approvalStatus: { $in: ["pending", "approved"] as StoreProductApprovalStatus[] } };
-
-function usesSlot(doc: Pick<StoreProductDocument, "active" | "approvalStatus">): boolean {
+function isCurrent(doc: Pick<StoreProductDocument, "active" | "approvalStatus">): boolean {
   return doc.active && (doc.approvalStatus === "pending" || doc.approvalStatus === "approved");
 }
 
-/** The store's current catalogue (every product using a slot) and how many are archived. */
+/** The store's current catalogue and how many are archived. */
 export async function listCurrentStoreProducts(
   storeId: string,
   deps: StoreProductServiceDeps = {},
@@ -537,11 +499,11 @@ export async function listCurrentStoreProducts(
     productRepo.listByStore(storeId, { kind: "current" }),
     productRepo.countArchivedForStore
       ? productRepo.countArchivedForStore(storeId)
-      : productRepo.listByStore(storeId).then((all) => all.filter((d) => !usesSlot(d)).length),
+      : productRepo.listByStore(storeId).then((all) => all.filter((d) => !isCurrent(d)).length),
     loadLookupMaps(deps),
   ]);
   return {
-    products: docs.filter(usesSlot).map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+    products: docs.filter(isCurrent).map((doc) => serializeProduct(doc, storeNames, categoryNames)),
     archivedCount,
   };
 }
@@ -557,7 +519,7 @@ export async function pageArchivedStoreProducts(
     productRepo.listByStore(storeId, { kind: "archive", cursor, limit: DEFAULT_PAGE_SIZE }),
     loadLookupMaps(deps),
   ]);
-  const page = pageInMemory(rows.filter((d) => !usesSlot(d)), cursor, DEFAULT_PAGE_SIZE, (d) => d.createdAt);
+  const page = pageInMemory(rows.filter((d) => !isCurrent(d)), cursor, DEFAULT_PAGE_SIZE, (d) => d.createdAt);
   return { items: page.items.map((doc) => serializeProduct(doc, storeNames, categoryNames)), nextCursor: page.nextCursor };
 }
 
@@ -573,36 +535,6 @@ export async function listStoreProductsForStore(
   return docs.map((doc) => serializeProduct(doc, storeNames, categoryNames));
 }
 
-export interface StoreProductReviewPage {
-  products: StoreProductDto[];
-  nextCursor: string | null;
-  /** Per-status totals for the filter tabs (null when the repository cannot count). */
-  counts: Record<StoreProductApprovalStatus, number> | null;
-}
-
-/** One page of products for review, filtered by status on the server (newest first). */
-export async function listStoreProductsForReview(
-  status?: StoreProductApprovalStatus,
-  page: { cursor?: string | null; limit?: number } = {},
-  deps: StoreProductServiceDeps = {},
-): Promise<StoreProductReviewPage> {
-  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
-  const cursor = page.cursor ?? null;
-  const limit = clampPageSize(page.limit);
-  const [rows, { storeNames, categoryNames }, counts] = await Promise.all([
-    productRepo.listAll(status, { cursor, limit }),
-    loadLookupMaps(deps),
-    productRepo.countByStatus ? productRepo.countByStatus() : Promise.resolve(null),
-  ]);
-  const filtered = status ? rows.filter((d) => d.approvalStatus === status) : rows;
-  const paged = pageInMemory(filtered, cursor, limit, (d) => d.createdAt);
-  return {
-    products: paged.items.map((doc) => serializeProduct(doc, storeNames, categoryNames)),
-    nextCursor: paged.nextCursor,
-    counts,
-  };
-}
-
 export async function listApprovedProductsForStores(
   storeIds: string[],
   deps: StoreProductServiceDeps = {},
@@ -613,7 +545,9 @@ export async function listApprovedProductsForStores(
     productRepo.listByStoresApproved(storeIds),
     loadLookupMaps(deps),
   ]);
-  return docs.map((doc) => serializeProduct(doc, storeNames, categoryNames));
+  return sortProductsForCatalogue(
+    docs.filter((doc) => doc.inStock !== false).map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+  );
 }
 
 export async function findApprovedStoreProductsByIds(
@@ -632,7 +566,7 @@ export async function findApprovedStoreProductsByIds(
   return rawDocs
     .filter(
       (doc): doc is StoreProductDocument =>
-        doc !== null && doc.active && doc.approvalStatus === "approved",
+        doc !== null && doc.active && doc.approvalStatus !== "rejected",
     )
     .map((doc) => serializeProduct(doc, storeNames, categoryNames));
 }

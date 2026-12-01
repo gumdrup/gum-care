@@ -22,12 +22,14 @@ describe("deliveryActionSchema", () => {
     ).toMatchObject({ action: "attach_redemption", tillAmountKobo: 500_000 });
     expect(
       deliveryActionSchema.parse({
-        action: "rider_adjustment",
+        action: "advance",
         orderId: "o1",
-        actualFareKobo: 300_000,
-        receiptPhotoUrl: "https://example.com/r.jpg",
+        nextStatus: "out_for_delivery",
+        trackingUrl: "https://bolt.eu/t/1",
+        trackingNote: "On the way",
       }),
-    ).toMatchObject({ action: "rider_adjustment", actualFareKobo: 300_000 });
+    ).toMatchObject({ trackingUrl: "https://bolt.eu/t/1", trackingNote: "On the way" });
+    expect(deliveryActionSchema.safeParse({ action: "rider_adjustment", orderId: "o1", actualFareKobo: 1, receiptPhotoUrl: "x" }).success).toBe(false);
   });
 
   it("rejects unknown actions, missing orders and backwards status moves", () => {

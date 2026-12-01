@@ -344,3 +344,29 @@
     animation-duration: 2.4s;
   }
 }
+
+/* Delivery status for gifters: Paid -> Dispatched -> Delivered. */
+.deliverySteps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.deliveryStep,
+.deliveryStepDone {
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  text-align: center;
+  background-color: var(--color-panel);
+  color: var(--color-text-muted);
+}
+
+.deliveryStepDone {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-weight: 600;
+}

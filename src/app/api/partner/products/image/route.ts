@@ -5,6 +5,7 @@ import {
   ProductImageError,
   uploadProductImageBuffer,
 } from "@/lib/media/product-image";
+import { checkProductPhoto, rememberApprovedPhoto } from "@/lib/media/photo-check";
 import { requirePartnerStoreManager } from "@/lib/partner/auth";
 
 export async function POST(request: Request): Promise<NextResponse> {
@@ -27,10 +28,19 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
 
       const buffer = Buffer.from(await file.arrayBuffer());
+      // Automatic photo check first: a flagged photo is refused here, so the store knows at once.
+      const verdict = await checkProductPhoto(buffer, file.type || "image/jpeg");
+      if (verdict === "flagged") {
+        return NextResponse.json(
+          { error: "This photo didn't pass our automatic check. Please choose a different photo.", code: "PHOTO_FLAGGED" },
+          { status: 422 },
+        );
+      }
       const uploaded = await uploadProductImageBuffer({
         storeId: staff.activeStore.id,
         buffer,
       });
+      if (verdict === "approved") await rememberApprovedPhoto(uploaded.url).catch(() => undefined);
 
       return NextResponse.json(
         { url: uploaded.url, key: uploaded.key },

@@ -144,8 +144,6 @@ export interface PartnerStoreAdminDto {
   staffEmails: string[];
   bankName: string;
   bankLast4: string;
-  maxProductSlotsOverride: number | null;
-  effectiveSlotLimit: number;
   offersDelivery: boolean;
   maxDeliveryRadiusKm: number | null;
   effectiveDeliveryRadiusKm: number;
@@ -200,7 +198,6 @@ function storeIdOf(doc: PartnerStoreDocument): string {
 
 function serializeStoreAdmin(
   doc: PartnerStoreDocument,
-  defaultSlots: number,
   defaultDeliveryRadiusKm: number,
 ): PartnerStoreAdminDto {
   const coords = doc.location?.coordinates ?? null;
@@ -255,8 +252,6 @@ function serializeStoreAdmin(
     staffEmails: doc.staffEmails,
     bankName: doc.bankName,
     bankLast4: doc.bankLast4,
-    maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
-    effectiveSlotLimit: doc.maxProductSlotsOverride ?? defaultSlots,
     offersDelivery: true,
     maxDeliveryRadiusKm,
     effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
@@ -463,7 +458,7 @@ async function requireStore(repo: PartnerStoreRepository, id: string): Promise<P
 
 async function toAdminDto(doc: PartnerStoreDocument, deps: PartnerStoreServiceDeps): Promise<PartnerStoreAdminDto> {
   const settings = await getSettings(deps.settingsDeps);
-  return serializeStoreAdmin(doc, settings.defaultStoreProductSlots, settings.storeDiscoveryRadiusKm);
+  return serializeStoreAdmin(doc, settings.storeDiscoveryRadiusKm);
 }
 
 function slugifyStore(name: string, branchName: string): string {
@@ -483,7 +478,7 @@ export async function listPartnerStores(deps: PartnerStoreServiceDeps = {}): Pro
   const repo = repoOf(deps);
   const [docs, settings] = await Promise.all([repo.listAll(), getSettings(deps.settingsDeps)]);
   return docs.map((doc) =>
-    serializeStoreAdmin(doc, settings.defaultStoreProductSlots, settings.storeDiscoveryRadiusKm),
+    serializeStoreAdmin(doc, settings.storeDiscoveryRadiusKm),
   );
 }
 
@@ -531,7 +526,6 @@ export async function inviteStore(
     bankCode: "",
     bankName: "",
     bankLast4: "",
-    maxProductSlotsOverride: null,
     offersDelivery: true,
     maxDeliveryRadiusKm: null,
     acceptsWalkIns: true,
@@ -583,13 +577,8 @@ export const updateStoreConfigSchema = z.object({
   id: z.string().trim().min(1),
   branchName: z.string().trim().max(80, "Branch name is too long.").default(""),
   staffEmails: z.array(z.string().trim().toLowerCase().email("Invalid staff email.")).max(50).default([]),
-  maxProductSlotsOverride: z
-    .number()
-    .int("Product slot override must be a whole number.")
-    .min(1, "Slot override must be at least 1.")
-    .max(200, "Slot override cannot exceed 200.")
-    .nullable()
-    .optional(),
+  /** Ignored: product slots were removed. Accepted so older Control builds still save. */
+  maxProductSlotsOverride: z.unknown().optional(),
   /** Ignored: every store handles deliveries. Accepted so older Control builds still save. */
   offersDelivery: z.boolean().optional(),
   maxDeliveryRadiusKm: z
@@ -613,7 +602,6 @@ export async function updateStoreConfig(
   const updated = await repo.update(parsed.id, {
     branchName: parsed.branchName,
     staffEmails,
-    maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
     maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
     updatedAt: clock(deps),
   });

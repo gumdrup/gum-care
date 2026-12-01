@@ -4,27 +4,21 @@ import { isAuthorizationError, toAuthErrorResponse } from "@/lib/auth/guard";
 import { ProductImageError } from "@/lib/media/product-image";
 import { requirePartnerStoreManager, requirePartnerStoreStaff, type PartnerStaffContext } from "@/lib/partner/auth";
 import { runProductAction } from "@/lib/partner/product-actions";
-import { getSettings } from "@/lib/settings/service";
 import { listActiveCareCategories } from "@/lib/stores/categories";
-import { effectiveStoreSlotLimit, listCurrentStoreProducts, pageArchivedStoreProducts } from "@/lib/stores/products";
+import { listCurrentStoreProducts, pageArchivedStoreProducts } from "@/lib/stores/products";
 import { StoreServiceError } from "@/lib/stores/service";
 
 const noStore = { "Cache-Control": "no-store" };
 
 async function loadProductsView(staff: PartnerStaffContext) {
-  const [settings, categories, current] = await Promise.all([
-    getSettings(),
+  const [categories, current] = await Promise.all([
     listActiveCareCategories(),
     listCurrentStoreProducts(staff.activeStore.id),
   ]);
   return {
     isManager: staff.isManager,
-    slotLimit: effectiveStoreSlotLimit(
-      { maxProductSlotsOverride: staff.activeStore.maxProductSlotsOverride },
-      settings,
-    ),
     categories,
-    /** Products using a slot (active, pending or approved): at most the slot limit. */
+    /** The store's current catalogue (active, not rejected). */
     products: current.products,
     /** Deactivated or rejected products, loaded in pages with `?list=archive`. */
     archivedCount: current.archivedCount,
@@ -42,7 +36,7 @@ function errorResponse(error: unknown, fallback: string): NextResponse {
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-/** The store's catalogue, care categories and slot limit for `?storeId=` (any staff). */
+/** The store's catalogue and care categories for `?storeId=` (any staff). */
 export async function GET(request: Request): Promise<NextResponse> {
   try {
     const params = new URL(request.url).searchParams;

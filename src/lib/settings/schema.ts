@@ -172,15 +172,6 @@ export const SETTING_SCHEMAS = {
     .int("Second setup reminder must be a whole number of days.")
     .min(2, "Second setup reminder must be at least 2 days.")
     .max(60, "Second setup reminder cannot exceed 60 days."),
-  riderFareAdjustmentCapKobo: integerKobo(
-    "Rider fare adjustment cap",
-    5_000_000,
-  ),
-  defaultStoreProductSlots: z
-    .number()
-    .int("Default store product slots must be a whole number.")
-    .min(1, "Default store product slots must be at least 1.")
-    .max(100, "Default store product slots cannot exceed 100."),
   storeDiscoveryRadiusKm: z
     .number()
     .int("Store discovery radius must be a whole number of km.")
@@ -283,8 +274,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   feeSafetyMarginKobo: 5_000, // ₦50
   storeSetupReminderFirstDays: 3,
   storeSetupReminderSecondDays: 7,
-  riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
-  defaultStoreProductSlots: 50,
   storeDiscoveryRadiusKm: 5,
   deliveryOnlyDiscoveryRadiusKm: 5,
   giftingCutoffDaysBeforePeriod: 2,
@@ -466,20 +455,6 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "Invited stores",
     description:
       "Days after the invite for the second and final reminder. After it, the store is marked stalled on the Stores list.",
-  },
-  riderFareAdjustmentCapKobo: {
-    key: "riderFareAdjustmentCapKobo",
-    label: "Rider fare adjustment cap",
-    appliesTo: "Store rider fare top-up requests",
-    description:
-      "Maximum receipt-backed rider fare top-up a store can request above the delivery cost. Drawn from her delivery credit first, then paid by her (₦0 disables requests).",
-  },
-  defaultStoreProductSlots: {
-    key: "defaultStoreProductSlots",
-    label: "Default store product slots",
-    appliesTo: "Partner store submissions",
-    description:
-      "Default maximum active products a partner store can list (can be overridden per store).",
   },
   storeDiscoveryRadiusKm: {
     key: "storeDiscoveryRadiusKm",

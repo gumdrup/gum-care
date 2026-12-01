@@ -233,13 +233,17 @@ export function BasketItemGrid({
                 aria-pressed={isSelected}
               >
                 <div className={styles.productRow}>
-                  {item.photoUrl && (
+                  {item.photoUrl ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={item.photoUrl}
                       alt={item.name}
                       className={styles.productThumb}
                     />
+                  ) : (
+                    <span className={`${styles.productThumb} ${styles.productThumbPlaceholder}`} aria-hidden="true">
+                      G
+                    </span>
                   )}
                   <div className={styles.productBody}>
                     <div className={styles.productTop}>
@@ -349,13 +353,17 @@ export function BasketItemGrid({
             className={`${styles.productCard} ${styles.productCardStatic} ${isSelected ? styles.productCardSelected : ""}`}
           >
             <div className={styles.productRow}>
-              {item.photoUrl && (
+              {item.photoUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   src={item.photoUrl}
                   alt={item.name}
                   className={styles.productThumb}
                 />
+              ) : (
+                <span className={`${styles.productThumb} ${styles.productThumbPlaceholder}`} aria-hidden="true">
+                  G
+                </span>
               )}
               <div className={styles.productBody}>
                 <div className={styles.productTop}>

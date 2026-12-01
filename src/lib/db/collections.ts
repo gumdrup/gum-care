@@ -349,8 +349,6 @@ export interface PartnerStoreDocument {
   bankCode?: string;
   bankName: string;
   bankLast4: string;
-  /** Optional per-store product slot cap override; falls back to settings.defaultStoreProductSlots. */
-  maxProductSlotsOverride?: number | null;
   /** Whether this partner store offers store-dispatched delivery (own rider / Bolt / inDrive). Defaults to true. */
   offersDelivery?: boolean;
   /** Optional per-store max delivery radius in km; falls back to settings.storeDiscoveryRadiusKm. */
@@ -360,6 +358,14 @@ export interface PartnerStoreDocument {
    * A store that does not is "delivery only": no counter redemption, address never shown.
    */
   acceptsWalkIns?: boolean;
+  /**
+   * Catalogue import: the store's last confirmed header mapping (normalized header -> field or
+   * "ignore"), so the next upload skips the mapping step.
+   */
+  catalogueImportMapping?: Record<string, string>;
+  /** Admin hide switch for the public shop page (gumdrup.com/s/<slug>). */
+  shopPageHiddenAt?: Date | null;
+  shopPageHiddenByEmail?: string | null;
   /** When the store confirmed it can handle deliveries. Required before activation. */
   deliveryConfirmedAt?: Date | null;
   /** Africa/Lagos date (YYYY-MM-DD) the daily Purchases digest was last claimed for. */
@@ -401,6 +407,28 @@ export interface StoreProductDocument {
   photoUrl: string;
   /** Integer kobo shelf price (store can update freely once approved). */
   priceKobo: number;
+  /** In stock / out of stock flag (not a count). Missing = in stock. */
+  inStock?: boolean;
+  /** Store's own product code, when its catalogue export has one. Matches re-uploads first. */
+  sku?: string | null;
+  /** normalize(name) + "|" + normalize(brand): matches re-uploads when there is no SKU. */
+  matchKey?: string;
+  /** SHA-256 (16 hex) of the image link the photo was imported from; never the link itself. */
+  photoSourceHash?: string | null;
+  /**
+   * Automatic photo check (OpenAI moderation). `flagged`: the photo is hidden (photoUrl cleared)
+   * and the store is told. `pending`: the check couldn't run yet. Missing = not checked (older photos).
+   */
+  photoModeration?: {
+    status: "approved" | "pending" | "flagged";
+    checkedAt: Date | null;
+    flaggedPhotoUrl?: string | null;
+    /** Set when an admin confirmed the automatic check: it leaves the moderation queue. */
+    reviewedByEmail?: string | null;
+  } | null;
+  /** Admin hide switch (root / location admin): who hid it and why. Hidden = approvalStatus "rejected". */
+  hiddenByEmail?: string | null;
+  hiddenAt?: Date | null;
   approvalStatus: StoreProductApprovalStatus;
   rejectionReason?: string | null;
   active: boolean;
@@ -690,49 +718,6 @@ export type PersonalShopperOrderStatus =
   | "out_for_delivery"
   | "delivered";
 
-/** A dispatch whose delivery cost exceeded her delivery credit. She pays the gap before the store is alerted. */
-export interface PersonalShopperPendingShortfall {
-  reference: string;
-  /** Amount she pays: delivery due minus delivery credit (integer kobo, 100% to the store). */
-  amountKobo: number;
-  /** Delivery cost recomputed at dispatch for this address (integer kobo). */
-  deliveryCostKobo: number;
-  deliveryAddress: string;
-  deliveryArea: string;
-  deliveryCity: string;
-  distanceKm: number;
-  customLocationUsed: boolean;
-  closeCycleEarly: boolean;
-  createdAt: Date;
-}
-
-export type RiderAdjustmentStatus = "pending" | "approved" | "rejected";
-
-export interface RiderFareAdjustmentRecord {
-  /** Actual rider fare paid by the store (integer kobo). */
-  actualFareKobo: number;
-  /** Requested top-up capped by settings.riderFareAdjustmentCapKobo (integer kobo). */
-  requestedTopUpKobo: number;
-  /** Approved top-up (integer kobo, null until approved). 100% belongs to the store. */
-  approvedTopUpKobo: number | null;
-  /** Part of the approved top-up drawn from her delivery credit at this store. */
-  creditSpentKobo?: number;
-  /** Part of the approved top-up she still owes (paid through a split checkout). */
-  outstandingKobo?: number;
-  /** Provider reference of the checkout that settles `outstandingKobo`, once started. */
-  outstandingReference?: string | null;
-  outstandingPaidAt?: Date | null;
-  /** Uploaded Bolt/inDrive/rider receipt screenshot URL. */
-  receiptPhotoUrl: string;
-  note?: string | null;
-  status: RiderAdjustmentStatus;
-  requestedByEmail: string;
-  requestedAt: Date;
-  reviewedByEmail?: string | null;
-  reviewedAt?: Date | null;
-  rejectionReason?: string | null;
-}
-
 /**
  * What the store spent from her goods credit for a Personal Shopper delivery,
  * backed by a till receipt photo. She approves it in the app (no live PIN);
@@ -787,11 +772,16 @@ export interface PersonalShopperOrderDocument {
   quotedDeliveryCostKobo: number;
   /** Delivery cost recomputed at dispatch from the real distance (integer kobo, null until dispatch). */
   dispatchDeliveryCostKobo: number | null;
-  /** Delivery credit spent at dispatch: store concierge share + dispatch delivery cost (integer kobo). */
+  /** Delivery credit spent at dispatch: up to store concierge share + dispatch delivery cost (integer kobo). */
   deliveryCreditSpentKobo: number;
-  /** Optional receipt-backed rider fare top-up when the actual fare exceeded the delivery cost. */
-  riderAdjustment?: RiderFareAdjustmentRecord | null;
-  pendingShortfall?: PersonalShopperPendingShortfall | null;
+  /**
+   * Concierge share + dispatch delivery cost NOT covered by her delivery credit (integer kobo).
+   * The store calls her and collects it before dispatching. Missing on older orders = 0.
+   */
+  balanceDueKobo?: number;
+  /** Optional rider tracking link / note the store adds when it marks the order dispatched. */
+  trackingUrl?: string | null;
+  trackingNote?: string | null;
   /** True when recipient chose a one-off drop-off address different from her saved home address. */
   customLocationUsed?: boolean;
   /** Timestamp when recipient initiated dispatch to the partner store (starts 20-min timer). */
@@ -822,6 +812,10 @@ export type OrderLineStatus = "pending" | "gifted" | "credited";
 export type OrderPayerType = "giver" | "owner";
 
 /** What the order pays for. Every kind is a split payment to the pinned store's subaccount. */
+/**
+ * `delivery_shortfall` and `rider_topup` are legacy (no longer created: the store now collects
+ * any delivery balance by phone). Kept so older orders still read and settle as delivery credit.
+ */
 export type OrderKind = "gift" | "delivery_shortfall" | "rider_topup";
 
 export interface OrderLine {

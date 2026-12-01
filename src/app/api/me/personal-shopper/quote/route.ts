@@ -6,7 +6,7 @@ import {
   quotePersonalShopperDispatch,
 } from "@/lib/personal-shopper/service";
 
-/** Live dispatch quote: delivery cost recomputed for the address, what credit covers, and any shortfall. */
+/** Live dispatch quote: delivery cost recomputed for the address, what credit covers, and any balance the store will collect. */
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const actor = await getAuthenticatedActor();

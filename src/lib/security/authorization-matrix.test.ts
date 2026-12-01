@@ -154,7 +154,7 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
               counts: {
                 activeStores: 0,
                 openStoreRequests: 0,
-                pendingProducts: 0,
+                photosToReview: 0,
                 openPersonalShopper: 0,
                 activePersonalShopper: 0,
                 openRefunds: 0,
@@ -202,7 +202,7 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
         (
           await handleGetProductReview({
             guard: guardForRole(role),
-            load: async () => ({ products: [], nextCursor: null, counts: null, stores: [], categories: [] }),
+            load: async () => ({ filter: "photos" as const, products: [], nextCursor: null, counts: { photos: 0, hidden: 0, live: 0 }, stores: [], categories: [] }),
           })
         ).status,
       expected: {

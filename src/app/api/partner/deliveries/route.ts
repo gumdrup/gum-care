@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { publishOrderChanged } from "@/lib/realtime/publish";
 import { ZodError } from "zod";
 import { isAuthorizationError, toAuthErrorResponse } from "@/lib/auth/guard";
 import { requirePartnerStoreStaff } from "@/lib/partner/auth";
@@ -53,6 +54,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     const storeId = typeof body?.storeId === "string" ? body.storeId : undefined;
     const staff = await requirePartnerStoreStaff(storeId);
     const message = await runDeliveryAction(body, staff.activeStore.id, staff.actor.email);
+    const action = body as { orderId?: unknown; action?: unknown } | null;
+    if (typeof action?.orderId === "string") {
+      await publishOrderChanged(action.orderId, { tillSpend: action.action === "submit_till_spend" });
+    }
     return NextResponse.json({ message, ...(await listPartnerDeliveriesForStore(staff.activeStore.id)) }, { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not update the delivery right now.");

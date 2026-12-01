@@ -3,7 +3,6 @@ import {
   advancePersonalShopperOrderStatus,
   attachTillRedemptionToDelivery,
   claimPersonalShopperOrder,
-  requestRiderFareAdjustment,
 } from "@/lib/personal-shopper/service";
 import { submitTillSpend } from "@/lib/personal-shopper/till-spend";
 
@@ -21,6 +20,9 @@ export const deliveryActionSchema = z.discriminatedUnion("action", [
     orderId,
     nextStatus: z.enum(["shopping", "out_for_delivery", "delivered"]),
     tillReceiptPhotoUrl: z.string().nullable().optional(),
+    /** When dispatching: optional rider tracking link and/or note for her and her gifters. */
+    trackingUrl: z.string().nullable().optional(),
+    trackingNote: z.string().nullable().optional(),
   }),
   z.object({
     action: z.literal("attach_redemption"),
@@ -36,21 +38,14 @@ export const deliveryActionSchema = z.discriminatedUnion("action", [
     amountKobo: z.number(),
     receiptPhotoUrl: z.string(),
   }),
-  z.object({
-    action: z.literal("rider_adjustment"),
-    orderId,
-    actualFareKobo: z.number(),
-    receiptPhotoUrl: z.string(),
-    note: z.string().nullable().optional(),
-  }),
 ]);
 
 export type DeliveryAction = z.infer<typeof deliveryActionSchema>;
 
 const ADVANCE_MESSAGES = {
   shopping: "Marked as shopping in store.",
-  out_for_delivery: "Marked as out for delivery.",
-  delivered: "Marked delivered! Concierge fee and delivery allowance are now queued in Store Payouts.",
+  out_for_delivery: "Marked as dispatched. She and her gifters can now see it's on the way.",
+  delivered: "Marked delivered.",
 } as const;
 
 /** Runs one action at `storeId` (already authorised). Returns the message to show staff. */
@@ -70,6 +65,8 @@ export async function runDeliveryAction(
           orderId: input.orderId,
           nextStatus: input.nextStatus,
           tillReceiptPhotoUrl: input.tillReceiptPhotoUrl || undefined,
+          trackingUrl: input.trackingUrl?.trim() || undefined,
+          trackingNote: input.trackingNote?.trim() || undefined,
         },
         storeId,
       );
@@ -94,17 +91,5 @@ export async function runDeliveryAction(
       const via = spend.notifiedChannels.length > 0 ? ` by ${spend.notifiedChannels.join(" and ")}` : " in the app";
       return `Sent to her for approval${via}. You can carry on with the delivery meanwhile.`;
     }
-    case "rider_adjustment":
-      await requestRiderFareAdjustment(
-        {
-          orderId: input.orderId,
-          actualFareKobo: input.actualFareKobo,
-          receiptPhotoUrl: input.receiptPhotoUrl,
-          note: input.note || undefined,
-        },
-        storeId,
-        staffEmail,
-      );
-      return "Rider fare adjustment submitted with receipt. Gumdrup finance will review before payout.";
   }
 }

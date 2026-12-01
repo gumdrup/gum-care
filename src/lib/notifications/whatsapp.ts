@@ -191,16 +191,25 @@ export function createMetaWhatsAppSender(options?: {
         const errBody = (await response.json().catch(() => null)) as {
           error?: {
             message?: string;
+            type?: string;
             code?: number;
             error_subcode?: number;
+            error_user_msg?: string;
             error_data?: { details?: string };
+            fbtrace_id?: string;
           };
         } | null;
         const metaErr = errBody?.error;
+        // Everything Meta gives back, so a failure can be traced: code and sub-code, its
+        // message and details, and the trace id Meta support asks for.
         const detailParts = [
-          metaErr?.code ? `#${metaErr.code}` : null,
+          metaErr?.code ? `#${metaErr.code}${metaErr.error_subcode ? `/${metaErr.error_subcode}` : ""}` : null,
+          metaErr?.type ?? null,
           metaErr?.message ?? null,
+          metaErr?.error_user_msg ?? null,
           metaErr?.error_data?.details ?? null,
+          metaErr?.fbtrace_id ? `trace ${metaErr.fbtrace_id}` : null,
+          `HTTP ${response.status}`,
         ].filter(Boolean);
         return {
           sent: false,

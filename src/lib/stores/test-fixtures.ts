@@ -32,7 +32,6 @@ export function buildActiveStore(
     bankCode: "058",
     bankName: "GTBank",
     bankLast4: "6789",
-    maxProductSlotsOverride: null,
     offersDelivery: true,
     maxDeliveryRadiusKm: null,
     status: "active",

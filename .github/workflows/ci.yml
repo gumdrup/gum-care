@@ -30,6 +30,13 @@ jobs:
       - name: Run full test suite (including authz matrix, redaction, secrets, and load tests)
         run: npm test
 
+      - name: Worker typecheck and bundle
+        run: |
+          cd worker
+          npm ci
+          npm run typecheck
+          npm run build
+
       - name: Build Next.js app
         run: npm run build
         env:

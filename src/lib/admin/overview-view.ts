@@ -21,7 +21,7 @@ export interface AdminOverviewView {
   counts: {
     activeStores: number;
     openStoreRequests: number;
-    pendingProducts: number;
+    photosToReview: number;
     openPersonalShopper: number;
     activePersonalShopper: number;
     openRefunds: number;
@@ -71,7 +71,7 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
     overview,
     activeStores,
     openStoreRequests,
-    pendingProducts,
+    photosToReview,
     openPersonalShopper,
     activePersonalShopper,
     openRefunds,
@@ -82,7 +82,13 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
     getAdminFinancialOverview({ includeFinancials: isRoot }),
     partnerStores.countDocuments({ active: true }),
     storeRequests.countDocuments({ status: "open" }),
-    storeProducts.countDocuments({ active: true, approvalStatus: "pending" }),
+    // Photos the automatic check flagged (not yet confirmed) or couldn't check.
+    storeProducts.countDocuments({
+      $or: [
+        { "photoModeration.status": "flagged", "photoModeration.reviewedByEmail": null },
+        { "photoModeration.status": "pending" },
+      ],
+    }),
     personalShopperOrders.countDocuments({ status: "open" }),
     personalShopperOrders.countDocuments({ status: { $in: ["claimed", "shopping", "out_for_delivery"] } }),
     refundDues.countDocuments({ status: "due" }),
@@ -112,7 +118,7 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
     counts: {
       activeStores,
       openStoreRequests,
-      pendingProducts,
+      photosToReview,
       openPersonalShopper,
       activePersonalShopper,
       openRefunds,

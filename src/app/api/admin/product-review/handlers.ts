@@ -4,79 +4,63 @@ import {
   isAuthorizationError,
   requireActor,
   toAuthErrorResponse,
+  type AuthenticatedActor,
   type AuthGuardDeps,
 } from "@/lib/auth/guard";
+import { listActiveCareCategories, type CareCategoryDto } from "@/lib/stores/categories";
 import {
-  listActiveCareCategories,
-  type CareCategoryDto,
-} from "@/lib/stores/categories";
-import {
-  listStoreProductsForReview,
-  reviewStoreProduct,
-  submitStoreProduct,
-  type StoreProductDto,
-} from "@/lib/stores/products";
-import type { StoreProductApprovalStatus } from "@/lib/db/collections";
-import { listPartnerStores, StoreServiceError } from "@/lib/stores/service";
+  decideProductPhoto,
+  loadModerationView,
+  setProductHidden,
+  setShopPageHidden,
+  type ModerationFilter,
+  type ModerationView,
+} from "@/lib/stores/moderation";
+import { submitStoreProduct } from "@/lib/stores/products";
+import { StoreServiceError } from "@/lib/stores/service";
 
 /**
- * Store product review for the control app. Root and support staff review;
- * only Root adds a product for a store (approved straight away).
+ * Product moderation for the control app (root, and location admins for their cities).
+ * There is no approval step: products go live when stores add or import them. Admins work the
+ * automatic photo check's queue and use the hide switch (a product, or a store's shop page).
+ * Only Root adds a product for a store.
  */
-export interface ProductReviewView {
-  /** One page of products in the requested status, newest first. */
-  products: StoreProductDto[];
-  nextCursor: string | null;
-  counts: Record<StoreProductApprovalStatus, number> | null;
-  /** Just enough to pick a store when Root adds a product; no bank or contact details. */
-  stores: Array<{ id: string; displayName: string; city: string }>;
+export interface ProductReviewView extends ModerationView {
   categories: CareCategoryDto[];
 }
 
 export interface ProductReviewHandlerDeps {
   guard?: AuthGuardDeps;
-  load?: (query: ReviewQuery) => Promise<ProductReviewView>;
+  load?: (actor: AuthenticatedActor, query: ModerationQuery) => Promise<ProductReviewView>;
 }
 
+export interface ModerationQuery {
+  filter?: ModerationFilter;
+  cursor?: string | null;
+  storeId?: string | null;
+}
+
+const productId = z.string().trim().min(1, "Pick a product.");
+
 export const productReviewActionSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("review"),
-    productId: z.string().trim().min(1, "Pick a product."),
-    decision: z.enum(["approved", "rejected"]),
-    rejectionReason: z.string().trim().max(240).optional(),
-  }),
+  z.object({ action: z.literal("set_hidden"), productId, hidden: z.boolean(), reason: z.string().trim().max(240).optional() }),
+  z.object({ action: z.literal("photo"), productId, decision: z.enum(["show", "remove"]) }),
+  z.object({ action: z.literal("shop_page"), storeId: z.string().trim().min(1), hidden: z.boolean() }),
   z.object({ action: z.literal("add_for_store"), product: z.unknown() }),
 ]);
 
-/** `status` filters on the server ("all" or missing = every status); `cursor` asks for the next page. */
-export interface ReviewQuery {
-  status?: StoreProductApprovalStatus;
-  cursor?: string | null;
-}
-
-function reviewQueryFrom(params: { status?: unknown; cursor?: unknown }): ReviewQuery {
-  const status =
-    params.status === "pending" || params.status === "approved" || params.status === "rejected" ? params.status : undefined;
-  return { status, cursor: typeof params.cursor === "string" && params.cursor ? params.cursor : null };
-}
-
-async function loadProductReviewView(query: ReviewQuery): Promise<ProductReviewView> {
-  const [page, stores, categories] = await Promise.all([
-    listStoreProductsForReview(query.status, { cursor: query.cursor }),
-    listPartnerStores(),
-    listActiveCareCategories(),
-  ]);
+function queryFrom(params: { filter?: unknown; cursor?: unknown; storeId?: unknown }): ModerationQuery {
+  const filter = params.filter === "photos" || params.filter === "hidden" || params.filter === "live" ? params.filter : undefined;
   return {
-    products: page.products,
-    nextCursor: page.nextCursor,
-    counts: page.counts,
-    stores: stores.map((s) => ({
-      id: s.id,
-      displayName: s.displayName,
-      city: s.city,
-    })),
-    categories,
+    filter,
+    cursor: typeof params.cursor === "string" && params.cursor ? params.cursor : null,
+    storeId: typeof params.storeId === "string" && params.storeId ? params.storeId : null,
   };
+}
+
+async function loadView(actor: AuthenticatedActor, query: ModerationQuery): Promise<ProductReviewView> {
+  const [view, categories] = await Promise.all([loadModerationView(actor, query), listActiveCareCategories()]);
+  return { ...view, categories };
 }
 
 const noStore = { "Cache-Control": "no-store" };
@@ -84,83 +68,59 @@ const noStore = { "Cache-Control": "no-store" };
 function errorResponse(error: unknown, fallback: string): NextResponse {
   if (isAuthorizationError(error)) return toAuthErrorResponse(error);
   if (error instanceof StoreServiceError) {
-    return NextResponse.json(
-      { error: error.message, code: error.code },
-      { status: error.status },
-    );
+    return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
   }
   if (error instanceof ZodError) {
-    return NextResponse.json(
-      { error: error.issues[0]?.message ?? "Check product details." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: error.issues[0]?.message ?? "Check product details." }, { status: 400 });
   }
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-export async function handleGetProductReview(
-  deps: ProductReviewHandlerDeps = {},
-  request?: Request,
-): Promise<NextResponse> {
+export async function handleGetProductReview(deps: ProductReviewHandlerDeps = {}, request?: Request): Promise<NextResponse> {
   try {
-    await requireActor(
-      { allowedRoles: ["root", "location_admin"] },
-      deps.guard,
-    );
+    const actor = await requireActor({ allowedRoles: ["root", "location_admin"] }, deps.guard);
     const params = request ? new URL(request.url).searchParams : null;
-    const query = reviewQueryFrom({ status: params?.get("status") ?? undefined, cursor: params?.get("cursor") ?? undefined });
-    return NextResponse.json(await (deps.load ?? loadProductReviewView)(query), {
-      headers: noStore,
+    const query = queryFrom({
+      filter: params?.get("filter") ?? undefined,
+      cursor: params?.get("cursor") ?? undefined,
+      storeId: params?.get("storeId") ?? undefined,
     });
+    return NextResponse.json(await (deps.load ?? loadView)(actor, query), { headers: noStore });
   } catch (error) {
-    return errorResponse(
-      error,
-      "Could not load products for review right now.",
-    );
+    return errorResponse(error, "Could not load products right now.");
   }
 }
 
-export async function handlePostProductReview(
-  request: Request,
-  deps: ProductReviewHandlerDeps = {},
-): Promise<NextResponse> {
+export async function handlePostProductReview(request: Request, deps: ProductReviewHandlerDeps = {}): Promise<NextResponse> {
   try {
-    const actor = await requireActor(
-      { allowedRoles: ["root", "location_admin"] },
-      deps.guard,
-    );
-    const body = (await request.json().catch(() => null)) as { viewStatus?: unknown } | null;
+    const actor = await requireActor({ allowedRoles: ["root", "location_admin"] }, deps.guard);
+    const body = (await request.json().catch(() => null)) as { viewFilter?: unknown; viewStoreId?: unknown } | null;
     const input = productReviewActionSchema.parse(body);
     let message: string;
-    if (input.action === "review") {
-      await reviewStoreProduct({
-        productId: input.productId,
-        decision: input.decision,
-        rejectionReason: input.rejectionReason,
-      });
-      message =
-        input.decision === "approved"
-          ? "Product approved and live for women around that store."
-          : "Product rejected.";
-    } else {
-      if (actor.role !== "root") {
-        return NextResponse.json(
-          { error: "Only Root admins can add products for a store." },
-          { status: 403 },
-        );
-      }
-      await submitStoreProduct(input.product, { autoApprove: true });
-      message = "Product added and approved.";
+    switch (input.action) {
+      case "set_hidden":
+        message = await setProductHidden(actor, input);
+        break;
+      case "photo":
+        message = await decideProductPhoto(actor, input);
+        break;
+      case "shop_page":
+        message = await setShopPageHidden(actor, input);
+        break;
+      case "add_for_store":
+        if (actor.role !== "root") {
+          return NextResponse.json({ error: "Only Root admins can add products for a store." }, { status: 403 });
+        }
+        await submitStoreProduct(input.product);
+        message = "Product added. It's live now.";
+        break;
     }
     return NextResponse.json(
-      // The first page of whatever filter the reviewer is on (`viewStatus`).
-      { message, ...(await (deps.load ?? loadProductReviewView)(reviewQueryFrom({ status: body?.viewStatus }))) },
+      // The first page of whatever filter the admin is on.
+      { message, ...(await (deps.load ?? loadView)(actor, queryFrom({ filter: body?.viewFilter, storeId: body?.viewStoreId }))) },
       { headers: noStore },
     );
   } catch (error) {
-    return errorResponse(
-      error,
-      "Could not update the product review right now.",
-    );
+    return errorResponse(error, "Could not update the product right now.");
   }
 }

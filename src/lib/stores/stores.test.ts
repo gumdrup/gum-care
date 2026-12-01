@@ -14,9 +14,7 @@ import {
 } from "./categories";
 import {
   analyzeBasketStores,
-  effectiveStoreSlotLimit,
   listApprovedProductsForStores,
-  reviewStoreProduct,
   submitStoreProduct,
   updateStoreProductPrice,
   type StoreProductRepository,
@@ -27,7 +25,6 @@ import {
   listGroupedStoreRequests,
   resolveStoreRequest,
   submitStoreRequest,
-  StoreServiceError,
 } from "./service";
 import { seedActiveStore } from "./test-fixtures";
 
@@ -133,14 +130,6 @@ function createInMemoryRepos() {
     },
     async findById(id) {
       return products.find((p) => p._id?.toHexString() === id) ?? null;
-    },
-    async countActiveForStore(storeId) {
-      return products.filter(
-        (p) =>
-          p.storeId === storeId &&
-          p.active &&
-          (p.approvalStatus === "approved" || p.approvalStatus === "pending"),
-      ).length;
     },
     async insert(doc) {
       const inserted = { ...doc, _id: new ObjectId() };
@@ -280,38 +269,21 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
     expect(remaining[0]?.placeId).toBe("ChIJ_medplus_wuse2");
   });
 
-  it("enforces global & per-store product slot caps, supports replacement, review approval, and free price updates", async () => {
+  it("has no product slot cap, keeps stock and SKU, review approval, and free price updates", async () => {
     const repos = createInMemoryRepos();
-    const settingsDeps = {
-      store: createSettingsStore({ defaultStoreProductSlots: 2 }),
-    };
+    const settingsDeps = { store: createSettingsStore({}) };
 
     const categories = await listActiveCareCategories({
       store: repos.categoryStore,
     });
     const categoryId = categories[0]!.id;
 
-    // Store with per-store override of 2 slots
     const storeA = seedActiveStore(repos.partnerStoreRepo, {
       name: "H-Medix",
       branchName: "Gwarinpa",
       lat: 9.1086,
       lng: 7.4052,
-      maxProductSlotsOverride: 2,
     });
-
-    expect(
-      effectiveStoreSlotLimit(
-        { maxProductSlotsOverride: 15 },
-        { defaultStoreProductSlots: 10 },
-      ),
-    ).toBe(15);
-    expect(
-      effectiveStoreSlotLimit(
-        { maxProductSlotsOverride: null },
-        { defaultStoreProductSlots: 10 },
-      ),
-    ).toBe(10);
 
     const productDeps = {
       productStore: repos.productStore,
@@ -326,68 +298,31 @@ describe("Phase 2: Partner stores, categories, geospatial discovery & store prod
         categoryId,
         name: "Always Ultra Night Pads",
         priceKobo: 250_000,
+        sku: "AUN-01",
       },
-      { autoApprove: false },
       productDeps,
     );
-    expect(p1.approvalStatus).toBe("pending");
+    // No review step: live straight away.
+    expect(p1.approvalStatus).toBe("approved");
+    expect(p1).toMatchObject({ inStock: true, sku: "AUN-01" });
 
-    const p2 = await submitStoreProduct(
-      {
-        storeId: storeA.id,
-        categoryId,
-        name: "Ibuprofen 400mg Pack",
-        priceKobo: 120_000,
-      },
-      { autoApprove: false },
-      productDeps,
-    );
-
-    // 3rd product exceeds the 2-slot cap unless replaceProductId is supplied
-    await expect(
-      submitStoreProduct(
-        {
-          storeId: storeA.id,
-          categoryId,
-          name: "Hot Water Bottle",
-          priceKobo: 450_000,
-        },
-        { autoApprove: false },
+    // Well past any old slot cap: every product is accepted.
+    for (let i = 0; i < 60; i += 1) {
+      await submitStoreProduct(
+        { storeId: storeA.id, categoryId, name: `Serum ${i}`, priceKobo: 100_000 + i, inStock: i % 2 === 0 },
         productDeps,
-      ),
-    ).rejects.toMatchObject({
-      code: "SLOT_LIMIT_REACHED",
-      status: 409,
-    } satisfies Partial<StoreServiceError>);
-
-    // Replacing p2 succeeds and deactivates p2
-    const p3 = await submitStoreProduct(
-      {
-        storeId: storeA.id,
-        categoryId,
-        name: "Hot Water Bottle",
-        priceKobo: 450_000,
-        replaceProductId: p2.id,
-      },
-      { autoApprove: false },
-      productDeps,
-    );
-    expect(p3.active).toBe(true);
-    const oldP2 = await repos.productStore.findById(p2.id);
-    expect(oldP2?.active).toBe(false);
-
-    // Root Admin approves p1 -> appears in approved store products
-    const approvedP1 = await reviewStoreProduct(
-      { productId: p1.id, decision: "approved" },
-      productDeps,
-    );
-    expect(approvedP1.approvalStatus).toBe("approved");
+      );
+    }
+    const stored = await repos.productStore.listByStore(storeA.id);
+    expect(stored).toHaveLength(61);
+    expect(stored.find((p) => p.name === "Serum 1")?.inStock).toBe(false);
+    expect(stored.find((p) => p.name === "Serum 1")?.matchKey).toBe("serum 1|");
 
     const liveProducts = await listApprovedProductsForStores(
       [storeA.id],
       productDeps,
     );
-    expect(liveProducts.map((p) => p.id)).toEqual([p1.id]);
+    expect(liveProducts.map((p) => p.id)).toContain(p1.id);
 
     // Store updates shelf price freely WITHOUT reverting approvalStatus to pending
     const repriced = await updateStoreProductPrice(

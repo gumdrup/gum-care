@@ -590,6 +590,15 @@
   flex-shrink: 0;
 }
 
+.productThumbPlaceholder {
+  display: grid;
+  place-items: center;
+  font-family: var(--font-heading);
+  font-size: 1.4rem;
+  color: var(--color-text-muted);
+  background-color: var(--color-panel);
+}
+
 .productBody {
   display: flex;
   flex-direction: column;
@@ -1658,6 +1667,32 @@
   background-color: var(--color-lavender-soft);
   border-radius: 4px;
   font-size: 0.88rem;
+}
+
+/* Delivery status: Paid -> Dispatched -> Delivered (her actions + gift order pages). */
+.deliverySteps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.deliveryStep,
+.deliveryStepDone {
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 0.85rem;
+  text-align: center;
+  background-color: var(--color-panel);
+  color: var(--color-text-muted);
+}
+
+.deliveryStepDone {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  font-weight: 600;
 }
 
 .creditsStrip {

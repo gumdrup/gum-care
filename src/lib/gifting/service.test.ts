@@ -19,7 +19,6 @@ import { buildBasket } from "@/lib/lists/test-fixtures";
 import {
   clearCart,
   createCheckoutForItems,
-  createDeliveryShortfallCheckout,
   getGiftPage,
   GiftingError,
   handlePaymentWebhook,
@@ -60,6 +59,8 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     brandName: null,
     photoUrl: "https://media.gumdrup.com/p.webp",
     priceKobo,
+    inStock: true,
+    sku: null,
     approvalStatus: "approved",
     active: true,
     createdAt: now,
@@ -156,6 +157,9 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     brandName: p.brandName ?? null,
     photoUrl: p.photoUrl,
     priceKobo: p.priceKobo,
+    inStock: true,
+    sku: null,
+    photoFlagged: false,
     approvalStatus: p.approvalStatus,
     rejectionReason: null,
     active: p.active,
@@ -706,30 +710,22 @@ describe("delivery in the same checkout", () => {
     expect(pkg.status).toBe("locked");
   });
 
-  it("a shortfall at dispatch triggers a split checkout (100% delivery to the store), then dispatches on payment", async () => {
+  it("when the final cost is higher, it still dispatches: credit pays what it can and the store collects the rest", async () => {
     const f = makeFixture();
     const { reference } = await f.giftItems([f.padsId], { includePersonalShopper: true });
     await f.pay(reference);
     const psId = f.psRepo.orders[0]!._id!.toHexString();
+    const paymentsBefore = f.provider.payments.length;
 
-    // 9 km away: ₦1,500 + 6 × ₦500 = ₦4,500. Due ₦750 + ₦4,500 = ₦5,250 vs ₦3,750 credit → ₦1,500 shortfall.
+    // 9 km away: ₦1,500 + 6 × ₦500 = ₦4,500. Due ₦750 + ₦4,500 = ₦5,250 vs ₦3,750 credit → ₦1,500 balance.
     const farther = { formattedAddress: "Far office", area: "Jabi", city: "Abuja", lat: 9.1574, lng: STORE_LNG };
     f.store.maxDeliveryRadiusKm = 10;
-    const attempt = await initiatePersonalShopperDispatch("user-ada", { orderId: psId, customLocation: farther, closeCycleEarly: true }, f.deps.personalShopperDeps);
-    expect(attempt).toMatchObject({ status: "shortfall", quote: { deliveryCostKobo: 450_000, shortfallKobo: 150_000 } });
-    expect(f.psRepo.orders[0]!.status).toBe("awaiting_recipient");
-
-    const checkout = await createDeliveryShortfallCheckout(
-      { ownerUserId: "user-ada", ownerEmail: "ada@example.com", dispatch: { orderId: psId, customLocation: farther, closeCycleEarly: true }, returnOrigin: "http://x" },
-      f.deps,
-    );
-    expect(checkout.shortfallKobo).toBe(150_000);
-    const sent = f.provider.payments.at(-1)!;
-    expect(sent.split.storeShareKobo).toBe(150_000);
-
-    await f.pay(checkout.reference);
-    expect(f.psRepo.orders[0]!.status).toBe("open");
-    expect(f.psRepo.orders[0]!.dispatchDeliveryCostKobo).toBe(450_000);
+    const result = await initiatePersonalShopperDispatch("user-ada", { orderId: psId, customLocation: farther, closeCycleEarly: true }, f.deps.personalShopperDeps);
+    expect(result).toMatchObject({ status: "dispatched", balanceDueKobo: 150_000 });
+    const order = f.psRepo.orders[0]!;
+    expect(order).toMatchObject({ status: "open", dispatchDeliveryCostKobo: 450_000, deliveryCreditSpentKobo: 375_000, balanceDueKobo: 150_000 });
+    // No in-app balance checkout: the store calls her.
+    expect(f.provider.payments.length).toBe(paymentsBefore);
     expect(await f.delivery()).toBe(0);
   });
 

@@ -20,14 +20,12 @@ import {
   type PartnerStoreDocument,
   type PersonalShopperOrderDocument,
   type PersonalShopperOrderStatus,
-  type PersonalShopperPendingShortfall,
   type RecipientProfileDocument,
-  type RiderAdjustmentStatus,
-  type RiderFareAdjustmentRecord,
   type StoreProductDocument,
   type WishlistDocument,
 } from "@/lib/db/collections";
 import { haversineDistanceKm } from "@/lib/location/places";
+import { getRoadDistanceKm, type RoadDistanceDeps } from "@/lib/location/road-distance";
 import {
   isWhatsAppConfirmed,
   normalizeItemQuantity,
@@ -50,15 +48,16 @@ import { dispatchNewDeliveryAlerts, type DeliveryAlertDeps } from "./alerts";
  * Personal Shopper & Delivery.
  *
  * Two charges, both quoted up front and payable in the same checkout as the goods:
- * - concierge fee: 10% of her list total, clamped ₦1,000–₦5,000, 75% store / 25% Gumdrup,
+ * - concierge fee: a % of her list total (settings), 75% store / 25% Gumdrup,
  *   LOCKED at payment and never recomputed;
- * - delivery cost: ₦1,500 + ₦500 per started 1.5 km store→address, 100% to the store,
- *   quoted at payment and RECOMPUTED at dispatch from the real distance.
+ * - delivery cost: per started km step of ROAD distance store→address (settings), 100% to
+ *   the store, quoted at payment and RECOMPUTED when she sends the delivery.
  *
- * Both become `delivery` credit at the store. At dispatch, the concierge fee plus the
- * recomputed delivery cost are spent from delivery credit first; any shortfall is paid by
- * her through a normal split checkout (100% to the store). A surplus stays as delivery
- * credit and rolls over at the same store. Nothing here ever creates a payout.
+ * Both become `delivery` credit at the store. When she sends the delivery, the concierge share
+ * plus the recomputed delivery cost are spent from delivery credit. If credit doesn't cover it,
+ * the gap is recorded as `balanceDueKobo`: the store calls her and collects it before dispatching
+ * (no in-app balance payment). A surplus stays as delivery credit at the same store.
+ * The store delivers its own way. Nothing here ever creates a payout.
  */
 
 export class PersonalShopperError extends Error {
@@ -82,66 +81,6 @@ export type PersonalShopperEligibilityReason =
   | "shopper_off"
   | "out_of_delivery_range"
   | "already_covered";
-
-export interface RiderFareAdjustmentDto {
-  actualFareKobo: number;
-  requestedTopUpKobo: number;
-  approvedTopUpKobo: number | null;
-  creditSpentKobo: number;
-  outstandingKobo: number;
-  outstandingPaid: boolean;
-  receiptPhotoUrl: string;
-  note: string | null;
-  status: RiderAdjustmentStatus;
-  requestedByEmail: string;
-  requestedAt: string;
-  reviewedByEmail: string | null;
-  reviewedAt: string | null;
-  rejectionReason: string | null;
-}
-
-export interface AdminPendingRiderAdjustmentDto {
-  orderId: string;
-  storeId: string;
-  storeName: string;
-  deliveryArea: string;
-  deliveryCity: string;
-  distanceKm: number;
-  deliveryCostKobo: number;
-  conciergeFeeKobo: number;
-  orderStatus: PersonalShopperOrderStatus;
-  adjustment: RiderFareAdjustmentDto;
-}
-
-export function getApprovedRiderAdjustmentKobo(
-  doc: Pick<PersonalShopperOrderDocument, "riderAdjustment">,
-): number {
-  const adj = doc.riderAdjustment;
-  if (adj && adj.status === "approved" && typeof adj.approvedTopUpKobo === "number" && adj.approvedTopUpKobo > 0) {
-    return adj.approvedTopUpKobo;
-  }
-  return 0;
-}
-
-function serializeRiderAdjustment(adj?: RiderFareAdjustmentRecord | null): RiderFareAdjustmentDto | null {
-  if (!adj) return null;
-  return {
-    actualFareKobo: adj.actualFareKobo,
-    requestedTopUpKobo: adj.requestedTopUpKobo,
-    approvedTopUpKobo: adj.approvedTopUpKobo ?? null,
-    creditSpentKobo: adj.creditSpentKobo ?? 0,
-    outstandingKobo: adj.outstandingKobo ?? 0,
-    outstandingPaid: Boolean(adj.outstandingPaidAt),
-    receiptPhotoUrl: adj.receiptPhotoUrl,
-    note: adj.note ?? null,
-    status: adj.status,
-    requestedByEmail: adj.requestedByEmail,
-    requestedAt: adj.requestedAt.toISOString(),
-    reviewedByEmail: adj.reviewedByEmail ?? null,
-    reviewedAt: adj.reviewedAt ? adj.reviewedAt.toISOString() : null,
-    rejectionReason: adj.rejectionReason ?? null,
-  };
-}
 
 export interface PersonalShopperSummaryDto {
   eligible: boolean;
@@ -183,10 +122,13 @@ export interface PartnerDeliveryOrderDto {
   storeConciergeShareKobo: number;
   /** Dispatch delivery cost once dispatched, otherwise the quote from payment. */
   deliveryCostKobo: number;
-  approvedRiderAdjustmentKobo: number;
-  riderAdjustment: RiderFareAdjustmentDto | null;
-  /** What this delivery earns the store: 75% concierge + delivery cost + approved rider top-up. */
+  /** What this delivery earns the store: 75% concierge + delivery cost. */
   storeShareKobo: number;
+  /** Delivery cost not covered by her delivery credit: call her and collect it before dispatching. */
+  balanceDueKobo: number;
+  /** Optional tracking link / note the store added when dispatching. */
+  trackingUrl: string | null;
+  trackingNote: string | null;
   claimedByEmail: string | null;
   claimedAt: string | null;
   shoppingStartedAt: string | null;
@@ -255,39 +197,11 @@ export interface PersonalShopperRepository {
     tillReceiptPhotoUrl?: string | null;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
-  /** Saves a new pending request unless one was already approved. */
-  saveRiderAdjustment(params: {
-    id: string;
-    storeId: string;
-    adjustment: RiderFareAdjustmentRecord;
-    now: Date;
-  }): Promise<PersonalShopperOrderDocument | null>;
-  /** Atomic pending -> approved/rejected. */
-  reviewRiderAdjustment(params: {
-    id: string;
-    decision: "approved" | "rejected";
-    approvedTopUpKobo: number | null;
-    creditSpentKobo: number;
-    outstandingKobo: number;
-    rejectionReason: string | null;
-    reviewerEmail: string;
-    now: Date;
-  }): Promise<PersonalShopperOrderDocument | null>;
-  listPendingRiderAdjustments(): Promise<PersonalShopperOrderDocument[]>;
-  setRiderOutstandingReference(id: string, reference: string, now: Date): Promise<void>;
-  /** Marks the rider outstanding paid for this reference. Returns false if already paid. */
-  markRiderOutstandingPaid(id: string, reference: string, now: Date): Promise<boolean>;
-  /** awaiting_recipient -> open, applying `patch` and clearing any pending shortfall. */
+  /** awaiting_recipient -> open, applying `patch`. */
   dispatchToStoreAtomically(params: {
     id: string;
     ownerUserId: string;
     patch: Partial<PersonalShopperOrderDocument>;
-    now: Date;
-  }): Promise<PersonalShopperOrderDocument | null>;
-  savePendingShortfall(params: {
-    id: string;
-    ownerUserId: string;
-    pendingShortfall: PersonalShopperPendingShortfall;
     now: Date;
   }): Promise<PersonalShopperOrderDocument | null>;
   findProfileByUserId(userId: string): Promise<RecipientProfileDocument | null>;
@@ -306,6 +220,7 @@ export interface PersonalShopperDeps {
   creditsDeps?: StoreCreditDeps;
   carePassDeps?: CarePassDeps;
   alertDeps?: DeliveryAlertDeps;
+  roadDistanceDeps?: RoadDistanceDeps;
   now?: () => Date;
 }
 
@@ -403,85 +318,11 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
       );
     },
 
-    async saveRiderAdjustment({ id, storeId, adjustment, now }) {
-      if (!ObjectId.isValid(id)) return null;
-      return (await orders()).findOneAndUpdate(
-        {
-          _id: new ObjectId(id),
-          storeId,
-          status: { $in: ["out_for_delivery", "delivered"] },
-          "riderAdjustment.status": { $ne: "approved" },
-        },
-        { $set: { riderAdjustment: adjustment, updatedAt: now } },
-        { returnDocument: "after" },
-      );
-    },
-
-    async reviewRiderAdjustment({ id, decision, approvedTopUpKobo, creditSpentKobo, outstandingKobo, rejectionReason, reviewerEmail, now }) {
-      if (!ObjectId.isValid(id)) return null;
-      return (await orders()).findOneAndUpdate(
-        { _id: new ObjectId(id), "riderAdjustment.status": "pending" },
-        {
-          $set: {
-            "riderAdjustment.status": decision,
-            "riderAdjustment.approvedTopUpKobo": decision === "approved" ? approvedTopUpKobo : null,
-            "riderAdjustment.creditSpentKobo": creditSpentKobo,
-            "riderAdjustment.outstandingKobo": outstandingKobo,
-            "riderAdjustment.outstandingReference": null,
-            "riderAdjustment.outstandingPaidAt": null,
-            "riderAdjustment.rejectionReason": decision === "rejected" ? rejectionReason : null,
-            "riderAdjustment.reviewedByEmail": reviewerEmail,
-            "riderAdjustment.reviewedAt": now,
-            updatedAt: now,
-          },
-        },
-        { returnDocument: "after" },
-      );
-    },
-
-    async listPendingRiderAdjustments() {
-      return (await orders())
-        .find({ "riderAdjustment.status": "pending" })
-        .sort({ "riderAdjustment.requestedAt": -1 })
-        .limit(100)
-        .toArray();
-    },
-
-    async setRiderOutstandingReference(id, reference, now) {
-      if (!ObjectId.isValid(id)) return;
-      await (await orders()).updateOne(
-        { _id: new ObjectId(id), "riderAdjustment.status": "approved", "riderAdjustment.outstandingPaidAt": null },
-        { $set: { "riderAdjustment.outstandingReference": reference, updatedAt: now } },
-      );
-    },
-
-    async markRiderOutstandingPaid(id, reference, now) {
-      if (!ObjectId.isValid(id)) return false;
-      const result = await (await orders()).updateOne(
-        {
-          _id: new ObjectId(id),
-          "riderAdjustment.outstandingReference": reference,
-          "riderAdjustment.outstandingPaidAt": null,
-        },
-        { $set: { "riderAdjustment.outstandingPaidAt": now, updatedAt: now } },
-      );
-      return result.modifiedCount > 0;
-    },
-
     async dispatchToStoreAtomically({ id, ownerUserId, patch, now }) {
       if (!ObjectId.isValid(id)) return null;
       return (await orders()).findOneAndUpdate(
         { _id: new ObjectId(id), ownerUserId, status: "awaiting_recipient" },
-        { $set: { ...patch, status: "open", dispatchedAt: now, pendingShortfall: null, updatedAt: now } },
-        { returnDocument: "after" },
-      );
-    },
-
-    async savePendingShortfall({ id, ownerUserId, pendingShortfall, now }) {
-      if (!ObjectId.isValid(id)) return null;
-      return (await orders()).findOneAndUpdate(
-        { _id: new ObjectId(id), ownerUserId, status: "awaiting_recipient" },
-        { $set: { pendingShortfall, updatedAt: now } },
+        { $set: { ...patch, status: "open", dispatchedAt: now, updatedAt: now } },
         { returnDocument: "after" },
       );
     },
@@ -531,10 +372,24 @@ function effectiveRadiusKm(store: PartnerStoreDocument, settings: AppSettings): 
     : settings.storeDiscoveryRadiusKm;
 }
 
-/** Straight-line distance store → point, in km (rounded to 0.1 km). Private: never shown to givers. */
+/** Straight-line distance store → point, in km. Used for the delivery RADIUS only. */
 export function storeDistanceKm(store: PartnerStoreDocument, point: { lat: number; lng: number }): number | null {
   if (!store.location || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return null;
   return haversineDistanceKm(point.lat, point.lng, store.location.coordinates[1], store.location.coordinates[0]);
+}
+
+/**
+ * Road distance store → point for the delivery COST (Google Routes, cached; straight-line
+ * fallback). Null when the store or point has no coordinates.
+ */
+export async function storeDeliveryDistanceKm(
+  store: PartnerStoreDocument | null,
+  point: { lat: number; lng: number } | null | undefined,
+  deps: PersonalShopperDeps = {},
+): Promise<number | null> {
+  if (!store?.location || !point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) return null;
+  const from = { lat: store.location.coordinates[1], lng: store.location.coordinates[0] };
+  return (await getRoadDistanceKm(from, point, deps.roadDistanceDeps)).km;
 }
 
 export interface DeliveryQuote {
@@ -554,6 +409,8 @@ export function quoteListDelivery(params: {
   listTotalKobo: number;
   /** Her personal shopper switch for this basket (missing = on). */
   allowShopper?: boolean;
+  /** Road distance for the cost (see storeDeliveryDistanceKm). Missing: straight-line distance. */
+  deliveryDistanceKm?: number | null;
 }): DeliveryQuote {
   const none = (reason: PersonalShopperEligibilityReason, distanceKm: number | null = null): DeliveryQuote => ({
     eligible: false,
@@ -568,9 +425,10 @@ export function quoteListDelivery(params: {
   // Every store handles deliveries; only her switch can turn delivery off for a basket.
   if (params.allowShopper === false) return none("shopper_off");
   if (!params.recipientLocation) return none("no_location");
-  const distanceKm = storeDistanceKm(store, params.recipientLocation);
-  if (distanceKm === null) return none("no_location");
-  if (distanceKm > effectiveRadiusKm(store, settings)) return none("out_of_delivery_range", distanceKm);
+  const straightKm = storeDistanceKm(store, params.recipientLocation);
+  if (straightKm === null) return none("no_location");
+  if (straightKm > effectiveRadiusKm(store, settings)) return none("out_of_delivery_range", straightKm);
+  const distanceKm = params.deliveryDistanceKm ?? straightKm;
 
   const concierge = computeConciergeFee(params.listTotalKobo, conciergeRuleFromSettings(settings));
   return {
@@ -658,6 +516,7 @@ export function buildPersonalShopperSummary(params: {
   existingOrder?: PersonalShopperOrderDocument | null;
   personalShopperCoveredByOrderId?: string | null;
   allowShopper?: boolean;
+  deliveryDistanceKm?: number | null;
 }): { summary: PersonalShopperSummaryDto; quote: DeliveryQuote } {
   const quote = quoteListDelivery(params);
   return {
@@ -697,7 +556,9 @@ export async function getRecipientPersonalShopperSummaries(
       repo.findPartnerStoreById(basket.storeId),
       listTotalForItems(items, repo),
     ]);
+    const deliveryDistanceKm = existingOrder ? null : await storeDeliveryDistanceKm(store, profile?.location, deps);
     const { summary } = buildPersonalShopperSummary({
+      deliveryDistanceKm,
       settings,
       store,
       recipientLocation: profile?.location ?? null,
@@ -747,7 +608,7 @@ export async function createPersonalShopperOrderOnSettlement(
   const deliveryAddress =
     profile.location?.formattedAddress?.trim() ||
     [profile.address?.street, profile.address?.area, profile.city].filter(Boolean).join(", ");
-  const distanceKm = profile.location ? (storeDistanceKm(store, profile.location) ?? 0) : 0;
+  const distanceKm = (await storeDeliveryDistanceKm(store, profile.location, deps)) ?? 0;
 
   const doc: PersonalShopperOrderDocument = {
     packageId: params.packageId,
@@ -772,8 +633,9 @@ export async function createPersonalShopperOrderOnSettlement(
     quotedDeliveryCostKobo: params.quotedDeliveryCostKobo,
     dispatchDeliveryCostKobo: null,
     deliveryCreditSpentKobo: 0,
-    riderAdjustment: null,
-    pendingShortfall: null,
+    balanceDueKobo: 0,
+    trackingUrl: null,
+    trackingNote: null,
     customLocationUsed: false,
     dispatchedAt: null,
     status: "awaiting_recipient",
@@ -815,8 +677,7 @@ function deliveryCreditDueKobo(order: PersonalShopperOrderDocument, deliveryCost
 function storeShareOf(doc: PersonalShopperOrderDocument): number {
   return (
     doc.storeConciergeShareKobo +
-    (doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo) +
-    getApprovedRiderAdjustmentKobo(doc)
+    (doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo)
   );
 }
 
@@ -887,9 +748,10 @@ async function hydratePartnerDeliveryOrder(
     conciergeFeeKobo: doc.conciergeFeeKobo,
     storeConciergeShareKobo: doc.storeConciergeShareKobo,
     deliveryCostKobo: doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo,
-    approvedRiderAdjustmentKobo: getApprovedRiderAdjustmentKobo(doc),
-    riderAdjustment: serializeRiderAdjustment(doc.riderAdjustment),
     storeShareKobo: storeShareOf(doc),
+    balanceDueKobo: doc.balanceDueKobo ?? 0,
+    trackingUrl: doc.trackingUrl ?? null,
+    trackingNote: doc.trackingNote ?? null,
     claimedByEmail: doc.claimedByEmail,
     claimedAt: doc.claimedAt ? doc.claimedAt.toISOString() : null,
     shoppingStartedAt: doc.shoppingStartedAt ? doc.shoppingStartedAt.toISOString() : null,
@@ -991,6 +853,17 @@ const advanceStatusSchema = z.object({
   orderId: z.string().trim().min(1),
   nextStatus: z.enum(["shopping", "out_for_delivery", "delivered"]),
   tillReceiptPhotoUrl: z.string().trim().url().max(500).optional().nullable(),
+  /** Optional when dispatching: a rider tracking link and/or a short note she and her gifters see. */
+  trackingUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .url("Enter a full tracking link starting with https://")
+    .refine((v) => /^https?:\/\//i.test(v), "Enter a full tracking link starting with https://")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  trackingNote: z.string().trim().max(200).optional().nullable(),
 });
 
 export async function advancePersonalShopperOrderStatus(
@@ -1028,6 +901,8 @@ export async function advancePersonalShopperOrderStatus(
     expectedStatuses = ["claimed", "shopping"];
     patch.outForDeliveryAt = now;
     if (parsed.tillReceiptPhotoUrl) patch.tillReceiptPhotoUrl = parsed.tillReceiptPhotoUrl;
+    patch.trackingUrl = parsed.trackingUrl || null;
+    patch.trackingNote = parsed.trackingNote?.trim() || null;
   } else {
     expectedStatuses = ["out_for_delivery"];
     patch.deliveredAt = now;
@@ -1070,217 +945,17 @@ export async function attachTillRedemptionToDelivery(
 }
 
 // ---------------------------------------------------------------------------
-// Rider fare adjustments: delivery credit first, then her, 100% to the store
+// Her side: actions, dispatch
 // ---------------------------------------------------------------------------
 
-const requestRiderAdjustmentSchema = z.object({
-  orderId: z.string().trim().min(1),
-  actualFareKobo: z.number().int("Actual rider fare must be whole kobo.").positive("Enter the actual rider fare paid."),
-  receiptPhotoUrl: z.string().trim().url("Upload the Bolt/inDrive or rider receipt screenshot first.").max(500),
-  note: z.string().trim().max(240).optional().nullable(),
-});
+/** What she and the friends who gifted see: Paid -> Dispatched -> Delivered. */
+export type SimpleDeliveryStatus = "paid" | "dispatched" | "delivered";
 
-/**
- * Store staff ask for a receipt-backed top-up when the actual rider fare exceeded the
- * delivery cost spent at dispatch. Capped by `settings.riderFareAdjustmentCapKobo`.
- */
-export async function requestRiderFareAdjustment(
-  rawInput: unknown,
-  storeId: string,
-  staffEmail: string,
-  deps: PersonalShopperDeps = {},
-): Promise<PartnerDeliveryOrderDto> {
-  const parsed = requestRiderAdjustmentSchema.parse(rawInput);
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  const [settings, order] = await Promise.all([getSettings(deps.settingsDeps), repo.findById(parsed.orderId)]);
-
-  if (!order || order.storeId !== storeId) {
-    throw new PersonalShopperError(404, "ORDER_NOT_FOUND", "Delivery order was not found for this store.");
-  }
-  if (order.status !== "out_for_delivery" && order.status !== "delivered") {
-    throw new PersonalShopperError(409, "ORDER_NOT_DISPATCHED", "Mark the order out for delivery or delivered before requesting a rider adjustment.");
-  }
-  if (order.riderAdjustment?.status === "approved") {
-    throw new PersonalShopperError(409, "ALREADY_APPROVED", "A rider fare adjustment has already been approved for this delivery.");
-  }
-  if (settings.riderFareAdjustmentCapKobo <= 0) {
-    throw new PersonalShopperError(400, "ADJUSTMENTS_DISABLED", "Rider fare adjustments are currently disabled.");
-  }
-  const deliveryCostKobo = order.dispatchDeliveryCostKobo ?? order.quotedDeliveryCostKobo;
-  const shortfallKobo = parsed.actualFareKobo - deliveryCostKobo;
-  if (shortfallKobo <= 0) {
-    throw new PersonalShopperError(400, "FARE_WITHIN_ALLOWANCE", "The rider fare is within the delivery cost already paid, so no top-up is needed.");
-  }
-
-  const updated = await repo.saveRiderAdjustment({
-    id: parsed.orderId,
-    storeId,
-    adjustment: {
-      actualFareKobo: parsed.actualFareKobo,
-      requestedTopUpKobo: Math.min(shortfallKobo, settings.riderFareAdjustmentCapKobo),
-      approvedTopUpKobo: null,
-      receiptPhotoUrl: parsed.receiptPhotoUrl,
-      note: parsed.note?.trim() || null,
-      status: "pending",
-      requestedByEmail: staffEmail.trim().toLowerCase(),
-      requestedAt: now,
-      reviewedByEmail: null,
-      reviewedAt: null,
-      rejectionReason: null,
-    },
-    now,
-  });
-  if (!updated) {
-    throw new PersonalShopperError(409, "ADJUSTMENT_CONFLICT", "Could not save rider fare adjustment for this order.");
-  }
-  return hydratePartnerDeliveryOrder(updated, repo, now, deps);
+export function simpleDeliveryStatus(status: PersonalShopperOrderStatus): SimpleDeliveryStatus {
+  if (status === "delivered") return "delivered";
+  if (status === "out_for_delivery") return "dispatched";
+  return "paid";
 }
-
-const reviewRiderAdjustmentSchema = z.object({
-  orderId: z.string().trim().min(1),
-  decision: z.enum(["approved", "rejected"]),
-  approvedTopUpKobo: z.number().int().positive().optional(),
-  rejectionReason: z.string().trim().max(240).optional().nullable(),
-});
-
-/**
- * Root approves or rejects a rider top-up. On approval the top-up is drawn from her
- * delivery credit at this store first; whatever is left she owes and pays through a
- * split checkout (100% to the store). The store already holds the credited money.
- */
-export async function reviewRiderFareAdjustment(
-  rawInput: unknown,
-  reviewerEmail: string,
-  deps: PersonalShopperDeps = {},
-): Promise<{
-  orderId: string;
-  storeName: string;
-  status: RiderAdjustmentStatus;
-  approvedTopUpKobo: number | null;
-  creditSpentKobo: number;
-  outstandingKobo: number;
-}> {
-  const parsed = reviewRiderAdjustmentSchema.parse(rawInput);
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  const [settings, order] = await Promise.all([getSettings(deps.settingsDeps), repo.findById(parsed.orderId)]);
-
-  if (!order || !order._id || !order.riderAdjustment) {
-    throw new PersonalShopperError(404, "ADJUSTMENT_NOT_FOUND", "No rider fare adjustment request found for this delivery.");
-  }
-  if (order.riderAdjustment.status !== "pending") {
-    throw new PersonalShopperError(409, "ALREADY_REVIEWED", "This rider fare adjustment has already been reviewed.");
-  }
-
-  const cap = settings.riderFareAdjustmentCapKobo > 0 ? settings.riderFareAdjustmentCapKobo : order.riderAdjustment.requestedTopUpKobo;
-  const maxAllowed = Math.min(order.riderAdjustment.requestedTopUpKobo, cap);
-  const approvedTopUpKobo = parsed.decision === "approved" ? Math.min(parsed.approvedTopUpKobo ?? maxAllowed, maxAllowed) : null;
-
-  let creditSpentKobo = 0;
-  if (approvedTopUpKobo) {
-    const balance = await getBalanceKobo(
-      { recipientId: order.ownerUserId, storeId: order.storeId, kind: "delivery" },
-      deps.creditsDeps,
-    );
-    creditSpentKobo = Math.min(Math.max(0, balance), approvedTopUpKobo);
-  }
-  const outstandingKobo = (approvedTopUpKobo ?? 0) - creditSpentKobo;
-
-  const updated = await repo.reviewRiderAdjustment({
-    id: parsed.orderId,
-    decision: parsed.decision,
-    approvedTopUpKobo,
-    creditSpentKobo,
-    outstandingKobo,
-    rejectionReason: parsed.decision === "rejected" ? parsed.rejectionReason?.trim() || "Declined by finance review." : null,
-    reviewerEmail: reviewerEmail.trim().toLowerCase(),
-    now,
-  });
-  if (!updated) {
-    throw new PersonalShopperError(409, "ALREADY_REVIEWED", "This rider fare adjustment was already reviewed.");
-  }
-
-  if (creditSpentKobo > 0) {
-    await recordDebit(
-      {
-        idempotencyKey: `rider:${parsed.orderId}`,
-        recipientId: order.ownerUserId,
-        storeId: order.storeId,
-        cycleId: order.packageId,
-        kind: "delivery",
-        amountKobo: creditSpentKobo,
-        note: "Rider fare top-up (receipt-backed)",
-      },
-      deps.creditsDeps,
-    );
-  }
-
-  return {
-    orderId: parsed.orderId,
-    storeName: updated.storeName,
-    status: parsed.decision,
-    approvedTopUpKobo,
-    creditSpentKobo,
-    outstandingKobo,
-  };
-}
-
-export async function listPendingRiderAdjustmentsForAdmin(
-  deps: PersonalShopperDeps = {},
-): Promise<AdminPendingRiderAdjustmentDto[]> {
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const docs = await repo.listPendingRiderAdjustments();
-  return docs.flatMap((doc) => {
-    const adjustment = serializeRiderAdjustment(doc.riderAdjustment);
-    if (!adjustment || !doc._id) return [];
-    return [{
-      orderId: doc._id.toHexString(),
-      storeId: doc.storeId,
-      storeName: doc.storeName,
-      deliveryArea: doc.deliveryArea,
-      deliveryCity: doc.deliveryCity,
-      distanceKm: doc.distanceKm,
-      deliveryCostKobo: doc.dispatchDeliveryCostKobo ?? doc.quotedDeliveryCostKobo,
-      conciergeFeeKobo: doc.conciergeFeeKobo,
-      orderStatus: doc.status,
-      adjustment,
-    }];
-  });
-}
-
-/**
- * Settlement of the rider top-up checkout: the paid amount was credited as delivery
- * credit; spend it on the outstanding rider fare. Idempotent per order.
- */
-export async function settleRiderTopUp(
-  psOrderId: string,
-  reference: string,
-  deps: PersonalShopperDeps = {},
-): Promise<boolean> {
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  const order = await repo.findById(psOrderId);
-  const outstanding = order?.riderAdjustment?.outstandingKobo ?? 0;
-  if (!order || outstanding <= 0) return false;
-  await recordDebit(
-    {
-      idempotencyKey: `rider_paid:${psOrderId}:${reference}`,
-      recipientId: order.ownerUserId,
-      storeId: order.storeId,
-      cycleId: order.packageId,
-      kind: "delivery",
-      amountKobo: outstanding,
-      note: "Rider fare top-up paid by recipient",
-    },
-    deps.creditsDeps,
-  );
-  return repo.markRiderOutstandingPaid(psOrderId, reference, now);
-}
-
-// ---------------------------------------------------------------------------
-// Her side: actions, dispatch, shortfall
-// ---------------------------------------------------------------------------
 
 export interface RecipientActionsOrderDto {
   id: string;
@@ -1307,15 +982,12 @@ export interface RecipientActionsOrderDto {
   customLocationUsed: boolean;
   dispatchedAt: string | null;
   deliveredAt: string | null;
-  pendingShortfall: {
-    reference: string;
-    amountKobo: number;
-    deliveryCostKobo: number;
-    deliveryAddress: string;
-    deliveryArea: string;
-  } | null;
-  /** Approved rider top-up she still owes (0 when none or already paid). */
-  riderTopUpDueKobo: number;
+  /** Delivery cost her credit didn't cover: the store calls her for it before dispatching. */
+  balanceDueKobo: number;
+  simpleStatus: SimpleDeliveryStatus;
+  outForDeliveryAt: string | null;
+  trackingUrl: string | null;
+  trackingNote: string | null;
   /** The store's till spend for this delivery, for her to approve. */
   tillSpend: TillSpendDto | null;
 }
@@ -1349,8 +1021,8 @@ export interface DispatchQuoteDto {
   /** Store's concierge share (locked) + deliveryCostKobo: what dispatch takes from her delivery credit. */
   dueKobo: number;
   deliveryCreditKobo: number;
-  /** What she pays before the store is alerted (0 when credit covers it). */
-  shortfallKobo: number;
+  /** What her credit doesn't cover: the store calls her and collects it before dispatching (0 when covered). */
+  balanceDueKobo: number;
 }
 
 export async function getRecipientActionsOverview(
@@ -1391,7 +1063,6 @@ export async function getRecipientActionsOverview(
   const orderDtos: RecipientActionsOrderDto[] = psOrders
     .filter((o) => o._id)
     .map((psOrder) => {
-      const rider = psOrder.riderAdjustment;
       return {
         id: psOrder._id!.toHexString(),
         packageId: psOrder.packageId,
@@ -1414,16 +1085,11 @@ export async function getRecipientActionsOverview(
         customLocationUsed: Boolean(psOrder.customLocationUsed),
         dispatchedAt: psOrder.dispatchedAt ? psOrder.dispatchedAt.toISOString() : null,
         deliveredAt: psOrder.deliveredAt ? psOrder.deliveredAt.toISOString() : null,
-        pendingShortfall: psOrder.pendingShortfall
-          ? {
-              reference: psOrder.pendingShortfall.reference,
-              amountKobo: psOrder.pendingShortfall.amountKobo,
-              deliveryCostKobo: psOrder.pendingShortfall.deliveryCostKobo,
-              deliveryAddress: psOrder.pendingShortfall.deliveryAddress,
-              deliveryArea: psOrder.pendingShortfall.deliveryArea,
-            }
-          : null,
-        riderTopUpDueKobo: rider?.status === "approved" && !rider.outstandingPaidAt ? (rider.outstandingKobo ?? 0) : 0,
+        balanceDueKobo: psOrder.balanceDueKobo ?? 0,
+        simpleStatus: simpleDeliveryStatus(psOrder.status),
+        outForDeliveryAt: psOrder.outForDeliveryAt ? psOrder.outForDeliveryAt.toISOString() : null,
+        trackingUrl: psOrder.trackingUrl ?? null,
+        trackingNote: psOrder.trackingNote ?? null,
         tillSpend: serializeTillSpend(psOrder.tillSpend),
       };
     });
@@ -1438,7 +1104,6 @@ export async function getRecipientActionsOverview(
   if (profile && !whatsappConfirmed) pendingActionCount += 1;
   if (canInitiateDelivery) pendingActionCount += awaiting.length;
   else if (cycleReady && availableCreditsKobo > 0 && orderDtos.length === 0) pendingActionCount += 1;
-  pendingActionCount += orderDtos.filter((o) => o.riderTopUpDueKobo > 0).length;
   pendingActionCount += orderDtos.filter((o) => o.tillSpend?.status === "pending").length;
 
   return {
@@ -1514,10 +1179,11 @@ async function resolveDispatch(
   if (!point) {
     throw new PersonalShopperError(400, "NO_ADDRESS", "Add your delivery address before sending this to the store.");
   }
-  const distanceKm = storeDistanceKm(store, point);
-  if (distanceKm === null) throw new PersonalShopperError(400, "NO_ADDRESS", "We could not place that address.");
+  const straightKm = storeDistanceKm(store, point);
+  if (straightKm === null) throw new PersonalShopperError(400, "NO_ADDRESS", "We could not place that address.");
   const maxDeliveryRadiusKm = effectiveRadiusKm(store, settings);
-  const inRange = distanceKm <= maxDeliveryRadiusKm;
+  const inRange = straightKm <= maxDeliveryRadiusKm;
+  const distanceKm = inRange ? ((await storeDeliveryDistanceKm(store, point, deps)) ?? straightKm) : straightKm;
 
   // Concierge fee was locked at payment. Only the trip is recomputed, from the real distance.
   const deliveryCostKobo = inRange ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)) : 0;
@@ -1536,7 +1202,7 @@ async function resolveDispatch(
       deliveryCostKobo,
       dueKobo,
       deliveryCreditKobo,
-      shortfallKobo: inRange ? Math.max(0, dueKobo - deliveryCreditKobo) : 0,
+      balanceDueKobo: inRange ? Math.max(0, dueKobo - Math.max(0, deliveryCreditKobo)) : 0,
     },
     address: input.customLocation
       ? {
@@ -1564,6 +1230,42 @@ export async function quotePersonalShopperDispatch(
   return (await resolveDispatch(ownerUserId, input, deps)).quote;
 }
 
+/** Debits min(due, delivery credit). Retries once if the balance moved under us. */
+async function spendDeliveryCredit(
+  order: PersonalShopperOrderDocument,
+  orderId: string,
+  dueKobo: number,
+  deps: PersonalShopperDeps,
+): Promise<number> {
+  if (dueKobo <= 0) return 0;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const balance = await getBalanceKobo(
+      { recipientId: order.ownerUserId, storeId: order.storeId, kind: "delivery" },
+      deps.creditsDeps,
+    );
+    const amountKobo = Math.min(dueKobo, Math.max(0, balance));
+    if (amountKobo <= 0) return 0;
+    try {
+      await recordDebit(
+        {
+          idempotencyKey: `dispatch:${orderId}`,
+          recipientId: order.ownerUserId,
+          storeId: order.storeId,
+          cycleId: order.packageId,
+          kind: "delivery",
+          amountKobo,
+          note: "Personal Shopper concierge + delivery at dispatch",
+        },
+        deps.creditsDeps,
+      );
+      return amountKobo;
+    } catch (error) {
+      if (!(error instanceof InsufficientCreditError) || attempt === 1) throw error;
+    }
+  }
+  return 0;
+}
+
 async function finishDispatch(
   resolved: { order: PersonalShopperOrderDocument & { _id: ObjectId }; dueKobo: number; deliveryCostKobo: number; distanceKm: number; address: ResolvedDispatch["address"]; closeCycleEarly: boolean },
   deps: PersonalShopperDeps,
@@ -1572,21 +1274,10 @@ async function finishDispatch(
   const now = (deps.now ?? (() => new Date()))();
   const orderId = resolved.order._id.toHexString();
 
-  // Spend delivery credit (concierge + recomputed trip). Idempotent per order.
-  if (resolved.dueKobo > 0) {
-    await recordDebit(
-      {
-        idempotencyKey: `dispatch:${orderId}`,
-        recipientId: resolved.order.ownerUserId,
-        storeId: resolved.order.storeId,
-        cycleId: resolved.order.packageId,
-        kind: "delivery",
-        amountKobo: resolved.dueKobo,
-        note: "Personal Shopper concierge + delivery at dispatch",
-      },
-      deps.creditsDeps,
-    );
-  }
+  // Spend delivery credit (concierge + recomputed trip) up to what she has. Idempotent per order.
+  // Whatever credit doesn't cover, the store collects from her by phone before dispatching.
+  const spentKobo = await spendDeliveryCredit(resolved.order, orderId, resolved.dueKobo, deps);
+  const balanceDueKobo = resolved.dueKobo - spentKobo;
   // Sending a basket to the store closes that basket for this cycle. The cycle itself only
   // locks once all her baskets are closed (or straight away if this is her only one).
   const closure = deps.basketClosure ?? (deps.repo ? null : createMongoBasketClosureStore());
@@ -1601,7 +1292,8 @@ async function finishDispatch(
       ...resolved.address,
       distanceKm: resolved.distanceKm,
       dispatchDeliveryCostKobo: resolved.deliveryCostKobo,
-      deliveryCreditSpentKobo: resolved.dueKobo,
+      deliveryCreditSpentKobo: spentKobo,
+      balanceDueKobo,
     },
     now,
   });
@@ -1618,14 +1310,11 @@ async function finishDispatch(
   return updated;
 }
 
-export type DispatchResult =
-  | { status: "dispatched"; order: PersonalShopperOrderDocument }
-  | { status: "shortfall"; quote: DispatchQuoteDto };
+export type DispatchResult = { status: "dispatched"; order: PersonalShopperOrderDocument; balanceDueKobo: number };
 
 /**
- * She sends her delivery to the store. Delivery credit pays first. If it does not
- * cover concierge + the recomputed delivery cost, nothing is dispatched and she is
- * asked to pay the shortfall (see the shortfall checkout in the gifting service).
+ * She sends her delivery to the store. Delivery credit pays for concierge + the recomputed
+ * delivery cost as far as it goes; any gap is left for the store to collect by phone.
  */
 export async function initiatePersonalShopperDispatch(
   ownerUserId: string,
@@ -1649,10 +1338,7 @@ export async function initiatePersonalShopperDispatch(
       `That address is outside this store's ${resolved.quote.maxDeliveryRadiusKm} km delivery radius. Pick a nearer spot or use your saved address.`,
     );
   }
-  if (resolved.quote.shortfallKobo > 0) return { status: "shortfall", quote: resolved.quote };
-
-  try {
-    const updated = await finishDispatch(
+  const updated = await finishDispatch(
       {
         order: resolved.order,
         dueKobo: resolved.quote.dueKobo,
@@ -1662,89 +1348,7 @@ export async function initiatePersonalShopperDispatch(
         closeCycleEarly: input.closeCycleEarly,
       },
       deps,
-    );
-    if (!updated) throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
-    return { status: "dispatched", order: updated };
-  } catch (error) {
-    if (error instanceof InsufficientCreditError) {
-      return { status: "shortfall", quote: { ...resolved.quote, deliveryCreditKobo: error.availableKobo, shortfallKobo: resolved.quote.dueKobo - error.availableKobo } };
-    }
-    throw error;
-  }
-}
-
-/** Saves the pending shortfall before her split checkout starts. Returns the fresh quote. */
-export async function prepareDeliveryShortfall(
-  ownerUserId: string,
-  rawInput: unknown,
-  reference: string,
-  deps: PersonalShopperDeps = {},
-): Promise<{ order: PersonalShopperOrderDocument; quote: DispatchQuoteDto }> {
-  const input = dispatchInputSchema.parse(rawInput);
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const now = (deps.now ?? (() => new Date()))();
-  const resolved = await resolveDispatch(ownerUserId, input, deps);
-  if (!resolved.quote.inRange) {
-    throw new PersonalShopperError(400, "OUT_OF_RANGE", `That address is outside this store's ${resolved.quote.maxDeliveryRadiusKm} km delivery radius.`);
-  }
-  if (resolved.quote.shortfallKobo <= 0) {
-    throw new PersonalShopperError(400, "NO_SHORTFALL", "Your delivery credit already covers this delivery.");
-  }
-  const saved = await repo.savePendingShortfall({
-    id: input.orderId,
-    ownerUserId,
-    pendingShortfall: {
-      reference,
-      amountKobo: resolved.quote.shortfallKobo,
-      deliveryCostKobo: resolved.quote.deliveryCostKobo,
-      ...resolved.address,
-      distanceKm: resolved.quote.distanceKm,
-      closeCycleEarly: input.closeCycleEarly,
-      createdAt: now,
-    },
-    now,
-  });
-  if (!saved) throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
-  return { order: saved, quote: resolved.quote };
-}
-
-/**
- * Settlement of the shortfall checkout. The paid amount is already delivery credit;
- * spend concierge + the recomputed delivery cost and alert the store.
- */
-export async function completeDeliveryShortfallAndDispatch(
-  psOrderId: string,
-  reference: string,
-  deps: PersonalShopperDeps = {},
-): Promise<{ dispatched: boolean; order: PersonalShopperOrderDocument | null }> {
-  const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const order = await repo.findById(psOrderId);
-  const pending = order?.pendingShortfall;
-  if (!order || !order._id || order.status !== "awaiting_recipient" || !pending || pending.reference !== reference) {
-    return { dispatched: false, order: order ?? null };
-  }
-  try {
-    const updated = await finishDispatch(
-      {
-        order: order as PersonalShopperOrderDocument & { _id: ObjectId },
-        dueKobo: deliveryCreditDueKobo(order, pending.deliveryCostKobo),
-        deliveryCostKobo: pending.deliveryCostKobo,
-        distanceKm: pending.distanceKm,
-        address: {
-          deliveryAddress: pending.deliveryAddress,
-          deliveryArea: pending.deliveryArea,
-          deliveryCity: pending.deliveryCity,
-          customLocationUsed: pending.customLocationUsed,
-        },
-        closeCycleEarly: pending.closeCycleEarly,
-      },
-      deps,
-    );
-    return { dispatched: Boolean(updated), order: updated };
-  } catch (error) {
-    // Credit moved between quote and payment: the paid amount stays as delivery credit
-    // and she can dispatch again from her actions screen.
-    if (error instanceof InsufficientCreditError) return { dispatched: false, order };
-    throw error;
-  }
+  );
+  if (!updated) throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
+  return { status: "dispatched", order: updated, balanceDueKobo: updated.balanceDueKobo ?? 0 };
 }

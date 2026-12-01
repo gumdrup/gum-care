@@ -1,0 +1,31 @@
+{
+  "name": "gumdrup-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gumdrup background worker (BullMQ) and realtime socket service. Runs on the VPS; see README.md.",
+  "scripts": {
+    "build": "esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --packages=external --tsconfig=tsconfig.json --sourcemap --outfile=dist/index.cjs",
+    "start": "node --enable-source-maps dist/index.cjs",
+    "dev:worker": "tsx watch --tsconfig tsconfig.json --env-file=../.env.local src/index.ts worker",
+    "dev:realtime": "tsx watch --tsconfig tsconfig.json --env-file=../.env.local src/index.ts realtime",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "bullmq": "^6.7.10",
+    "ioredis": "^5.11.1",
+    "libphonenumber-js": "^1.13.17",
+    "mongodb": "^6.22.0",
+    "nodemailer": "^6.10.1",
+    "sharp": "^0.35.5",
+    "socket.io": "^4.8.4",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/nodemailer": "^6.4.24",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15",
+    "typescript": "~5.8"
+  }
+}

@@ -81,8 +81,6 @@ describe("settings validation schema", () => {
     expect(DEFAULT_SETTINGS.personalShopperConciergeMaxKobo).toBeGreaterThanOrEqual(
       DEFAULT_SETTINGS.personalShopperConciergeMinKobo,
     );
-    expect(DEFAULT_SETTINGS.riderFareAdjustmentCapKobo).toBeGreaterThanOrEqual(0);
-    expect(DEFAULT_SETTINGS.defaultStoreProductSlots).toBeGreaterThan(0);
     expect(DEFAULT_SETTINGS.storeDiscoveryRadiusKm).toBeGreaterThan(0);
     expect(DEFAULT_SETTINGS.giftingCutoffDaysBeforePeriod).toBeGreaterThanOrEqual(0);
 
@@ -99,8 +97,6 @@ describe("settings validation schema", () => {
     expect(() => validateSettingValue("serviceFeePercent", -1)).toThrow();
     expect(() => validateSettingValue("serviceFeePercent", 35)).toThrow();
     expect(() => validateSettingValue("storeDiscoveryRadiusKm", 0)).toThrow();
-    expect(() => validateSettingValue("riderFareAdjustmentCapKobo", -1)).toThrow();
-    expect(() => validateSettingValue("defaultStoreProductSlots", 0)).toThrow();
     expect(() =>
       validateSettingValue("giftingCutoffDaysBeforePeriod", -1),
     ).toThrow();
