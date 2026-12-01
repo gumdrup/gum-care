@@ -95,6 +95,19 @@ export function businessNamesMatch(registeredName: string, accountName: string):
   return a.length > 0 && a === normalizeBusinessName(accountName);
 }
 
+/**
+ * Whether a store's name matches its bank account name RIGHT NOW. The result saved at setup can
+ * be stale (the matching rules change over time), so this re-checks from the two names; the saved
+ * value is only used when there is no account name to compare.
+ */
+export function currentNameMatch(
+  storeName: string,
+  resolvedAccountName: string | null | undefined,
+  saved: boolean | null | undefined,
+): boolean {
+  return resolvedAccountName ? businessNamesMatch(storeName, resolvedAccountName) : Boolean(saved);
+}
+
 export function formatStoreDisplayName(name: string, branchName?: string | null): string {
   const cleanName = name.trim();
   const cleanBranch = branchName?.trim() ?? "";
@@ -230,14 +243,18 @@ function serializeStoreAdmin(
     subaccountOnCurrentProvider: subaccountMatchesProvider(doc.subaccountCode, getPaymentProviderName()),
     paymentProvider: getPaymentProviderName(),
     resolvedAccountName: doc.resolvedAccountName ?? null,
-    nameMatch: typeof doc.nameMatch === "boolean" ? doc.nameMatch : null,
+    nameMatch: doc.resolvedAccountName
+      ? businessNamesMatch(doc.name, doc.resolvedAccountName)
+      : typeof doc.nameMatch === "boolean"
+        ? doc.nameMatch
+        : null,
     nameMatchOverrideNote: doc.nameMatchOverride?.note ?? null,
     pendingBankChange: doc.pendingBankChange
       ? {
           bankName: doc.pendingBankChange.bankName,
           bankLast4: doc.pendingBankChange.bankLast4,
           resolvedAccountName: doc.pendingBankChange.resolvedAccountName,
-          nameMatch: doc.pendingBankChange.nameMatch,
+          nameMatch: currentNameMatch(doc.name, doc.pendingBankChange.resolvedAccountName, doc.pendingBankChange.nameMatch),
           requestedAt: doc.pendingBankChange.requestedAt.toISOString(),
         }
       : null,
@@ -1051,7 +1068,8 @@ export async function activateStore(
   }
 
   const overrideNote = parsed.overrideNote?.trim() || "";
-  if (!existing.nameMatch && !overrideNote) {
+  const nameMatches = currentNameMatch(existing.name, existing.resolvedAccountName, existing.nameMatch);
+  if (!nameMatches && !overrideNote) {
     const reason = `Account name "${existing.resolvedAccountName}" does not match business name "${existing.name}".`;
     const updated = await repo.update(storeId, {
       subaccountStatus: "failed",
@@ -1099,14 +1117,15 @@ export async function activateStore(
     subaccountCode,
     subaccountStatus: "verified",
     subaccountFailureReason: null,
-    nameMatchOverride: !existing.nameMatch ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
+    nameMatch: nameMatches,
+    nameMatchOverride: !nameMatches ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
     status: "active",
     active: true,
     activatedAt: now,
     updatedAt: now,
   });
 
-  if (!existing.nameMatch) {
+  if (!nameMatches) {
     await writeAuditLog(audit, {
       action: "store.name_mismatch_override",
       entityType: "store",
@@ -1253,7 +1272,8 @@ export async function approveBankChange(
   const pending = existing.pendingBankChange;
   if (!pending) throw new StoreServiceError(409, "NO_PENDING_CHANGE", "There is no bank change to approve.");
   const overrideNote = parsed.overrideNote?.trim() || "";
-  if (!pending.nameMatch && !overrideNote) {
+  const pendingMatches = currentNameMatch(existing.name, pending.resolvedAccountName, pending.nameMatch);
+  if (!pendingMatches && !overrideNote) {
     throw new StoreServiceError(
       409,
       "NAME_MISMATCH",
@@ -1278,8 +1298,8 @@ export async function approveBankChange(
     bankName: pending.bankName,
     bankLast4: pending.bankLast4,
     resolvedAccountName: pending.resolvedAccountName,
-    nameMatch: pending.nameMatch,
-    nameMatchOverride: !pending.nameMatch ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
+    nameMatch: pendingMatches,
+    nameMatchOverride: !pendingMatches ? { note: overrideNote, byEmail: actorEmail.trim().toLowerCase(), at: now } : null,
     subaccountCode,
     subaccountStatus: "verified",
     subaccountFailureReason: null,
@@ -1296,7 +1316,7 @@ export async function approveBankChange(
     details: {
       fromBankLast4: existing.bankLast4,
       toBankLast4: pending.bankLast4,
-      nameMatch: pending.nameMatch,
+      nameMatch: pendingMatches,
     },
     createdAt: now,
   });

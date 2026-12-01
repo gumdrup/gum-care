@@ -154,6 +154,17 @@ describe("store onboarding and activation", () => {
     expect(nearby.stores.map((s) => s.id)).toEqual([invited.id]);
   });
 
+  it("re-checks the names at activation: a stale saved 'no match' doesn't block names that now match", async () => {
+    const t = setup({ "0123456789": "HERACULES DESIGN TECH LTD" });
+    const invited = await inviteStore({ name: "Heracules Design & Tech Ltd", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    // Saved at setup, under rules that were stricter than today's.
+    t.repo.stores[0]!.nameMatch = false;
+    const { activated, store } = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(activated).toBe(true);
+    expect(store.nameMatch).toBe(true);
+  });
+
   it("a name mismatch blocks verification until Root overrides with a note", async () => {
     const t = setup({ "0123456789": "SOMEONE ELSE ENTERPRISES" });
     const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
