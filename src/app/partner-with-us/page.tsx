@@ -63,7 +63,9 @@ export default async function PartnerWithUsPage() {
 
         <article className={styles.valueTile}>
           <span className={styles.valueStat}>QR + PIN</span>
-          <h2 className={styles.valueTitle}>Walk-in counter or delivery only</h2>
+          <h2 className={styles.valueTitle}>
+            Walk-in counter or delivery only
+          </h2>
           <p className={styles.proseMuted}>
             For walk-in stores, scan her Care Pass QR code in any phone or
             counter browser, enter the till total, and verify her 4-digit PIN.
@@ -151,8 +153,11 @@ export default async function PartnerWithUsPage() {
             </a>
             <span className={styles.proseMuted}>
               Already onboarded? Sign in at{" "}
-              <Link href="/partner" className={styles.inlineLink}>
-                gumdrup.com/partner
+              <Link
+                href="https://store.gumdrup.com"
+                className={styles.inlineLink}
+              >
+                store.gumdrup.com
               </Link>
               .
             </span>
