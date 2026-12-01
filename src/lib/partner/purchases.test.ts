@@ -470,3 +470,20 @@ describe("Purchases drill-down paging", () => {
     expect((await pageStorePurchaseOrders(t.storeId, pid(t.retinol), { q: "gdada" }, t.deps)).total).toBe(1);
   });
 });
+
+describe("what customers see", () => {
+  it("only Can't source reaches customers' baskets; Ready and Sourcing stay internal", async () => {
+    const t = world();
+    const ada = t.woman("Ada", "2026-12-10", [{ p: t.retinol }, { p: t.cleanser }, { p: t.toner }]);
+    t.pay(ada, [{ p: t.retinol }, { p: t.cleanser }, { p: t.toner }]);
+    await setPurchaseProductStatus(t.storeId, pid(t.retinol), "ready", "staff@store.example", t.deps);
+    await setPurchaseProductStatus(t.storeId, pid(t.cleanser), "sourcing", "staff@store.example", t.deps);
+    await setPurchaseProductStatus(t.storeId, pid(t.toner), "cannot_source", "staff@store.example", t.deps);
+    expect(await getFulfilmentStatusesForProducts([pid(t.retinol), pid(t.cleanser), pid(t.toner)], t.deps)).toEqual({
+      [pid(t.toner)]: "cannot_source",
+    });
+    // The store still sees all three.
+    const view = await getStorePurchases(t.storeId, t.deps);
+    expect(view.products.map((p) => p.status).sort()).toEqual(["cannot_source", "ready", "sourcing"]);
+  });
+});

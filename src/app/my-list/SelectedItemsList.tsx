@@ -7,10 +7,11 @@ import styles from "./my-list.module.css";
 
 const DEFAULT_MAX_QUANTITY = 10;
 
-/** What the store said about a paid item (advisory; never changes her credit). */
-const STORE_STATUS_LABELS: Record<Exclude<StoreFulfilmentStatus, "unmarked">, string> = {
-  ready: "Store: set aside for you",
-  sourcing: "Store: ordering it in",
+/**
+ * What the store said about a paid item. Only "can't source" reaches her (she can swap
+ * it); the store's other statuses are internal. Never changes her credit.
+ */
+const STORE_STATUS_LABELS: Partial<Record<StoreFulfilmentStatus, string>> = {
   cannot_source: "Store can't get this. Swap it for something else; your credit is safe.",
 };
 
@@ -158,9 +159,9 @@ export function SelectedItemsList({
                         Covered · Locked until next restock
                       </span>
                     )}
-                    {storeStatuses[item.id] && storeStatuses[item.id] !== "unmarked" && (
+                    {storeStatuses[item.id] && STORE_STATUS_LABELS[storeStatuses[item.id]!] && (
                       <span className={styles.selectedMeta} role="note">
-                        {STORE_STATUS_LABELS[storeStatuses[item.id] as Exclude<StoreFulfilmentStatus, "unmarked">]}
+                        {STORE_STATUS_LABELS[storeStatuses[item.id]!]}
                       </span>
                     )}
                   </div>

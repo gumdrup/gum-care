@@ -620,14 +620,19 @@ export async function setPurchaseOnHand(
 // Her side: store status next to her paid items
 // ---------------------------------------------------------------------------
 
-/** Non-default store statuses for her products (productId -> status). */
+/**
+ * The store statuses she may see (productId -> status). Only `cannot_source` leaves the
+ * store: it is the one she can act on (swap the item). Ready and Sourcing are the store's
+ * internal planning notes, set per product across all customers, so they are never shown
+ * to her.
+ */
 export async function getFulfilmentStatusesForProducts(
   productIds: string[],
   deps: PurchasesDeps = {},
 ): Promise<Record<string, StoreFulfilmentStatus>> {
   const docs = await repoOf(deps).listStatusesForProducts([...new Set(productIds)]);
   const result: Record<string, StoreFulfilmentStatus> = {};
-  for (const d of docs) if (d.fulfilmentStatus !== "unmarked") result[d.productId] = d.fulfilmentStatus;
+  for (const d of docs) if (d.fulfilmentStatus === "cannot_source") result[d.productId] = d.fulfilmentStatus;
   return result;
 }
 
