@@ -9,9 +9,10 @@ import {
   type WishlistDocument,
   type WishlistItemRecord,
 } from "@/lib/db/collections";
+import { createMongoAuditLogStore, writeAuditLog, type AuditLogStore } from "@/lib/audit/log";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import { listApprovedProductsForStores, type StoreProductDto } from "@/lib/stores/products";
-import { formatStoreDisplayName, isStoreSelectable } from "@/lib/stores/service";
+import { formatStoreDisplayName, isStoreSelectable, storeAcceptsWalkIns } from "@/lib/stores/service";
 import { validateUsername } from "@/lib/username/rules";
 
 /**
@@ -98,7 +99,28 @@ export interface BasketDeps {
   repo?: BasketRepository;
   settingsDeps?: SettingsServiceDeps;
   now?: () => Date;
+  audit?: AuditLogStore;
 }
+
+/** Her personal shopper switch for a basket. Missing means on. */
+export function basketAllowsShopper(basket: Pick<BasketDocument, "allowShopper"> | null | undefined): boolean {
+  return basket?.allowShopper !== false;
+}
+
+/** How a basket can be redeemed, from the store's walk-in switch and her shopper switch. */
+export type BasketRedeemMode = "both" | "delivery_only" | "in_store_only";
+
+export function basketRedeemMode(
+  basket: Pick<BasketDocument, "allowShopper">,
+  store: Pick<PartnerStoreDocument, "acceptsWalkIns"> | null | undefined,
+): BasketRedeemMode {
+  const walkIns = storeAcceptsWalkIns(store);
+  if (!walkIns) return "delivery_only";
+  return basketAllowsShopper(basket) ? "both" : "in_store_only";
+}
+
+const SHOPPER_OFF_AT_DELIVERY_ONLY =
+  "is delivery only, so this basket needs the personal shopper. Turn the personal shopper on, or pick a store that accepts walk-ins.";
 
 function repoOf(deps: BasketDeps): BasketRepository {
   return deps.repo ?? createMongoBasketRepository();
@@ -181,6 +203,7 @@ export async function createBasket(recipientId: string, rawInput: unknown, deps:
     storeLockedAt: null,
     slugLockedAt: null,
     hasPaidGifts: false,
+    allowShopper: true,
     status: "draft",
     createdAt: now,
     updatedAt: now,
@@ -247,6 +270,14 @@ export async function setBasketStore(recipientId: string, rawInput: unknown, dep
   if (!store || !isStoreSelectable(store)) {
     throw new BasketError(400, "STORE_NOT_SELECTABLE", "That store is not taking Gumdrup lists right now.");
   }
+  if (!basketAllowsShopper(basket) && !storeAcceptsWalkIns(store)) {
+    // Every basket needs a way to redeem: walk-ins at the store, or a personal shopper.
+    throw new BasketError(
+      409,
+      "SHOPPER_OFF_DELIVERY_ONLY",
+      `${formatStoreDisplayName(store.name, store.branchName)} ${SHOPPER_OFF_AT_DELIVERY_ONLY}`,
+    );
+  }
   if (baskets.some((b) => b !== basket && b.storeId === input.storeId)) {
     throw new BasketError(409, "STORE_IN_OTHER_BASKET", "You already have a basket at that store. Add the items to that basket instead.");
   }
@@ -299,6 +330,51 @@ export async function setBasketStore(recipientId: string, rawInput: unknown, dep
     throw error;
   }
   return { status: "saved", basket: updated ?? basket, keptCount: kept.length, droppedNames };
+}
+
+export const setBasketShopperSchema = z.object({
+  basketId: z.string().trim().min(1),
+  allowShopper: z.boolean(),
+});
+
+/**
+ * Her "Allow a personal shopper" switch. Off hides delivery gifting on this basket and
+ * refuses dispatch; it is refused at a delivery-only store. Delivery credit already
+ * gifted stays on her balance (no refund) and is usable again once she turns it back on.
+ */
+export async function setBasketShopper(
+  recipientId: string,
+  rawInput: unknown,
+  actorEmail: string,
+  deps: BasketDeps = {},
+): Promise<BasketDocument> {
+  const input = setBasketShopperSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const basket = await requireBasket(repo, recipientId, input.basketId);
+  const from = basketAllowsShopper(basket);
+  const storeId = basket.storeId;
+  if (from === input.allowShopper) return basket;
+  if (!input.allowShopper && basket.storeId) {
+    const store = await repo.findStore(basket.storeId);
+    if (store && !storeAcceptsWalkIns(store)) {
+      throw new BasketError(
+        409,
+        "SHOPPER_OFF_DELIVERY_ONLY",
+        `${formatStoreDisplayName(store.name, store.branchName)} ${SHOPPER_OFF_AT_DELIVERY_ONLY}`,
+      );
+    }
+  }
+  const now = clock(deps);
+  const updated = (await repo.updateBasket(recipientId, input.basketId, { allowShopper: input.allowShopper, updatedAt: now })) ?? basket;
+  await writeAuditLog(deps.audit ?? createMongoAuditLogStore(), {
+    action: "basket.shopper_changed",
+    entityType: "basket",
+    entityId: input.basketId,
+    actorEmail,
+    details: { recipientId, storeId, from, to: input.allowShopper },
+    createdAt: now,
+  });
+  return updated;
 }
 
 export const moveBasketSchema = z.object({

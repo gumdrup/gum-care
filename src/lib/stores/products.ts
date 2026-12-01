@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { clampPageSize, decodeCursor, DEFAULT_PAGE_SIZE, olderThan, pageInMemory } from "@/lib/pagination";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import {
@@ -98,9 +99,27 @@ export const submitStoreProductSchema = z.object({
 });
 
 export interface StoreProductRepository {
-  listByStore(storeId: string): Promise<StoreProductDocument[]>;
+  /**
+   * A store's products. `current` = active and pending or approved (the ones using slots,
+   * so at most the slot limit: returned in full). `archive` = everything else (deactivated
+   * or rejected), newest first, `limit + 1` rows older than `cursor`. No scope = all.
+   */
+  listByStore(
+    storeId: string,
+    scope?: { kind: "current" } | { kind: "archive"; cursor: string | null; limit: number },
+  ): Promise<StoreProductDocument[]>;
+  countArchivedForStore?(storeId: string): Promise<number>;
   listByStoresApproved(storeIds: string[]): Promise<StoreProductDocument[]>;
-  listAll(status?: StoreProductApprovalStatus): Promise<StoreProductDocument[]>;
+  /**
+   * Products across all stores, newest first. With `page`, only rows older than its cursor
+   * and at most `limit + 1` of them.
+   */
+  listAll(
+    status?: StoreProductApprovalStatus,
+    page?: { cursor: string | null; limit: number },
+  ): Promise<StoreProductDocument[]>;
+  /** How many products are in each review status (for the filter tabs). */
+  countByStatus?(): Promise<Record<StoreProductApprovalStatus, number>>;
   findById(id: string): Promise<StoreProductDocument | null>;
   countActiveForStore(storeId: string): Promise<number>;
   insert(doc: StoreProductDocument): Promise<StoreProductDocument>;
@@ -120,13 +139,28 @@ export interface StoreProductServiceDeps {
 
 export function createMongoStoreProductRepository(): StoreProductRepository {
   return {
-    async listByStore(storeId) {
+    async listByStore(storeId, scope) {
       const db = await getDb();
       const { storeProducts } = getCollections(db);
+      if (scope?.kind === "current") {
+        return storeProducts.find({ storeId, ...USES_SLOT }).sort({ createdAt: -1 }).toArray();
+      }
+      if (scope?.kind === "archive") {
+        return storeProducts
+          .find({ storeId, $nor: [USES_SLOT], ...olderThan("createdAt", decodeCursor(scope.cursor)) })
+          .sort({ createdAt: -1, _id: -1 })
+          .limit(scope.limit + 1)
+          .toArray();
+      }
       return storeProducts
         .find({ storeId })
         .sort({ active: -1, createdAt: -1 })
         .toArray();
+    },
+
+    async countArchivedForStore(storeId) {
+      const db = await getDb();
+      return getCollections(db).storeProducts.countDocuments({ storeId, $nor: [USES_SLOT] });
     },
 
     async listByStoresApproved(storeIds) {
@@ -143,14 +177,26 @@ export function createMongoStoreProductRepository(): StoreProductRepository {
         .toArray();
     },
 
-    async listAll(status) {
+    async listAll(status, page) {
       const db = await getDb();
       const { storeProducts } = getCollections(db);
       return storeProducts
-        .find(status ? { approvalStatus: status } : {})
-        .sort({ createdAt: -1 })
-        .limit(500)
+        .find({ ...(status ? { approvalStatus: status } : {}), ...olderThan("createdAt", decodeCursor(page?.cursor)) })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(page ? page.limit + 1 : 500)
         .toArray();
+    },
+
+    async countByStatus() {
+      const db = await getDb();
+      const rows = await getCollections(db)
+        .storeProducts.aggregate<{ _id: StoreProductApprovalStatus; n: number }>([
+          { $group: { _id: "$approvalStatus", n: { $sum: 1 } } },
+        ])
+        .toArray();
+      const counts: Record<StoreProductApprovalStatus, number> = { pending: 0, approved: 0, rejected: 0 };
+      for (const r of rows) counts[r._id] = r.n;
+      return counts;
     },
 
     async findById(id) {
@@ -474,6 +520,47 @@ export async function reviewStoreProduct(
   return serializeProduct(updated, storeNames, categoryNames);
 }
 
+/** Active and pending or approved: the products that use one of the store's slots. */
+const USES_SLOT = { active: true, approvalStatus: { $in: ["pending", "approved"] as StoreProductApprovalStatus[] } };
+
+function usesSlot(doc: Pick<StoreProductDocument, "active" | "approvalStatus">): boolean {
+  return doc.active && (doc.approvalStatus === "pending" || doc.approvalStatus === "approved");
+}
+
+/** The store's current catalogue (every product using a slot) and how many are archived. */
+export async function listCurrentStoreProducts(
+  storeId: string,
+  deps: StoreProductServiceDeps = {},
+): Promise<{ products: StoreProductDto[]; archivedCount: number }> {
+  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
+  const [docs, archivedCount, { storeNames, categoryNames }] = await Promise.all([
+    productRepo.listByStore(storeId, { kind: "current" }),
+    productRepo.countArchivedForStore
+      ? productRepo.countArchivedForStore(storeId)
+      : productRepo.listByStore(storeId).then((all) => all.filter((d) => !usesSlot(d)).length),
+    loadLookupMaps(deps),
+  ]);
+  return {
+    products: docs.filter(usesSlot).map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+    archivedCount,
+  };
+}
+
+/** One page of the store's deactivated or rejected products, newest first. */
+export async function pageArchivedStoreProducts(
+  storeId: string,
+  cursor: string | null,
+  deps: StoreProductServiceDeps = {},
+): Promise<{ items: StoreProductDto[]; nextCursor: string | null }> {
+  const productRepo = deps.productStore ?? createMongoStoreProductRepository();
+  const [rows, { storeNames, categoryNames }] = await Promise.all([
+    productRepo.listByStore(storeId, { kind: "archive", cursor, limit: DEFAULT_PAGE_SIZE }),
+    loadLookupMaps(deps),
+  ]);
+  const page = pageInMemory(rows.filter((d) => !usesSlot(d)), cursor, DEFAULT_PAGE_SIZE, (d) => d.createdAt);
+  return { items: page.items.map((doc) => serializeProduct(doc, storeNames, categoryNames)), nextCursor: page.nextCursor };
+}
+
 export async function listStoreProductsForStore(
   storeId: string,
   deps: StoreProductServiceDeps = {},
@@ -486,16 +573,34 @@ export async function listStoreProductsForStore(
   return docs.map((doc) => serializeProduct(doc, storeNames, categoryNames));
 }
 
+export interface StoreProductReviewPage {
+  products: StoreProductDto[];
+  nextCursor: string | null;
+  /** Per-status totals for the filter tabs (null when the repository cannot count). */
+  counts: Record<StoreProductApprovalStatus, number> | null;
+}
+
+/** One page of products for review, filtered by status on the server (newest first). */
 export async function listStoreProductsForReview(
   status?: StoreProductApprovalStatus,
+  page: { cursor?: string | null; limit?: number } = {},
   deps: StoreProductServiceDeps = {},
-): Promise<StoreProductDto[]> {
+): Promise<StoreProductReviewPage> {
   const productRepo = deps.productStore ?? createMongoStoreProductRepository();
-  const [docs, { storeNames, categoryNames }] = await Promise.all([
-    productRepo.listAll(status),
+  const cursor = page.cursor ?? null;
+  const limit = clampPageSize(page.limit);
+  const [rows, { storeNames, categoryNames }, counts] = await Promise.all([
+    productRepo.listAll(status, { cursor, limit }),
     loadLookupMaps(deps),
+    productRepo.countByStatus ? productRepo.countByStatus() : Promise.resolve(null),
   ]);
-  return docs.map((doc) => serializeProduct(doc, storeNames, categoryNames));
+  const filtered = status ? rows.filter((d) => d.approvalStatus === status) : rows;
+  const paged = pageInMemory(filtered, cursor, limit, (d) => d.createdAt);
+  return {
+    products: paged.items.map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+    nextCursor: paged.nextCursor,
+    counts,
+  };
 }
 
 export async function listApprovedProductsForStores(

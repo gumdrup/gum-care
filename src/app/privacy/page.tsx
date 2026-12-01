@@ -19,7 +19,7 @@ export default function PrivacyPolicyPage() {
         </>
       }
       lead="Privacy isn't an afterthought on Gumdrup — it's how the product is built. Here is exactly what we collect, what stays strictly private, and how you stay in control."
-      meta="Last updated: November 28, 2026 · Data Controller: Heracules Design & Tech Ltd (NDPA 2023)"
+      meta="Last updated: December 1, 2026 · Data Controller: Heracules Design & Tech Ltd (NDPA 2023)"
     >
       <article className={styles.proseCard}>
         <section className={styles.proseSection}>
@@ -44,16 +44,18 @@ export default function PrivacyPolicyPage() {
           <div className={styles.calloutBox}>
             <p className={styles.prose}>
               <strong>Your public Gumdrup link</strong> (
-              <code>gumdrup.com/yourname</code>) displays <strong>only</strong>{" "}
-              your display name, your optional approved header image, your
-              gifting cutoff date, and the items in your care basket.
+              <code>gumdrup.com/yourname</code> or a single-basket link)
+              displays <strong>only</strong> your display name, your optional
+              approved header image, your gifting cutoff date, your optional
+              monthly goal progress, and the items in your open baskets.
             </p>
             <p className={styles.proseMuted}>
               We <strong>never</strong> display your street address, delivery
-              area or neighbourhood, phone number, email address, target ship
-              date, last period start date, or cycle length on any public page,
-              gift receipt, or search index (public pages carry{" "}
-              <code>noindex, nofollow</code> headers).
+              area or neighbourhood, phone number, email address, or private
+              restock day on any public page, gift receipt, or search index
+              (public pages carry <code>noindex, nofollow</code> headers). For
+              delivery-only Partner Stores, the store&apos;s street address is
+              also kept hidden.
             </p>
           </div>
         </section>
@@ -63,19 +65,21 @@ export default function PrivacyPolicyPage() {
           <ul className={styles.proseList}>
             <li>
               <strong>Recipients (account holders):</strong> Name, email address
-              (via Google sign-in or 6-digit email code), phone number, private
+              (via Google sign-in or 6-digit email code), phone number, verified
+              WhatsApp number (or email-only preference), private
               location/address (used to discover nearby Partner Stores and, only
-              if Personal Shopper &amp; Delivery is booked, shared with the
-              claiming store concierge after they claim the order), cycle timing
-              details (last period start date and cycle length), care basket
-              selections and quantities, and optional profile header image.
+              if Personal Shopper &amp; Delivery is booked and sent to the
+              store, shared with the claiming store concierge), restock
+              preferences (chosen restock day, restock interval, and optional
+              monthly goal), basket selections and quantities, and optional
+              profile header image.
             </li>
             <li>
               <strong>Givers (friends &amp; family):</strong> Email address (for
-              payment receipts and, only if you opt in, next-cycle reminders),
+              payment receipts and, only if you opt in, next-restock reminders),
               optional display name (or anonymous gifting), optional digital
               note for the recipient, and optional WhatsApp number (collected
-              only if you explicitly opt into next-cycle reminders).
+              only if you explicitly opt into next-restock reminders).
             </li>
             <li>
               <strong>Browser convenience storage:</strong> To save returning
@@ -114,21 +118,22 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               To process Care Credits contributions, issue your Care Pass QR
-              code and single-use 4-digit counter PINs, and settle store
-              payouts.
+              code and single-use 4-digit counter PINs, handle in-app delivery
+              till approvals, and route store settlements through our payment
+              partner.
             </li>
             <li>
               To coordinate Personal Shopper &amp; Delivery orders with the
-              assigned Partner Store when that upgrade is explicitly requested.
+              assigned Partner Store when that delivery option is used.
             </li>
             <li>
               To send transactional receipts and — strictly by opt-in — Email or
-              WhatsApp cycle reminders that you can cancel in one click.
+              WhatsApp restock reminders that you can cancel in one click.
             </li>
             <li>
               To prevent fraud, duplicate charges, and unauthorized access. We{" "}
-              <strong>never sell</strong> your personal or cycle data to
-              advertisers or data brokers.
+              <strong>never sell</strong> your personal data to advertisers or
+              data brokers.
             </li>
           </ul>
         </section>
@@ -143,14 +148,14 @@ export default function PrivacyPolicyPage() {
           </p>
           <ul className={styles.proseList}>
             <li>
-              <strong>Flutterwave:</strong> Secure payment processing and
-              refunds (Gumdrup never sees or stores your debit/credit card
-              numbers).
+              <strong>Flutterwave:</strong> Secure payment processing, store
+              settlements, and refunds (Gumdrup never sees or stores your
+              debit/credit card numbers).
             </li>
             <li>
               <strong>Meta WhatsApp Cloud API &amp; SMTP Email:</strong>{" "}
-              Delivery of opted-in cycle reminders, login codes, and store
-              Personal Shopper alerts.
+              Delivery of opted-in restock reminders, login codes, till receipt
+              approval alerts, and store Personal Shopper alerts.
             </li>
             <li>
               <strong>Google Places:</strong> Address autocomplete and distance

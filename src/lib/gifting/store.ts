@@ -1,4 +1,5 @@
 import { ObjectId, type Filter } from "mongodb";
+import { decodeCursor, olderThan } from "@/lib/pagination";
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
@@ -131,7 +132,13 @@ export interface GiftStore {
 
   /** Idempotent: a duplicate (order, kind, product) is ignored. */
   insertRefundDue(due: RefundDueDocument): Promise<void>;
-  listRefundDues(status?: RefundDueStatus): Promise<RefundDueDocument[]>;
+  /**
+   * Refund entries, newest first. With `page`, only rows older than its cursor and at most
+   * `limit + 1` of them (the extra row tells the caller there is more).
+   */
+  listRefundDues(status?: RefundDueStatus, page?: { cursor: string | null; limit: number }): Promise<RefundDueDocument[]>;
+  /** How many entries are in each status (for the filter tabs). */
+  countRefundDues?(): Promise<Record<RefundDueStatus, number>>;
   listRefundDuesForOrder(orderId: string): Promise<RefundDueDocument[]>;
   findRefundDue(id: string): Promise<RefundDueDocument | null>;
   /** Atomic due -> next. Returns false if it was no longer due. */
@@ -486,14 +493,23 @@ export function createMongoGiftStore(): GiftStore {
       }
     },
 
-    async listRefundDues(status) {
+    async listRefundDues(status, page) {
       const db = await getDb();
       const { refundDues } = getCollections(db);
       return refundDues
-        .find(status ? { status } : {})
-        .sort({ createdAt: -1 })
-        .limit(300)
+        .find({ ...(status ? { status } : {}), ...olderThan("createdAt", decodeCursor(page?.cursor)) })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(page ? page.limit + 1 : 300)
         .toArray();
+    },
+    async countRefundDues() {
+      const db = await getDb();
+      const rows = await getCollections(db)
+        .refundDues.aggregate<{ _id: RefundDueStatus; n: number }>([{ $group: { _id: "$status", n: { $sum: 1 } } }])
+        .toArray();
+      const counts: Record<RefundDueStatus, number> = { due: 0, refunded: 0 };
+      for (const r of rows) counts[r._id] = r.n;
+      return counts;
     },
 
     async listRefundDuesForOrder(orderId) {

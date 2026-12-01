@@ -45,7 +45,7 @@ export async function handlePostPartnerApplication(
         ok: true,
         id: result.id,
         message:
-          "Application received! Our partnerships team will review your store details and reach out within 24 hours.",
+          "Application received! Our partnerships team will review your beauty store details and get in touch.",
       },
       { status: 201 },
     );

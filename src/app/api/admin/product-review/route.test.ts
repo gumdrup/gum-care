@@ -25,7 +25,7 @@ describe("POST /api/admin/product-review", () => {
   it("refuses support staff adding a product for a store", async () => {
     const res = await handlePostProductReview(post({ action: "add_for_store", product: {} }), {
       guard: guard("location_admin"),
-      load: async () => ({ products: [], stores: [], categories: [] }),
+      load: async () => ({ products: [], nextCursor: null, counts: null, stores: [], categories: [] }),
     });
     expect(res.status).toBe(403);
   });

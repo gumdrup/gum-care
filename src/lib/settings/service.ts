@@ -227,7 +227,10 @@ export async function getSettings(
         // If this row was only auto-seeded (never manually customized by an admin),
         // keep it in sync with code DEFAULT_SETTINGS updates.
         const isAutoSeededDefault = existing.updatedByEmail === null;
-        const codeDefault = DEFAULT_SETTINGS[key];
+        const codeDefault =
+          key === "deliveryOnlyDiscoveryRadiusKm" && typeof resolved.storeDiscoveryRadiusKm === "number"
+            ? resolved.storeDiscoveryRadiusKm
+            : DEFAULT_SETTINGS[key];
         if (!isAutoSeededDefault || areValuesEqual(validated, codeDefault)) {
           resolved[key] = validated;
           continue;
@@ -237,7 +240,11 @@ export async function getSettings(
       }
     }
 
-    const defaultVal = deepClone(DEFAULT_SETTINGS[key]);
+    // The delivery-only radius starts equal to the discovery radius in use, even a customised one.
+    const defaultVal =
+      key === "deliveryOnlyDiscoveryRadiusKm" && typeof resolved.storeDiscoveryRadiusKm === "number"
+        ? resolved.storeDiscoveryRadiusKm
+        : deepClone(DEFAULT_SETTINGS[key]);
     resolved[key] = defaultVal;
     missingToSeed.push({
       key,

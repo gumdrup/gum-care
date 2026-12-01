@@ -109,8 +109,8 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
             const panelId = `basket-panel-${pkg.packageId}`;
             const countLabel =
               pkg.items.length > 0
-                ? `${pkg.items.length} ${pkg.items.length === 1 ? "item" : "items"} purchased`
-                : "Credit rolled over from last cycle";
+                ? `${pkg.items.length} ${pkg.items.length === 1 ? "item" : "items"} covered`
+                : "Care Credits rolled over from last restock";
 
             return (
               <article key={pkg.packageId} className={styles.card}>
@@ -123,7 +123,7 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
                 >
                   <div className={styles.pkgHeaderInfo}>
                     <h3 className={styles.pkgTitle}>
-                      Cycle {formatDate(pkg.cycleStartDate)}
+                      Restock · {formatDate(pkg.cycleStartDate)}
                     </h3>
                     <span className={styles.pkgSummaryMeta}>{countLabel}</span>
                   </div>
@@ -184,8 +184,8 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
                       </ul>
                     ) : (
                       <p className={styles.muted}>
-                        Credit rolled over into this cycle at the same store — ready to
-                        use on your basket.
+                        Care Credits rolled over into this restock at the same
+                        store — ready to use on your basket.
                       </p>
                     )}
                   </div>
@@ -209,14 +209,14 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
             <p className={styles.highlightName}>{history.topCarer.displayName}</p>
             <p className={styles.muted}>
               Showed up in {history.topCarer.cyclesCount}{" "}
-              {history.topCarer.cyclesCount === 1 ? "cycle" : "cycles"} over your
-              last 6 cycles.
+              {history.topCarer.cyclesCount === 1 ? "restock" : "restocks"} over
+              your last 6 restocks.
             </p>
           </div>
         ) : (
           <p className={styles.muted}>
-            Your most consistent named giver over your last 6 cycles will appear
-            here once gifts arrive. Counts cycles, never amounts.
+            Your most consistent named giver over your last 6 restocks will
+            appear here once gifts arrive. Counts restocks, never amounts.
           </p>
         )}
 
@@ -229,14 +229,14 @@ export function HistoryClient({ initialHistory }: HistoryClientProps) {
               updatePref({ showTopCarerPublicly: e.target.checked })
             }
           />
-          <span>Show my Top Carer badge publicly on my Gumdrup care list</span>
+          <span>Show my Top Carer badge publicly on my Gumdrup page</span>
         </label>
       </section>
 
       <section className={styles.card}>
         <h2 className={styles.sectionTitle}>Delete my list and data</h2>
         <p className={styles.muted}>
-          Permanently deletes your list, address, phone, and cycle dates.
+          Permanently deletes your list, address, phone, and restock schedule.
         </p>
 
         {!showDeleteBox ? (

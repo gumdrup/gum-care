@@ -2,23 +2,30 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { runStoreAdminAction } from "@/lib/admin/store-actions";
 import { isAuthorizationError, requireActor, toAuthErrorResponse } from "@/lib/auth/guard";
-import { listPartnerApplications } from "@/lib/inquiries/service";
+import {
+  countArchivedPartnerApplications,
+  listPartnerApplications,
+  pageArchivedPartnerApplications,
+} from "@/lib/inquiries/service";
 import { getSettings } from "@/lib/settings/service";
 import { listGroupedStoreRequests, listPartnerStores, StoreServiceError } from "@/lib/stores/service";
 
 const noStore = { "Cache-Control": "no-store" };
 
 async function loadStoresView() {
-  const [stores, requests, applications, settings] = await Promise.all([
+  const [stores, requests, applications, archivedApplicationsCount, settings] = await Promise.all([
     listPartnerStores(),
     listGroupedStoreRequests(),
     listPartnerApplications(),
+    countArchivedPartnerApplications(),
     getSettings(),
   ]);
   return {
     stores,
     requests,
+    /** Applications still to act on (new or reviewed). Onboarded/dismissed load in pages. */
     applications,
+    archivedApplicationsCount,
     defaultSlotCap: settings.defaultStoreProductSlots,
     discoveryRadiusKm: settings.storeDiscoveryRadiusKm,
   };
@@ -35,10 +42,17 @@ function errorResponse(error: unknown, fallback: string): NextResponse {
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-/** Partner stores, store requests and applications for the control app. Root only. */
-export async function GET(): Promise<NextResponse> {
+/**
+ * Partner stores, store requests and open applications for the control app. Root only.
+ * `?list=archived_applications&cursor=` returns one page of onboarded or dismissed applications.
+ */
+export async function GET(request: Request): Promise<NextResponse> {
   try {
     await requireActor({ allowedRoles: ["root"] });
+    const params = new URL(request.url).searchParams;
+    if (params.get("list") === "archived_applications") {
+      return NextResponse.json(await pageArchivedPartnerApplications(params.get("cursor")), { headers: noStore });
+    }
     return NextResponse.json(await loadStoresView(), { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not load partner stores right now.");

@@ -3,7 +3,10 @@ import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collecti
 import { getPaymentProvider, type BankOption } from "@/lib/payments";
 import {
   completeStoreSetup,
+  confirmStoreDeliveries,
   previewBankAccount,
+  setStoreWalkIns,
+  storeAcceptsWalkIns,
   requestBankChange,
   sendStoreWhatsAppCode,
   updateStoreAddress,
@@ -23,6 +26,9 @@ export const setupActionSchema = z.discriminatedUnion("action", [
   // WhatsApp for delivery alerts: confirmed with a 6-digit code, like a user's.
   z.object({ action: z.literal("send_whatsapp_code"), whatsappPhone: z.string() }),
   z.object({ action: z.literal("verify_whatsapp_code"), code: z.string() }),
+  // Store options: the walk-in switch, and the delivery confirmation every store gives.
+  z.object({ action: z.literal("set_walk_ins"), acceptsWalkIns: z.boolean() }),
+  z.object({ action: z.literal("confirm_deliveries") }),
 ]);
 
 export type SetupAction = z.infer<typeof setupActionSchema>;
@@ -48,6 +54,10 @@ export interface SetupView {
     resolvedAccountName: string | null;
   };
   pendingBankChange: { bankName: string; bankLast4: string } | null;
+  /** "We accept walk-ins" (off = delivery only). */
+  acceptsWalkIns: boolean;
+  /** "We can handle deliveries", confirmed. */
+  deliveryConfirmed: boolean;
 }
 
 export async function buildSetupView(store: PartnerStoreDocument): Promise<SetupView> {
@@ -78,6 +88,8 @@ export async function buildSetupView(store: PartnerStoreDocument): Promise<Setup
     pendingBankChange: store.pendingBankChange
       ? { bankName: store.pendingBankChange.bankName, bankLast4: store.pendingBankChange.bankLast4 }
       : null,
+    acceptsWalkIns: storeAcceptsWalkIns(store),
+    deliveryConfirmed: Boolean(store.deliveryConfirmedAt),
   };
 }
 
@@ -91,7 +103,10 @@ export type SetupActionResult =
       devCode?: string;
     }
   | { action: "verify_whatsapp_code"; whatsappPhone: string; message: string }
-  | { action: "complete_setup" | "request_bank_change" | "update_address"; message: string };
+  | {
+      action: "complete_setup" | "request_bank_change" | "update_address" | "set_walk_ins" | "confirm_deliveries";
+      message: string;
+    };
 
 /** Runs one action on `storeId` (setup access already checked). */
 export async function runSetupAction(
@@ -124,5 +139,17 @@ export async function runSetupAction(
     case "update_address":
       await updateStoreAddress(storeId, input.address, { email: actor.email, asRoot: actor.isRoot });
       return { action: input.action, message: "Address updated." };
+    case "set_walk_ins":
+      // Root overrides with a note from Control, not from here.
+      await setStoreWalkIns(storeId, { acceptsWalkIns: input.acceptsWalkIns }, { email: actor.email, asRoot: false });
+      return {
+        action: input.action,
+        message: input.acceptsWalkIns
+          ? "Walk-ins are on. Customers can redeem at your counter."
+          : "Your store is now delivery only. Customers' credit is unchanged.",
+      };
+    case "confirm_deliveries":
+      await confirmStoreDeliveries(storeId, actor.email);
+      return { action: input.action, message: "Thanks. Deliveries confirmed." };
   }
 }

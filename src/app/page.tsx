@@ -18,27 +18,28 @@ export const dynamic = "force-dynamic";
 const FALLBACK_PACK_ITEMS = [
   {
     id: "fallback-pads",
-    name: "Soft cotton pads",
+    name: "Gentle hydrating cleanser",
     description:
-      "Gentle day & overnight comfort from trusted partner stores around you.",
+      "Everyday skincare from verified partner beauty stores around you.",
     photoUrl: "",
   },
   {
     id: "fallback-heat",
-    name: "Soothing heat patches",
-    description: "Quiet cramp relief you can tuck under clothes all day.",
+    name: "Leave-in hair conditioner",
+    description:
+      "Daily hair care and moisture picked straight from your store's shelves.",
     photoUrl: "",
   },
   {
     id: "fallback-tea",
-    name: "Ginger herbal tea",
-    description: "Warming caffeine-free blends made to calm and unwind.",
+    name: "Nourishing body butter",
+    description: "Rich body care ready for your monthly restock.",
     photoUrl: "",
   },
   {
     id: "fallback-choco",
-    name: "Rich dark chocolate",
-    description: "A sweet treat waiting for you on your monthly care run.",
+    name: "Daily SPF moisturiser",
+    description: "The exact products you already use, added to your basket.",
     photoUrl: "",
   },
 ];
@@ -54,35 +55,41 @@ function buildLandingFaqs(settings: AppSettings): FaqItem[] {
 
   return [
     {
-      question: "How does my credit and the Care Pass work?",
+      question: "How does store credit and the Care Pass work?",
       answer:
-        "You pick one store for your list. When someone gifts an item, the full price is paid straight to that store and becomes your credit there. Whenever you're ready, walk in, show your Care Pass QR code (or 6-character code), confirm the till total with a single-use 4-digit PIN, and walk out with your essentials. If the till is more than your credit, you pay the difference at the counter.",
+        "Each basket is tied to one partner beauty store. When someone covers an item, 100% of the item price goes to that store and becomes your Care Credits there. Your credit is store-bound, so you spend it at the store that holds it. At walk-in stores, show your Care Pass QR code (or 6-character code) at the counter and confirm the till total with a single-use 4-digit PIN. If your till total is higher than your credit, you pay the difference at the counter.",
+    },
+    {
+      question: "How do the restock day and monthly goal work?",
+      answer:
+        "You choose the restock day you want to refill—every month or every 2 months—and Gumdrup sets a gifting cutoff shortly before it. You can also set an optional monthly goal to show friends the total you are asking them to cover. Your baskets can add up to more than your goal, and you can update either one anytime.",
+    },
+    {
+      question: "Can I collect in store, have it delivered, or both?",
+      answer:
+        "It depends on the store and your basket settings. Stores that accept walk-ins let you collect in store with your Care Pass, or use Personal Shopper delivery if you keep the Personal Shopper switch on for that basket. Delivery-only stores fulfil through Personal Shopper only, and their street address stays hidden.",
     },
     {
       question:
-        "Will friends or strangers ever see my home address or phone number?",
+        "What if I don't spend all my credit, or a product is out of stock?",
       answer:
-        "Never. Your location, delivery area, home address, and phone number stay strictly private. Anyone with your link sees only your name, your gifting cutoff date, and the items you picked. Your address and phone are only ever unlocked for a store concierge if Personal Shopper & Delivery is booked.",
-    },
-    {
-      question: "Are my period dates shown on my public link?",
-      answer: `No. Gumdrup uses your private cycle dates solely to time your gifting window. Givers never see your cycle dates or length.`,
+        "Nothing is lost. Your Care Credits are held in naira at that store, not locked to one item. Any unspent credit rolls over to your next restock at the same store. If a product is out of stock, you can swap it in your basket or spend your credit on anything else that store carries.",
     },
     {
       question:
-        "What if I don't spend all my credit this cycle, or an item is out of stock?",
+        "Will friends or strangers ever see my address or phone number?",
       answer:
-        "Nothing is wasted. Your credit is naira, not items, so unspent credit rolls into your next cycle at the same store, even if you pick a different store next time. And if an item isn't on the shelf, spend your credit on anything else you love at that store.",
+        "Never. Your street address, neighbourhood, and phone number stay strictly private. Anyone with your link sees only your name, gifting cutoff date, optional monthly goal, and the items in your baskets. Your address and phone are only shared with a store concierge if a Personal Shopper delivery is booked and sent to the store.",
     },
     {
       question:
-        "What if only part of my basket gets funded — or I want to set aside funds myself?",
+        "What if only part of my basket is covered — or I want to fund it myself?",
       answer:
-        "You can still redeem every naira funded so far and simply top up any remaining balance at the counter. You can also use 'Set aside for myself' anytime (when you have some extra cash) to pre-fund items as credit at your store ahead of your cycle — with no stored card and zero auto-charges.",
+        "You can still use every naira covered so far and pay any extra at the counter. You can also use 'Set aside for myself' anytime to pre-fund Care Credits at your store ahead of your restock day — with no stored card and zero auto-charges.",
     },
     {
-      question: "How do fees and optional Personal Shopper & Delivery work?",
-      answer: `Givers pay only a simple ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) and 0% commission taken from stores: the full item price goes straight to your store. A loved one — or you — can optionally add Personal Shopper & Delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based doorstep delivery shown transparently at checkout without revealing your address) so a store concierge shops your basket and delivers it straight to your door.`,
+      question: "How do fees and optional Personal Shopper delivery work?",
+      answer: `Givers pay a ${feePercentLabel} service charge (${feeFloorLabel} minimum floor) and stores pay 0% commission, so the full item price goes to your store credit. On eligible baskets, a friend — or you — can add Personal Shopper delivery (${conciergeRateLabel} concierge fee, ${conciergeRangeLabel}, plus distance-based delivery shown clearly at checkout without revealing your address) so a store concierge shops your basket and sends it to your door.`,
     },
   ];
 }
@@ -171,7 +178,7 @@ export default async function HomePage() {
   );
   const showcaseItems =
     approvedStoreProducts.length > 0
-      ? approvedStoreProducts.slice(0, 6).map((item) => ({
+      ? approvedStoreProducts.slice(0, 4).map((item) => ({
           id: item.id,
           name: item.brandName ? `${item.name} (${item.brandName})` : item.name,
           description: item.description,
@@ -196,7 +203,7 @@ export default async function HomePage() {
               How it works
             </a>
             <a href="#inside-the-pack" className={styles.navLink}>
-              Inside the pack
+              Inside the basket
             </a>
           </nav>
 
@@ -242,7 +249,7 @@ export default async function HomePage() {
                   Sign in
                 </Link>
                 <Link href="/my-list" className={styles.navLinkEmphasis}>
-                  Create list
+                  Build basket
                 </Link>
               </>
             )}
@@ -252,19 +259,19 @@ export default async function HomePage() {
         <div className={styles.heroStage}>
           <div className={styles.heroCopy}>
             <span className={styles.heroEyebrow}>
-              Social period care, reimagined
+              Social gifting for her monthly care
             </span>
             <h1 id="hero-heading" className={styles.heroTitle}>
-              Care baskets made to feel <em>soft</em> &amp; supported.
+              Her care, <em>covered</em>.
             </h1>
             <p className={styles.heroLead}>
-              Build your monthly period-care basket from nearby partner stores,
-              share one link, and redeem with your Care Pass — or book doorstep
-              delivery.
+              Build a basket of the skincare, hair care, and body care you
+              actually use. Friends and family chip in online, and you collect
+              in store with your Care Pass or have it delivered.
             </p>
             <div className={styles.heroActions}>
               <Link href="/my-list" className={styles.heroButton}>
-                {actor ? "Open my list" : "Create my list"}
+                {actor ? "Open my list" : "Build my basket"}
               </Link>
               {!actor && (
                 <Link href="/auth/signin" className={styles.heroSecondaryLink}>
@@ -277,7 +284,7 @@ export default async function HomePage() {
           <div className={styles.heroImageFrame}>
             <Image
               src="/images/hero-blush-editorial.webp"
-              alt="Two smiling women in cozy cream and champagne-peach loungewear pajamas sitting warmly back-to-back on a seamless soft blush studio floor"
+              alt="Two smiling women in cream and champagne-beige outfits sitting side-by-side on a soft blush studio floor beside a blush canvas tote holding skincare essentials"
               width={1376}
               height={1028}
               priority
@@ -322,7 +329,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/care-pack-still-life.webp"
-            alt="A sunlit vanity flat-lay on travertine and blush linen featuring cotton period care wrapped in blush tissue, herbal tea, a knit hot-water bottle, dark chocolate, and a minimal canvas tote bag"
+            alt="A sunlit flat-lay of skincare, hair care, and body care essentials—including a frosted cleanser pump, serum dropper, hair mask jar, body butter tub, face towel, and blush tote—on warm travertine stone and blush linen"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -348,15 +355,15 @@ export default async function HomePage() {
 
         <div className={`${styles.splitCopyPanel} ${styles.splitCopyLavender}`}>
           <div className={styles.splitCopyInner}>
-            <span className={styles.microLabel}>Curated by you</span>
+            <span className={styles.microLabel}>Picked by you</span>
             <h2 id="care-pack-heading" className={styles.editorialHeading}>
-              Care runs made for slow mornings &amp; softer cycles.
+              Your monthly restock, taken off your plate.
             </h2>
             <DelicateBow tone="pink" />
             <p className={styles.editorialBody}>
-              Everyday period essentials, soothing warmth, and sweet treats from
-              verified partner stores around you—picked by you, redeemable at
-              any participating store with your Care Pass.
+              Skincare, hair care, and body care—plus optional period care where
+              stocked—from partner beauty stores near you. Each basket is tied
+              to one store, and your Care Credits stay ready to spend there.
             </p>
             <Link href="/my-list" className={styles.editorialCta}>
               Build your basket
@@ -368,11 +375,11 @@ export default async function HomePage() {
       {/* Live catalogue horizontal showcase directly below the editorial split */}
       <section
         className={styles.catalogueBand}
-        aria-label="Available care pack items"
+        aria-label="Available basket items"
       >
         <div className={styles.container}>
           <div className={styles.centeredHeaderTight}>
-            <span className={styles.microLabel}>What goes inside</span>
+            <span className={styles.microLabel}>What goes in a basket</span>
           </div>
           <div className={styles.catalogueRow}>
             {showcaseItems.map((item) => (
@@ -410,8 +417,7 @@ export default async function HomePage() {
           <div className={styles.centeredHeader}>
             <span className={styles.microLabel}>Your basket, your way</span>
             <h2 id="ways-heading" className={styles.editorialHeading}>
-              Effortless <em>&ldquo;care-time&rdquo;</em> in-store or at your
-              door.
+              Her monthly restock, <em>handled</em>.
             </h2>
             <TinyHeart className={styles.motifPink} />
           </div>
@@ -421,9 +427,10 @@ export default async function HomePage() {
               <span className={styles.microLabelAccent}>
                 Friends &amp; Family
               </span>
-              <h3 className={styles.columnTitle}>Gifted with love</h3>
+              <h3 className={styles.columnTitle}>No more guessing</h3>
               <p className={styles.columnText}>
-                Share one link so loved ones can fund items and leave a note.
+                Share your link or a single basket link so friends pay toward
+                the exact products you use.
               </p>
             </div>
 
@@ -433,17 +440,17 @@ export default async function HomePage() {
               </span>
               <h3 className={styles.columnTitle}>Pre-fund ahead of time</h3>
               <p className={styles.columnText}>
-                Set aside credit early so everything is ready when your cycle
-                starts.
+                Add Care Credits at your store ahead of your restock day
+                whenever you want.
               </p>
             </div>
 
             <div className={styles.columnBlock}>
               <span className={styles.microLabelAccent}>Personal Shopper</span>
-              <h3 className={styles.columnTitle}>Doorstep delivery</h3>
+              <h3 className={styles.columnTitle}>In store or delivered</h3>
               <p className={styles.columnText}>
-                Optional store concierge shopping and delivery on single-store
-                baskets.
+                Depending on the store, walk in with your Care Pass, book
+                Personal Shopper delivery, or both.
               </p>
             </div>
           </div>
@@ -484,7 +491,7 @@ export default async function HomePage() {
             <div className={styles.canvasTitleRow}>
               <TinyHeart className={styles.motifPink} />
               <h2 id="how-it-works-heading" className={styles.editorialHeading}>
-                Build your basket
+                How it works
               </h2>
               <TinyHeart className={styles.motifLavender} />
             </div>
@@ -494,7 +501,8 @@ export default async function HomePage() {
                 <DelicateBow tone="peach" />
                 <span className={styles.microLabel}>Step one</span>
                 <p className={styles.stepText}>
-                  Pick essentials from partner stores around you.
+                  Pick a partner beauty store, fill your basket, and choose your
+                  restock day and monthly goal.
                 </p>
               </li>
 
@@ -502,7 +510,8 @@ export default async function HomePage() {
                 <DelicateBow tone="pink" />
                 <span className={styles.microLabel}>Step two</span>
                 <p className={styles.stepText}>
-                  Share your link—or pre-fund credit yourself.
+                  Share your link so friends chip in—or set aside Care Credits
+                  yourself.
                 </p>
               </li>
 
@@ -510,7 +519,7 @@ export default async function HomePage() {
                 <DelicateBow tone="lavender" />
                 <span className={styles.microLabel}>Step three</span>
                 <p className={styles.stepText}>
-                  Redeem in-store with your Care Pass, or book doorstep
+                  Collect in store with your Care Pass, or book Personal Shopper
                   delivery.
                 </p>
               </li>
@@ -533,7 +542,7 @@ export default async function HomePage() {
         <div className={styles.splitMedia}>
           <Image
             src="/images/gifting-moment.webp"
-            alt="A smiling woman carrying a blush canvas tote bag in a sunlit boutique wellness store while looking at her phone"
+            alt="A smiling woman in an off-white linen shirt carrying a blush canvas tote bag in a sunlit modern beauty store lined with skincare and hair care shelves while looking at her phone"
             fill
             sizes="(max-width: 900px) 100vw, 50vw"
             className={styles.splitPhoto}
@@ -546,19 +555,19 @@ export default async function HomePage() {
               For partners, friends &amp; family
             </span>
             <h2 id="givers-heading" className={styles.editorialHeading}>
-              Show up effortlessly, every single cycle.
+              Stop guessing what she uses.
             </h2>
             <TinyHeart className={styles.motifPink} />
             <p className={styles.editorialBody}>
-              No guessing brands or forgetting dates. Ask for her Gumdrup link,
-              fund one item or her entire basket, leave a digital note, or
-              surprise her with a Personal Shopper &amp; Delivery.
+              She picks the exact skincare, hair care, and body care she already
+              buys. Open her Gumdrup link, cover one item or her whole basket,
+              leave a note, or add Personal Shopper delivery.
             </p>
 
             <ul className={styles.editorialPoints}>
-              <li>No account required to gift</li>
-              <li>Optional next-cycle reminder with one-tap refill</li>
-              <li>Consistency across cycles earns her Top Carer spot</li>
+              <li>No account needed to gift</li>
+              <li>Optional reminder before her next restock day</li>
+              <li>Show up consistently to earn her Top Carer spot</li>
             </ul>
           </div>
         </div>
@@ -572,37 +581,37 @@ export default async function HomePage() {
           <div className={styles.centeredHeader}>
             <span className={styles.microLabel}>Privacy first, always</span>
             <h2 id="privacy-heading" className={styles.editorialHeading}>
-              Share your link freely, keep your life private.
+              Share your link freely, keep your details private.
             </h2>
           </div>
 
           <div className={styles.privacyRow}>
             <div className={styles.privacyCol}>
-              <h3 className={styles.privacyHeading}>Private location</h3>
+              <h3 className={styles.privacyHeading}>Private address</h3>
               <p className={styles.columnText}>
-                Givers never see your city, neighbourhood area, street address,
-                or phone number—only your name and basket.
+                Friends never see your city, neighbourhood, street address, or
+                phone number—only your name, goal, and baskets.
               </p>
             </div>
             <div className={styles.privacyCol}>
-              <h3 className={styles.privacyHeading}>Private cycle</h3>
+              <h3 className={styles.privacyHeading}>Your schedule</h3>
               <p className={styles.columnText}>
-                Period dates stay completely private. Once a cycle is covered,
-                any new gift rolls smoothly into your next cycle.
+                Pick your restock day and optional monthly goal. Once a basket
+                is filled, new gifts roll smoothly to your next restock.
               </p>
             </div>
             <div className={styles.privacyCol}>
-              <h3 className={styles.privacyHeading}>No price tags</h3>
+              <h3 className={styles.privacyHeading}>Who showed up</h3>
               <p className={styles.columnText}>
-                Your list builder and care history show who showed up for
-                you—never naira amounts.
+                Past Baskets &amp; Notes and Top Carer highlight who showed up
+                for you, never ranking friends by naira spent.
               </p>
             </div>
             <div className={styles.privacyCol}>
               <h3 className={styles.privacyHeading}>Full control</h3>
               <p className={styles.columnText}>
-                No cards stored on file, one-click reminder opt-out, and instant
-                data deletion anytime.
+                No cards stored on file, one-click reminder opt-out, and delete
+                your data anytime.
               </p>
             </div>
           </div>
@@ -613,7 +622,7 @@ export default async function HomePage() {
       <section className={styles.citiesBar} aria-labelledby="cities-heading">
         <div className={styles.container}>
           <span id="cities-heading" className={styles.microLabel}>
-            Partner stores live in
+            Partner beauty stores live in
           </span>
           <div className={styles.citiesNames}>
             {partnerCities.length > 0 ? (
@@ -627,9 +636,9 @@ export default async function HomePage() {
             )}
           </div>
           <p className={styles.waitlistLine}>
-            Prefer another pharmacy or wellness store nearby?{" "}
+            Want your favourite beauty store on Gumdrup?{" "}
             <Link href="/my-list" className={styles.inlineLink}>
-              Request your favourite store →
+              Request a beauty store →
             </Link>
           </p>
         </div>
@@ -658,7 +667,7 @@ export default async function HomePage() {
         <div className={styles.containerNarrow}>
           <span className={styles.microLabel}>Ready in two minutes</span>
           <h2 id="cta-heading" className={styles.closingHeading}>
-            Your next cycle deserves to feel <em>softer</em>.
+            Get your next restock <em>covered</em>.
           </h2>
           <p className={styles.editorialBodyCentered}>
             Build your basket now — no account needed until you&apos;re ready to
@@ -666,7 +675,7 @@ export default async function HomePage() {
           </p>
           <div className={styles.closingActions}>
             <Link href="/my-list" className={styles.editorialCta}>
-              {actor ? "Open my list" : "Create my list"}
+              {actor ? "Open my list" : "Build my basket"}
             </Link>
           </div>
         </div>

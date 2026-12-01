@@ -13,6 +13,7 @@ import {
   type ManualRefundDeps,
 } from "@/lib/refunds/manual";
 import { ZodError } from "zod";
+import { clampPageSize, pageInMemory } from "@/lib/pagination";
 
 export interface AdminRefundsHandlerDeps {
   guard?: AuthGuardDeps;
@@ -79,8 +80,18 @@ export async function handleGetAdminRefunds(
       : undefined;
 
   const store = deps.store ?? createMongoGiftStore();
-  const list = await store.listRefundDues(status);
-  return NextResponse.json({ refunds: list.map(serializeRefundDue) }, { status: 200 });
+  const cursor = url.searchParams.get("cursor");
+  const limit = clampPageSize(url.searchParams.get("limit"));
+  const [rows, counts] = await Promise.all([
+    store.listRefundDues(status, { cursor, limit }),
+    store.countRefundDues ? store.countRefundDues() : Promise.resolve(null),
+  ]);
+  // Paged in memory too, so stores that ignore the page option still return one page.
+  const page = pageInMemory(rows, cursor, limit, (d) => d.createdAt);
+  return NextResponse.json(
+    { refunds: page.items.map(serializeRefundDue), nextCursor: page.nextCursor, counts },
+    { status: 200, headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function handlePatchAdminRefund(

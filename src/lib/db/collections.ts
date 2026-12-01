@@ -16,6 +16,7 @@ export const COLLECTION_NAMES = {
   careCategories: "care_categories",
   partnerStores: "partner_stores",
   storeProducts: "store_products",
+  storeProductStatuses: "store_product_statuses",
   storeRequests: "store_requests",
   wishlists: "wishlists",
   baskets: "baskets",
@@ -128,7 +129,7 @@ export interface RecipientLocationRecord {
 export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 
 export type BasketFundingMode = "me" | "friends_family" | "both";
-/** Restock every 1 or 2 cycles. Stored 3s from before the limit are read as 2. */
+/** Restock every 1 or 2 months. Stored 3s from before the limit are read as 2. */
 export type RestockIntervalCycles = 1 | 2;
 
 export interface WhatsAppVerificationChallenge {
@@ -165,10 +166,15 @@ export interface RecipientProfileDocument {
   username: string | null;
   usernameNormalized: string | null;
   usernameChangedAt: Date | null;
-  lastPeriodStartDate: string | null;
-  cycleLengthDays: number | null;
-  /** Restock interval: every 1 (default), 2, or 3 menstrual cycles. */
+  /**
+   * Her restock day (YYYY-MM-DD): a date she picks and can change at any time. It repeats
+   * every `restockIntervalCycles` months on the same day. Each cycle ends on a restock day.
+   */
+  restockDate: string | null;
+  /** Restock every 1 (default) or 2 months, counted from `restockDate`. */
   restockIntervalCycles?: RestockIntervalCycles;
+  /** Optional monthly goal in integer kobo. Her public page shows progress toward it. */
+  monthlyGoalKobo?: number | null;
   city: string | null;
   citySlug: string | null;
   zone: string | null;
@@ -349,6 +355,15 @@ export interface PartnerStoreDocument {
   offersDelivery?: boolean;
   /** Optional per-store max delivery radius in km; falls back to settings.storeDiscoveryRadiusKm. */
   maxDeliveryRadiusKm?: number | null;
+  /**
+   * The store's choice: does it serve walk-in customers at the counter? Missing = true.
+   * A store that does not is "delivery only": no counter redemption, address never shown.
+   */
+  acceptsWalkIns?: boolean;
+  /** When the store confirmed it can handle deliveries. Required before activation. */
+  deliveryConfirmedAt?: Date | null;
+  /** Africa/Lagos date (YYYY-MM-DD) the daily Purchases digest was last claimed for. */
+  purchasesDigestSentOn?: string | null;
   status: PartnerStoreStatus;
   /** Kept in sync with `status === "active"` so existing `active: true` filters stay correct. */
   active: boolean;
@@ -391,6 +406,29 @@ export interface StoreProductDocument {
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** What the store says about sourcing a paid-for product. Advisory only: never blocks redemption. */
+export type StoreFulfilmentStatus = "unmarked" | "ready" | "sourcing" | "cannot_source";
+
+/**
+ * The store's per-product note for its Purchases tab. Paid purchases themselves are
+ * computed from paid gift lines and never stored. Nothing in credit, redemption or
+ * payments reads this record.
+ */
+export interface StoreProductStatusDocument {
+  _id?: ObjectId;
+  storeId: string;
+  productId: string;
+  fulfilmentStatus: StoreFulfilmentStatus;
+  updatedAt: Date;
+  /** Store user who made the last change. */
+  updatedBy: string;
+  /** Optional units on hand, entered by the store. Null when not tracked. */
+  onHandQty?: number | null;
+  onHandUpdatedAt?: Date | null;
+  /** Women already emailed that this product cannot be sourced (each is emailed once). */
+  cannotSourceNotifiedRecipientIds?: string[];
 }
 
 export type StoreRequestStatus = "open" | "onboarded" | "dismissed";
@@ -457,6 +495,11 @@ export interface BasketDocument {
   slugLockedAt: Date | null;
   /** True once any gift has been paid to this basket. Such a basket can be closed, not deleted. */
   hasPaidGifts: boolean;
+  /**
+   * Her choice: may this basket be fulfilled by a Personal Shopper delivery? Missing = true.
+   * Off hides delivery gifting and refuses dispatch. Never off at a delivery-only store.
+   */
+  allowShopper?: boolean;
   status: BasketStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -578,7 +621,7 @@ export interface StoreCreditEntryDocument {
 export interface AuditLogDocument {
   _id?: ObjectId;
   action: string;
-  entityType: "store" | "credit" | "order";
+  entityType: "store" | "credit" | "order" | "basket" | "store_product";
   entityId: string;
   actorEmail: string;
   note: string | null;
@@ -1089,6 +1132,7 @@ export function getCollections(db: Db): {
   careCategories: Collection<CareCategoryDocument>;
   partnerStores: Collection<PartnerStoreDocument>;
   storeProducts: Collection<StoreProductDocument>;
+  storeProductStatuses: Collection<StoreProductStatusDocument>;
   storeRequests: Collection<StoreRequestDocument>;
   wishlists: Collection<WishlistDocument>;
   baskets: Collection<BasketDocument>;
@@ -1150,6 +1194,9 @@ export function getCollections(db: Db): {
     ),
     storeProducts: db.collection<StoreProductDocument>(
       COLLECTION_NAMES.storeProducts,
+    ),
+    storeProductStatuses: db.collection<StoreProductStatusDocument>(
+      COLLECTION_NAMES.storeProductStatuses,
     ),
     storeRequests: db.collection<StoreRequestDocument>(
       COLLECTION_NAMES.storeRequests,

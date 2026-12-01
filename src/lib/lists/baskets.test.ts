@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vitest";
 import type { BasketDocument, PackageDocument, PartnerStoreDocument, WishlistDocument } from "@/lib/db/collections";
+import { createInMemoryAuditLogStore } from "@/lib/audit/log";
 import { DEFAULT_SETTINGS } from "@/lib/settings/schema";
 import type { StoreProductDto } from "@/lib/stores/products";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
@@ -8,6 +9,7 @@ import {
   createBasket,
   deleteBasket,
   moveBasket,
+  setBasketShopper,
   setBasketStore,
   updateBasket,
   type BasketRepository,
@@ -38,7 +40,8 @@ function setup(maxBasketsPerCycle = DEFAULT_SETTINGS.maxBasketsPerCycle) {
   const a = buildActiveStore({ name: "Store A" });
   const b = buildActiveStore({ name: "Store B" });
   const failed = buildActiveStore({ name: "Failed", subaccountStatus: "failed" });
-  const stores: PartnerStoreDocument[] = [a, b, failed];
+  const deliveryOnly = buildActiveStore({ name: "Delivery Co", acceptsWalkIns: false });
+  const stores: PartnerStoreDocument[] = [a, b, failed, deliveryOnly];
   const aId = a._id!.toHexString();
   const bId = b._id!.toHexString();
   const padsA = product(aId, "Pads");
@@ -113,9 +116,12 @@ function setup(maxBasketsPerCycle = DEFAULT_SETTINGS.maxBasketsPerCycle) {
     },
     useCache: false,
   };
-  const deps = { repo, settingsDeps, now: () => now };
+  const audit = createInMemoryAuditLogStore();
+  const deps = { repo, settingsDeps, now: () => now, audit };
   return {
     deps,
+    audit,
+    deliveryOnlyId: deliveryOnly._id!.toHexString(),
     baskets,
     pkg,
     aId,
@@ -244,5 +250,47 @@ describe("baskets", () => {
     await expect(deleteBasket("u1", idOf(one), t.deps)).rejects.toMatchObject({ code: "BASKET_HAS_GIFTS" });
     await deleteBasket("u1", idOf(two), t.deps);
     expect(t.baskets.map((b) => b.name)).toEqual(["Period care"]);
+  });
+});
+
+describe("personal shopper switch", () => {
+  it("defaults to on for a new basket", async () => {
+    const t = setup();
+    const basket = await createBasket("u1", { name: "Period care" }, t.deps);
+    expect(basket.allowShopper).toBe(true);
+  });
+
+  it("never allows a delivery-only store with the shopper off: store first, then switch", async () => {
+    const t = setup();
+    const basket = await createBasket("u1", { name: "Period care" }, t.deps);
+    await setBasketStore("u1", { basketId: idOf(basket), storeId: t.deliveryOnlyId }, t.deps);
+    await expect(
+      setBasketShopper("u1", { basketId: idOf(basket), allowShopper: false }, "her@x.example", t.deps),
+    ).rejects.toMatchObject({ code: "SHOPPER_OFF_DELIVERY_ONLY" });
+    expect(t.baskets[0]!.allowShopper).toBe(true);
+  });
+
+  it("never allows a delivery-only store with the shopper off: switch first, then store", async () => {
+    const t = setup();
+    const basket = await createBasket("u1", { name: "Period care" }, t.deps);
+    await setBasketShopper("u1", { basketId: idOf(basket), allowShopper: false }, "her@x.example", t.deps);
+    await expect(
+      setBasketStore("u1", { basketId: idOf(basket), storeId: t.deliveryOnlyId }, t.deps),
+    ).rejects.toMatchObject({ code: "SHOPPER_OFF_DELIVERY_ONLY" });
+    expect(t.baskets[0]!.storeId).toBeNull();
+    // A store that accepts walk-ins is fine with the shopper off.
+    const ok = await setBasketStore("u1", { basketId: idOf(basket), storeId: t.aId }, t.deps);
+    expect(ok.status).toBe("saved");
+  });
+
+  it("writes every switch change to the audit log with who changed it", async () => {
+    const t = setup();
+    const basket = await createBasket("u1", { name: "Period care" }, t.deps);
+    await setBasketShopper("u1", { basketId: idOf(basket), allowShopper: false }, "Her@X.example", t.deps);
+    await setBasketShopper("u1", { basketId: idOf(basket), allowShopper: true }, "her@x.example", t.deps);
+    const entries = t.audit.entries.filter((e) => e.action === "basket.shopper_changed");
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ entityType: "basket", entityId: idOf(basket), actorEmail: "her@x.example" });
+    expect(entries[0]!.details).toMatchObject({ from: true, to: false });
   });
 });

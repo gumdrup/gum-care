@@ -176,3 +176,49 @@ describe("admin refunds API", () => {
     expect(over.status).toBe(409);
   });
 });
+
+describe("admin refunds paging", () => {
+  const entry = (status: RefundDueStatus, minutes: number): RefundDueDocument => ({
+    _id: new ObjectId(),
+    orderId: `order-${minutes}`,
+    reference: `ref-${minutes}`,
+    productId: "",
+    productName: "Payment amount mismatch",
+    kind: "amount_mismatch",
+    amountKobo: 1000,
+    giverEmail: "g@example.com",
+    status,
+    note: null,
+    createdAt: new Date(Date.UTC(2026, 10, 1) + minutes * 60_000),
+    resolvedAt: null,
+  });
+
+  it("filters by status on the server, so an old due refund is never hidden behind newer ones", async () => {
+    const list = [entry("due", 0), ...Array.from({ length: 400 }, (_, i) => entry("refunded", i + 1))];
+    const res = await handleGetAdminRefunds(
+      new Request("http://localhost/api/admin/refunds?status=due"),
+      makeDeps("root", makeStore(list)),
+    );
+    const body = (await res.json()) as { refunds: Array<{ reference: string }>; nextCursor: string | null };
+    expect(body.refunds.map((r) => r.reference)).toEqual(["ref-0"]);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it("returns 25 at a time with a cursor for the next page", async () => {
+    const list = Array.from({ length: 30 }, (_, i) => entry("refunded", i));
+    const deps = makeDeps("root", makeStore(list));
+    const first = (await (await handleGetAdminRefunds(new Request("http://localhost/api/admin/refunds"), deps)).json()) as {
+      refunds: unknown[];
+      nextCursor: string;
+    };
+    expect(first.refunds).toHaveLength(25);
+    const second = (await (
+      await handleGetAdminRefunds(
+        new Request(`http://localhost/api/admin/refunds?cursor=${encodeURIComponent(first.nextCursor)}`),
+        deps,
+      )
+    ).json()) as { refunds: unknown[]; nextCursor: string | null };
+    expect(second.refunds).toHaveLength(5);
+    expect(second.nextCursor).toBeNull();
+  });
+});

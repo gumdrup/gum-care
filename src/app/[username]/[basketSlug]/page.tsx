@@ -14,7 +14,7 @@ export async function generateMetadata({
   const title = meta ? `Gift for ${meta.displayName} · Gumdrup` : "Gumdrup";
   return {
     title,
-    description: meta ? `Gift something from one of ${meta.displayName}'s Gumdrup baskets.` : "Send thoughtful care gifts on Gumdrup.",
+    description: meta ? `Cover items from ${meta.displayName}'s Gumdrup basket.` : "Chip in toward her monthly care restock on Gumdrup.",
     robots: { index: false, follow: false, googleBot: { index: false, follow: false } },
   };
 }

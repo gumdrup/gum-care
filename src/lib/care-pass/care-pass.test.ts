@@ -19,6 +19,7 @@ import {
   cancelRedemptionByRecipient,
   CarePassError,
   getActiveRequestForRecipient,
+  getCarePassSummaryForOwner,
   getOrCreateCarePass,
   initiateRedemptionRequest,
   lookupPassForCashier,
@@ -51,8 +52,7 @@ function createCarePassFixture() {
     username: "ada",
     usernameNormalized: "ada",
     usernameChangedAt: null,
-    lastPeriodStartDate: "2026-11-01",
-    cycleLengthDays: 28,
+    restockDate: "2026-11-29",
     city: "Abuja",
     citySlug: "abuja",
     zone: "Wuse II",
@@ -208,6 +208,7 @@ function createCarePassFixture() {
     storeAId: storeAId.toHexString(),
     storeBId: storeBId.toHexString(),
     repo,
+    stores,
     creditsStore,
     redemptions,
     now: () => currentNow,
@@ -386,5 +387,51 @@ describe("Phase 4: Universal Care Pass, 4-digit rotating PIN, cross-store notice
 
     const cancelled = await cancelRedemptionByRecipient("user-ada", noGoods.redemptionId, { repo: f.repo, now: f.now });
     expect(cancelled).toBe(true);
+  });
+});
+
+describe("walk-ins", () => {
+  it("refuses counter redemption at a delivery-only store, and the Care Pass says it delivers only", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 400_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    f.stores[0]!.acceptsWalkIns = false;
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+    await expect(
+      initiateRedemptionRequest(
+        { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+        "cashier@hmedix.example",
+        { repo: f.repo, creditsDeps, now: f.now },
+      ),
+    ).rejects.toMatchObject({ code: "DELIVERY_ONLY_STORE" });
+    expect(f.redemptions).toHaveLength(0);
+    const summary = await getCarePassSummaryForOwner("user-ada", { repo: f.repo, creditsDeps, now: f.now });
+    expect(summary.credits[0]).toMatchObject({ storeId: f.storeAId, deliveryOnly: true });
+  });
+
+  it("at a walk-in store she redeems in person even with gifted delivery credit, which stays on her balance", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 400_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "delivery", amountKobo: 375_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+    const req = await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 300_000 },
+      "cashier@hmedix.example",
+      { repo: f.repo, creditsDeps, now: f.now, randomPin: () => "1234" },
+    );
+    if (req.status !== "awaiting_pin") throw new Error("expected awaiting_pin");
+    await verifyRedemptionPin({ redemptionId: req.redemptionId, storeId: f.storeAId, pin: "1234" }, { repo: f.repo, creditsDeps, now: f.now });
+    expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "goods" }, creditsDeps)).toBe(100_000);
+    expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "delivery" }, creditsDeps)).toBe(375_000);
   });
 });

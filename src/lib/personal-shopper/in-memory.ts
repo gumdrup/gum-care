@@ -1,6 +1,7 @@
 import { ObjectId } from "mongodb";
 import type { PersonalShopperOrderDocument, StoreProductDocument } from "@/lib/db/collections";
 import type { MemoryGiftDb } from "@/lib/gifting/in-memory";
+import { pageInMemory } from "@/lib/pagination";
 import type { PersonalShopperRepository } from "./service";
 
 /** In-memory PersonalShopperRepository that shares profiles, packages and stores with a MemoryGiftDb. */
@@ -33,8 +34,19 @@ export function createMemoryPersonalShopperRepository(
       orders.push(inserted);
       return { inserted: { ...inserted }, duplicate: false };
     },
-    async listByStoreId(storeId) {
-      return orders.filter((o) => o.storeId === storeId && o.status !== "awaiting_recipient").map((o) => ({ ...o }));
+    async listLiveByStoreId(storeId) {
+      return orders
+        .filter((o) => o.storeId === storeId && o.status !== "awaiting_recipient" && o.status !== "delivered")
+        .map((o) => ({ ...o }));
+    },
+    async pageDeliveredByStoreId(storeId, cursor, limit) {
+      const page = pageInMemory(
+        orders.filter((o) => o.storeId === storeId && o.status === "delivered"),
+        cursor,
+        limit,
+        (o) => o.deliveredAt ?? o.updatedAt,
+      );
+      return { items: page.items.map((o) => ({ ...o })), nextCursor: page.nextCursor };
     },
     async listUnclaimedByStoreId(storeId) {
       return orders.filter((o) => o.storeId === storeId && o.status === "open").map((o) => ({ ...o }));

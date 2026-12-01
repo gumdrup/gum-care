@@ -42,9 +42,8 @@ function makeReminderFixture(options: {
   nowIso?: string;
   enableWhatsapp?: boolean;
 } = {}) {
-  // lastPeriodStartDate = 2026-11-01 + 28d = 2026-11-29 (Sun).
-  // shipDateDaysBeforePeriod=3 -> 2026-11-26 (Thu), snapped to Fri 2026-11-27.
-  // reminderLeadTimeDays=10 -> due from 2026-11-17 through cutoff (2026-11-22).
+  // Restock day 2026-11-29; gifting closes (and the basket is ready) 2 days before, 2026-11-27.
+  // reminderLeadTimeDays sets how early before that reminders start.
   const now = new Date(options.nowIso ?? "2026-11-17T10:00:00.000Z");
   const pkgId = new ObjectId();
 
@@ -57,8 +56,7 @@ function makeReminderFixture(options: {
       username: "ada",
       usernameNormalized: "ada",
       usernameChangedAt: null,
-      lastPeriodStartDate: "2026-11-01",
-      cycleLengthDays: 28,
+      restockDate: "2026-11-29",
       city: "Abuja",
       citySlug: "abuja",
       zone: "Wuse II",

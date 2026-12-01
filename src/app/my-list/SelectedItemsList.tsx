@@ -1,10 +1,18 @@
 "use client";
 
+import type { StoreFulfilmentStatus } from "@/lib/db/collections";
 import { splitSelectionIntoBaskets } from "@/lib/stores/basket";
 import type { OwnerCatalogueItem } from "./BasketItemGrid";
 import styles from "./my-list.module.css";
 
 const DEFAULT_MAX_QUANTITY = 10;
+
+/** What the store said about a paid item (advisory; never changes her credit). */
+const STORE_STATUS_LABELS: Record<Exclude<StoreFulfilmentStatus, "unmarked">, string> = {
+  ready: "Store: set aside for you",
+  sourcing: "Store: ordering it in",
+  cannot_source: "Store can't get this. Swap it for something else; your credit is safe.",
+};
 
 function formatKoboLabel(priceKobo: number): string {
   return `₦${Math.round(priceKobo / 100).toLocaleString("en-NG")}`;
@@ -26,6 +34,8 @@ interface SelectedItemsListProps {
   lockedIds?: ReadonlyArray<string>;
   /** Closed basket: rows only, no controls. */
   readOnly?: boolean;
+  /** The store's status for paid items (productId -> status). */
+  storeStatuses?: Readonly<Record<string, StoreFulfilmentStatus>>;
   onRemove: (productId: string) => void;
   onQuantityChange: (productId: string, quantity: number) => void;
 }
@@ -42,6 +52,7 @@ export function SelectedItemsList({
   maxQuantity = DEFAULT_MAX_QUANTITY,
   lockedIds = [],
   readOnly = false,
+  storeStatuses = {},
   onRemove,
   onQuantityChange,
 }: SelectedItemsListProps) {
@@ -144,7 +155,12 @@ export function SelectedItemsList({
                       <span
                         className={`${styles.lockedPill} ${styles.selectedPill}`}
                       >
-                        Paid · Locked this cycle
+                        Covered · Locked until next restock
+                      </span>
+                    )}
+                    {storeStatuses[item.id] && storeStatuses[item.id] !== "unmarked" && (
+                      <span className={styles.selectedMeta} role="note">
+                        {STORE_STATUS_LABELS[storeStatuses[item.id] as Exclude<StoreFulfilmentStatus, "unmarked">]}
                       </span>
                     )}
                   </div>

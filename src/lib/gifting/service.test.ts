@@ -89,8 +89,7 @@ function makeFixture(opts: { settings?: Partial<AppSettings>; home?: { lat: numb
     username: "adaeze",
     usernameNormalized: "adaeze",
     usernameChangedAt: null,
-    lastPeriodStartDate: "2026-11-01",
-    cycleLengthDays: 28,
+    restockDate: "2026-11-29",
     city: "Abuja",
     citySlug: "abuja",
     zone: "Wuse II",
@@ -740,5 +739,79 @@ describe("delivery in the same checkout", () => {
     await expect(f.giftItems([f.patchId], { includePersonalShopper: true })).rejects.toMatchObject({
       code: "PERSONAL_SHOPPER_ALREADY_COVERED",
     });
+  });
+});
+
+describe("walk-ins and the personal shopper switch", () => {
+  it("rejects a checkout with delivery lines when the shopper is off, and accepts the same checkout without them", async () => {
+    const f = makeFixture();
+    f.db.baskets[0]!.allowShopper = false;
+    await expect(f.giftItems([f.padsId], { includePersonalShopper: true })).rejects.toMatchObject({
+      code: "PERSONAL_SHOPPER_NOT_ALLOWED",
+    });
+    const { reference } = await f.giftItems([f.padsId]);
+    expect(f.db.orders.find((o) => o.reference === reference)!.deliveryIncluded).toBe(false);
+  });
+
+  it("hides delivery gifting on the public page when the shopper is off, and tags how the basket is used", async () => {
+    const f = makeFixture();
+    let page = await getGiftPage("adaeze", null, f.deps);
+    expect(page.kind === "found" && page.data.baskets[0]!.redeemTag).toBe("both");
+    expect(page.kind === "found" && page.data.baskets[0]!.personalShopper.eligible).toBe(true);
+
+    f.db.baskets[0]!.allowShopper = false;
+    page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("page not found");
+    expect(page.data.baskets[0]!.redeemTag).toBe("in_store");
+    expect(page.data.baskets[0]!.personalShopper).toMatchObject({ eligible: false, reason: "shopper_off", feeKobo: 0 });
+    expect(page.data.cart.withDelivery).toBeNull();
+
+    f.db.baskets[0]!.allowShopper = true;
+    f.store.acceptsWalkIns = false;
+    page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("page not found");
+    expect(page.data.baskets[0]!.redeemTag).toBe("delivery");
+    // Never an address on the public page.
+    expect(JSON.stringify(page.data)).not.toContain(f.store.formattedAddress);
+  });
+
+  it("switching off after delivery was gifted keeps the credit and refuses dispatch; switching back on makes it usable", async () => {
+    const f = makeFixture();
+    const { reference } = await f.giftItems([f.padsId], { includePersonalShopper: true });
+    await f.pay(reference);
+    const psId = f.psRepo.orders[0]!._id!.toHexString();
+    const deliveryBefore = await f.delivery();
+    expect(deliveryBefore).toBe(375_000);
+
+    f.db.baskets[0]!.allowShopper = false;
+    await expect(
+      initiatePersonalShopperDispatch("user-ada", { orderId: psId, closeCycleEarly: true }, f.deps.personalShopperDeps),
+    ).rejects.toMatchObject({ code: "SHOPPER_OFF" });
+    expect(await f.delivery()).toBe(deliveryBefore);
+    expect(f.psRepo.orders[0]!.status).toBe("awaiting_recipient");
+
+    f.db.baskets[0]!.allowShopper = true;
+    const result = await initiatePersonalShopperDispatch(
+      "user-ada",
+      { orderId: psId, closeCycleEarly: true },
+      f.deps.personalShopperDeps,
+    );
+    expect(result.status).toBe("dispatched");
+    expect(await f.delivery()).toBeLessThan(deliveryBefore);
+  });
+});
+
+describe("monthly goal", () => {
+  it("shows progress toward her goal from goods gifted this cycle, and nothing without a goal", async () => {
+    const f = makeFixture();
+    let page = await getGiftPage("adaeze", null, f.deps);
+    expect(page.kind === "found" && page.data.monthlyGoal).toBeNull();
+
+    f.db.profiles[0]!.monthlyGoalKobo = 1_000_000; // ₦10,000 goal, smaller than the basket
+    const { reference } = await f.giftItems([f.padsId]);
+    await f.pay(reference);
+    page = await getGiftPage("adaeze", null, f.deps);
+    if (page.kind !== "found") throw new Error("page not found");
+    expect(page.data.monthlyGoal).toEqual({ goalKobo: 1_000_000, giftedKobo: 1_200_000, progressPercent: 100 });
   });
 });

@@ -30,6 +30,13 @@ function formatCalendarDate(isoDate: string): string {
   }).format(parsed);
 }
 
+/** How she will use the basket. Never shows an address. */
+const REDEEM_TAG_LABELS: Record<GiftPageData["baskets"][number]["redeemTag"], string> = {
+  delivery: "Delivered to her",
+  in_store: "Collected in store",
+  both: "Delivered or collected in store",
+};
+
 export function GiftPageClient({
   initialData,
   topCarerBadge = null,
@@ -379,13 +386,13 @@ export function GiftPageClient({
       </header>
 
       <main className={styles.container}>
-        <section className={styles.heroCard} aria-label="Recipient care list">
+        <section className={styles.heroCard} aria-label="Recipient care basket">
           {data.headerImageUrl ? (
             <div className={styles.bannerWrap}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={data.headerImageUrl}
-                alt={`${data.displayName}'s care list banner`}
+                alt={`${data.displayName}'s basket banner`}
                 className={styles.bannerImage}
               />
             </div>
@@ -407,7 +414,7 @@ export function GiftPageClient({
                   <span className={styles.coveredPill}>
                     Top Carer: {topCarerBadge.displayName} ·{" "}
                     {topCarerBadge.cyclesCount}{" "}
-                    {topCarerBadge.cyclesCount === 1 ? "cycle" : "cycles"}
+                    {topCarerBadge.cyclesCount === 1 ? "restock" : "restocks"}
                   </span>
                 )}
               </div>
@@ -416,7 +423,10 @@ export function GiftPageClient({
             <h1 className={styles.title}>
               {data.displayName}&apos;s care basket
             </h1>
-            <p className={styles.subtitle}>Pick one or more items below.</p>
+            <p className={styles.subtitle}>
+              She picked the exact products she uses. Choose one or more items
+              below to cover.
+            </p>
 
             <div className={styles.scheduleRow}>
               <span>
@@ -428,17 +438,17 @@ export function GiftPageClient({
             {data.nextPackageNotice && (
               <p className={styles.noticeBanner} role="status">
                 {data.rolloverReason === "cycle_filled"
-                  ? `This cycle's basket is already filled — your gift will roll over to ${data.displayName}'s next cycle.`
+                  ? `This restock's basket is already covered — your gift will roll over to ${data.displayName}'s next restock.`
                   : data.rolloverReason === "cycle_closed"
-                    ? `${data.displayName} has used all her baskets this cycle — your gift goes to her next cycle.`
-                    : `This cycle's gifting window has closed — your gift will roll over to ${data.displayName}'s next cycle.`}
+                    ? `${data.displayName} has already used her baskets for this restock — your gift goes to her next restock.`
+                    : `Gifting for this restock has closed — your gift will roll over to ${data.displayName}'s next restock.`}
               </p>
             )}
 
             {data.closedBasketNames.length > 0 && (
               <p className={styles.noticeBanner} role="status">
                 {data.displayName} has already used her {data.closedBasketNames.join(" and ")}{" "}
-                {data.closedBasketNames.length === 1 ? "basket" : "baskets"} this cycle.{" "}
+                {data.closedBasketNames.length === 1 ? "basket" : "baskets"} for this restock.{" "}
                 {data.closedBasketNames.length === 1 ? "It reopens" : "They reopen"} when her other baskets are done.
               </p>
             )}
@@ -469,6 +479,31 @@ export function GiftPageClient({
           <p className={styles.alertBanner} role="status">
             {statusMessage}
           </p>
+        )}
+
+        {data.monthlyGoal && (
+          <section className={styles.overallProgress} aria-label="Monthly goal">
+            <div className={styles.basketCardTop}>
+              <strong>This month&apos;s goal</strong>
+              <span className={styles.basketMeta}>
+                {formatKobo(data.monthlyGoal.giftedKobo)} of{" "}
+                {formatKobo(data.monthlyGoal.goalKobo)}
+              </span>
+            </div>
+            <div
+              className={styles.progressTrack}
+              role="progressbar"
+              aria-label="Monthly goal progress"
+              aria-valuenow={data.monthlyGoal.progressPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              <div
+                className={styles.progressFill}
+                style={{ width: `${data.monthlyGoal.progressPercent}%` }}
+              />
+            </div>
+          </section>
         )}
 
         {multipleBaskets && (
@@ -568,6 +603,9 @@ export function GiftPageClient({
                     {basket.items.length === 1 ? "item" : "items"}
                     {basket.fullyFunded ? " · fully gifted" : ""}
                   </p>
+                  <span className={styles.redeemTag}>
+                    {REDEEM_TAG_LABELS[basket.redeemTag]}
+                  </span>
                   <div
                     className={styles.progressTrack}
                     role="progressbar"
@@ -622,6 +660,9 @@ export function GiftPageClient({
                     From {selectedBasket.storeName ?? "her store"} ·{" "}
                     {selectedBasket.progressPercent}% gifted
                   </p>
+                  <span className={styles.redeemTag}>
+                    {REDEEM_TAG_LABELS[selectedBasket.redeemTag]}
+                  </span>
                   <div
                     className={styles.progressTrack}
                     role="progressbar"
@@ -641,16 +682,15 @@ export function GiftPageClient({
               {data.items.length === 0 ? (
                 <div className={styles.emptyCard}>
                   <p>
-                    She hasn&apos;t added items to her care list yet. Check back
+                    She hasn&apos;t added items to her basket yet. Check back
                     soon.
                   </p>
                 </div>
               ) : allGifted ? (
                 <div className={styles.emptyCard} role="status">
                   <p>
-                    {data.displayName}&apos;s basket for this cycle is
-                    completely filled. Any future gift will roll over to her
-                    next cycle.
+                    {data.displayName}&apos;s basket for this restock is fully
+                    covered. Any new gift will roll over to her next restock.
                   </p>
                 </div>
               ) : null}
@@ -768,7 +808,7 @@ export function GiftPageClient({
                   {data.personalShopper.alreadyCovered && (
                     <p className={styles.coveredNote}>
                       Personal Shopper &amp; Delivery is already covered for
-                      this cycle.
+                      this restock.
                     </p>
                   )}
                 </div>
@@ -854,7 +894,7 @@ export function GiftPageClient({
                   {data.personalShopper.alreadyCovered && (
                     <p className={styles.coveredNote}>
                       Personal Shopper &amp; Delivery is already covered for
-                      this cycle.
+                      this restock.
                     </p>
                   )}
 
@@ -889,8 +929,9 @@ export function GiftPageClient({
 
                         {showFeeWhy && (
                           <div className={styles.whyBox}>
-                            This small fee covers payment processing and running
-                            Gumdrup, and includes VAT.
+                            100% of the item price goes to her store as Care
+                            Credits. This small fee covers payment processing
+                            and running Gumdrup, and includes VAT.
                           </div>
                         )}
                       </>
@@ -998,7 +1039,7 @@ export function GiftPageClient({
                           className={styles.checkbox}
                         />
                         <span>
-                          Count my cycles anonymously towards her Top Carer
+                          Count my gifts anonymously toward her Top Carer badge
                           (your name stays hidden)
                         </span>
                       </label>
@@ -1012,7 +1053,7 @@ export function GiftPageClient({
                         id="giver-note"
                         rows={2}
                         maxLength={240}
-                        placeholder="Take it easy this week — thinking of you."
+                        placeholder="Your restock is on me this month."
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                         className={styles.input}
@@ -1046,8 +1087,8 @@ export function GiftPageClient({
                         className={styles.checkbox}
                       />
                       <span>
-                        Remind me before {data.displayName}&apos;s next cycle
-                        (unsubscribe anytime)
+                        Remind me before {data.displayName}&apos;s next restock
+                        day (unsubscribe anytime)
                       </span>
                     </label>
 

@@ -94,9 +94,8 @@ export function GuestOnboardingFlow({
   >({});
   const [modalError, setModalError] = useState<string | null>(null);
 
-  // Step 4: Cycle & restock interval
-  const [lastPeriodStartDate, setLastPeriodStartDate] = useState("");
-  const [cycleLengthDays, setCycleLengthDays] = useState("28");
+  // Step 4: Restock day & interval
+  const [restockDate, setRestockDate] = useState("");
   const [restockIntervalCycles, setRestockIntervalCycles] = useState<1 | 2>(
     1,
   );
@@ -273,8 +272,7 @@ export function GuestOnboardingFlow({
         : null,
       ...(landmark.trim() ? { landmark: landmark.trim() } : {}),
       ...(deliveryNote.trim() ? { deliveryNote: deliveryNote.trim() } : {}),
-      lastPeriodStartDate,
-      cycleLengthDays: Number(cycleLengthDays),
+      restockDate,
       restockIntervalCycles,
       productIds: selectedProductIds,
       wishlistItems: Object.entries(selectedMap).map(([productId, brandId]) => {
@@ -366,13 +364,8 @@ export function GuestOnboardingFlow({
     event.preventDefault();
     setErrorMessage(null);
 
-    if (!lastPeriodStartDate) {
-      setErrorMessage("Enter your last period start date.");
-      return;
-    }
-    const len = Number(cycleLengthDays);
-    if (!Number.isInteger(len) || len < 21 || len > 45) {
-      setErrorMessage("Cycle length must be between 21 and 45 days.");
+    if (!restockDate) {
+      setErrorMessage("Pick your restock day.");
       return;
     }
 
@@ -510,7 +503,7 @@ export function GuestOnboardingFlow({
         : step === "bucket"
           ? "Step 03 · Your basket"
           : step === "cycle"
-            ? "Step 04 · Your cycle"
+            ? "Step 04 · Your restock day"
             : step === "details"
               ? "Step 05 · Private details"
               : "Step 06 · Publish";
@@ -598,21 +591,21 @@ export function GuestOnboardingFlow({
       {step === "location" && (
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>
-            Enter your address to see partner stores around you
+            Enter your address to see partner beauty stores around you
           </h2>
           <div className={styles.form}>
             <LocationAutocomplete
               label="Your street, estate, or neighbourhood"
               value={selectedLocation}
               onSelect={handleLocationSelect}
-              placeholder="No 10 Willaims Street, Lekki Phase 1, Lagos"
+              placeholder="No 10 Williams Street, Lekki Phase 1, Lagos"
             />
 
             {selectedLocation && (
               <div className={styles.nearbySection}>
                 <div className={styles.nearbyHeadingRow}>
                   <span className={styles.label}>
-                    Partner stores around {selectedLocation.area}
+                    Partner beauty stores around {selectedLocation.area}
                   </span>
                 </div>
 
@@ -624,7 +617,7 @@ export function GuestOnboardingFlow({
                   >
                     <span className={styles.nearbySpinner} aria-hidden="true" />
                     <span>
-                      Finding partner stores around {selectedLocation.area}…
+                      Finding partner beauty stores around {selectedLocation.area}…
                     </span>
                   </div>
                 )}
@@ -635,7 +628,7 @@ export function GuestOnboardingFlow({
                     // Cards aren't focusable, so the scroll area is, for keyboard users.
                     tabIndex={0}
                     role="region"
-                    aria-label={`${nearbyStores.length} partner ${nearbyStores.length === 1 ? "store" : "stores"} around ${selectedLocation.area}`}
+                    aria-label={`${nearbyStores.length} partner beauty ${nearbyStores.length === 1 ? "store" : "stores"} around ${selectedLocation.area}`}
                   >
                     {nearbyStores.map((store) => (
                       <div key={store.id} className={styles.nearbyStoreCard}>
@@ -644,7 +637,9 @@ export function GuestOnboardingFlow({
                             {store.displayName}
                           </span>
                           <span className={styles.nearbyStoreMeta}>
-                            {store.area}, {store.city}
+                            {store.acceptsWalkIns === false
+                              ? `Delivery only · ${store.city}`
+                              : `${store.area}, ${store.city}`}
                           </span>
                         </div>
                         <span className={styles.distanceTag}>
@@ -657,9 +652,9 @@ export function GuestOnboardingFlow({
 
                 {!loadingNearby && nearbyStores.length === 0 && (
                   <p className={styles.hint}>
-                    No active partner stores within {activeRadiusKm} km of{" "}
+                    No active partner beauty stores within {activeRadiusKm} km of{" "}
                     {selectedLocation.area} yet. You can still request your
-                    favourite store below and reserve your Gumdrup link.
+                    favourite beauty store below and reserve your Gumdrup link.
                   </p>
                 )}
               </div>
@@ -706,10 +701,10 @@ export function GuestOnboardingFlow({
               </h2>
               <p className={styles.hint}>
                 {selectedCatalogueItems.length > 0
-                  ? "Items in your basket so far. Adjust quantities, remove items, or add more from nearby stores."
+                  ? "Items in your basket so far. Adjust quantities, remove items, or add more from nearby beauty stores."
                   : basketFundingMode === "me"
-                    ? `Pick a store around ${selectedLocation.area} to choose the care items you want to set aside.`
-                    : `Pick a store around ${selectedLocation.area} to choose items loved ones can cover for you.`}
+                    ? `Pick a beauty store around ${selectedLocation.area} to choose the products you want to set aside.`
+                    : `Pick a beauty store around ${selectedLocation.area} to choose products friends and family can cover for you.`}
               </p>
             </div>
             {selectedCatalogueItems.length > 0 && availableItems.length > 0 && (
@@ -784,7 +779,7 @@ export function GuestOnboardingFlow({
                     }
                   />
                   <span>
-                    <strong>Remind me before my cycle</strong>
+                    <strong>Remind me before my restock day</strong>
                     <span className={styles.reminderSub}>
                       One gentle email if items remain uncovered. Never
                       auto-charged.
@@ -891,9 +886,9 @@ export function GuestOnboardingFlow({
             </div>
           ) : (
             <p className={styles.hint}>
-              Partner stores around {selectedLocation.area} are still adding
-              products. You can finish setting up your link now and add items
-              anytime from My Basket.
+              Partner beauty stores around {selectedLocation.area} are still
+              adding products. You can finish setting up your link now and add
+              items anytime from My Basket.
             </p>
           )}
 
@@ -938,7 +933,7 @@ export function GuestOnboardingFlow({
                   <span className={styles.basketModalMeta}>
                     {draftSelectedIds.length} / {itemsPerListCap} selected
                     {nearbyStoreProducts.length > 0
-                      ? ` · Partner stores around ${selectedLocation.area}`
+                      ? ` · Partner beauty stores around ${selectedLocation.area}`
                       : ` · ${selectedLocation.city}`}
                   </span>
                 </div>
@@ -995,8 +990,8 @@ export function GuestOnboardingFlow({
                     onLimitError={(msg) => setModalError(msg)}
                     emptyState={
                       <p className={styles.hint}>
-                        Partner stores around {selectedLocation.area} are still
-                        adding products.
+                        Partner beauty stores around {selectedLocation.area} are
+                        still adding products.
                       </p>
                     }
                   />
@@ -1025,39 +1020,25 @@ export function GuestOnboardingFlow({
 
       {step === "cycle" && (
         <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Your cycle (private to you)</h2>
+          <h2 className={styles.cardTitle}>Your restock day</h2>
+          <p className={styles.hint}>
+            Pick the day you like to restock. It repeats each month, and you can
+            set a monthly goal anytime after publishing.
+          </p>
 
           <form onSubmit={handleCycleNext} className={styles.form}>
-            <div className={styles.grid}>
-              <div className={styles.field}>
-                <label htmlFor="guest-period" className={styles.label}>
-                  Last period start date
-                </label>
-                <input
-                  id="guest-period"
-                  type="date"
-                  required
-                  className={styles.input}
-                  value={lastPeriodStartDate}
-                  onChange={(e) => setLastPeriodStartDate(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.field}>
-                <label htmlFor="guest-cycle" className={styles.label}>
-                  Usual cycle length (days)
-                </label>
-                <input
-                  id="guest-cycle"
-                  type="number"
-                  min={21}
-                  max={45}
-                  required
-                  className={styles.input}
-                  value={cycleLengthDays}
-                  onChange={(e) => setCycleLengthDays(e.target.value)}
-                />
-              </div>
+            <div className={styles.field}>
+              <label htmlFor="guest-restock" className={styles.label}>
+                Restock day
+              </label>
+              <input
+                id="guest-restock"
+                type="date"
+                required
+                className={styles.input}
+                value={restockDate}
+                onChange={(e) => setRestockDate(e.target.value)}
+              />
             </div>
 
             <div className={styles.field}>
@@ -1071,13 +1052,13 @@ export function GuestOnboardingFlow({
                   [
                     {
                       value: 1,
-                      title: "Every cycle",
-                      desc: "Monthly restock (~1 month).",
+                      title: "Every month",
+                      desc: "On your restock day each month.",
                     },
                     {
                       value: 2,
-                      title: "Every 2 cycles",
-                      desc: "Stock up every ~2 months.",
+                      title: "Every 2 months",
+                      desc: "Stock up every other month.",
                     },
                   ] as const
                 ).map((opt) => {

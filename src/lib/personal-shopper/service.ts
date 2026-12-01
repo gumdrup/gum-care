@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { decodeCursor, DEFAULT_PAGE_SIZE, olderThan, toPage, type Page } from "@/lib/pagination";
 import { z } from "zod";
 import { closeBasket, createMongoBasketClosureStore, type BasketClosureStore } from "@/lib/cycle/basket-closure";
 import { getOrCreateCarePass, type CarePassDeps } from "@/lib/care-pass/service";
@@ -77,6 +78,8 @@ export type PersonalShopperEligibilityReason =
   | "no_store"
   | "no_location"
   | "store_no_delivery"
+  /** She turned the personal shopper off for this basket. */
+  | "shopper_off"
   | "out_of_delivery_range"
   | "already_covered";
 
@@ -230,7 +233,10 @@ export interface PersonalShopperRepository {
   insertOrder(
     doc: PersonalShopperOrderDocument,
   ): Promise<{ inserted: PersonalShopperOrderDocument | null; duplicate: boolean }>;
-  listByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
+  /** Orders sent to the store and not yet delivered (the live queue: always loaded in full). */
+  listLiveByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
+  /** Delivered orders, most recently delivered first, one page at a time. */
+  pageDeliveredByStoreId(storeId: string, cursor: string | null, limit: number): Promise<Page<PersonalShopperOrderDocument>>;
   listUnclaimedByStoreId(storeId: string): Promise<PersonalShopperOrderDocument[]>;
   claimAtomically(id: string, storeId: string, staffEmail: string, now: Date): Promise<PersonalShopperOrderDocument | null>;
   updateStatus(params: {
@@ -343,12 +349,20 @@ export function createMongoPersonalShopperRepository(): PersonalShopperRepositor
       }
     },
 
-    async listByStoreId(storeId) {
+    async listLiveByStoreId(storeId) {
       return (await orders())
-        .find({ storeId, status: { $ne: "awaiting_recipient" } })
+        .find({ storeId, status: { $in: ["open", "claimed", "shopping", "out_for_delivery"] } })
         .sort({ dispatchedAt: -1, createdAt: -1 })
-        .limit(100)
         .toArray();
+    },
+
+    async pageDeliveredByStoreId(storeId, cursor, limit) {
+      const rows = await (await orders())
+        .find({ storeId, status: "delivered", ...olderThan("deliveredAt", decodeCursor(cursor)) })
+        .sort({ deliveredAt: -1, _id: -1 })
+        .limit(limit + 1)
+        .toArray();
+      return toPage(rows, limit, deliveredAtOf);
     },
 
     async listUnclaimedByStoreId(storeId) {
@@ -538,6 +552,8 @@ export function quoteListDelivery(params: {
   store: PartnerStoreDocument | null;
   recipientLocation: { lat: number; lng: number } | null | undefined;
   listTotalKobo: number;
+  /** Her personal shopper switch for this basket (missing = on). */
+  allowShopper?: boolean;
 }): DeliveryQuote {
   const none = (reason: PersonalShopperEligibilityReason, distanceKm: number | null = null): DeliveryQuote => ({
     eligible: false,
@@ -549,7 +565,8 @@ export function quoteListDelivery(params: {
   });
   const { settings, store } = params;
   if (!store) return none("no_store");
-  if (store.offersDelivery === false) return none("store_no_delivery");
+  // Every store handles deliveries; only her switch can turn delivery off for a basket.
+  if (params.allowShopper === false) return none("shopper_off");
   if (!params.recipientLocation) return none("no_location");
   const distanceKm = storeDistanceKm(store, params.recipientLocation);
   if (distanceKm === null) return none("no_location");
@@ -574,6 +591,22 @@ function summaryFromQuote(
 ): PersonalShopperSummaryDto {
   const storeId = store?._id ? store._id.toHexString() : null;
   const storeName = store ? formatStoreDisplayName(store.name, store.branchName) : null;
+  if (quote.reason === "shopper_off") {
+    // Switched off: delivery is hidden, even if it was already gifted (that credit stays
+    // on her balance and becomes usable again when she turns the switch back on).
+    return {
+      eligible: false,
+      reason: "shopper_off",
+      alreadyCovered: false,
+      orderId: null,
+      orderStatus: null,
+      conciergeFeeKobo: 0,
+      deliveryFeeKobo: 0,
+      feeKobo: 0,
+      storeId,
+      storeName,
+    };
+  }
   if (existing) {
     return {
       eligible: false,
@@ -624,6 +657,7 @@ export function buildPersonalShopperSummary(params: {
   listTotalKobo: number;
   existingOrder?: PersonalShopperOrderDocument | null;
   personalShopperCoveredByOrderId?: string | null;
+  allowShopper?: boolean;
 }): { summary: PersonalShopperSummaryDto; quote: DeliveryQuote } {
   const quote = quoteListDelivery(params);
   return {
@@ -670,6 +704,7 @@ export async function getRecipientPersonalShopperSummaries(
       listTotalKobo,
       existingOrder,
       personalShopperCoveredByOrderId: pkg?.personalShopperCoverage?.[basketId] ?? null,
+      allowShopper: basket.allowShopper !== false,
     });
     result.push({ ...summary, basketId, basketName: basket.name });
   }
@@ -877,14 +912,41 @@ async function hydratePartnerDeliveryOrder(
   };
 }
 
+const deliveredAtOf = (o: PersonalShopperOrderDocument) => o.deliveredAt ?? o.updatedAt;
+
+/**
+ * The store's deliveries: every live order (unclaimed, claimed, shopping, out for delivery)
+ * plus the first page of delivered ones. `completedNextCursor` loads older delivered orders.
+ */
 export async function listPartnerDeliveriesForStore(
   storeId: string,
   deps: PersonalShopperDeps = {},
-): Promise<PartnerDeliveryOrderDto[]> {
+): Promise<{ deliveries: PartnerDeliveryOrderDto[]; completedNextCursor: string | null }> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
   const now = (deps.now ?? (() => new Date()))();
-  const docs = await repo.listByStoreId(storeId);
-  return Promise.all(docs.map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps)));
+  const [live, delivered] = await Promise.all([
+    repo.listLiveByStoreId(storeId),
+    repo.pageDeliveredByStoreId(storeId, null, DEFAULT_PAGE_SIZE),
+  ]);
+  const deliveries = await Promise.all(
+    [...live, ...delivered.items].map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps)),
+  );
+  return { deliveries, completedNextCursor: delivered.nextCursor };
+}
+
+/** The next page of the store's delivered orders. */
+export async function pagePartnerCompletedDeliveries(
+  storeId: string,
+  cursor: string | null,
+  deps: PersonalShopperDeps = {},
+): Promise<{ items: PartnerDeliveryOrderDto[]; nextCursor: string | null }> {
+  const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
+  const page = await repo.pageDeliveredByStoreId(storeId, cursor, DEFAULT_PAGE_SIZE);
+  return {
+    items: await Promise.all(page.items.map((doc) => hydratePartnerDeliveryOrder(doc, repo, now, deps))),
+    nextCursor: page.nextCursor,
+  };
 }
 
 export async function getPartnerDeliveryAlerts(
@@ -1229,6 +1291,8 @@ export interface RecipientActionsOrderDto {
   goodsCreditKobo: number;
   /** Her delivery credit at this order's store. */
   deliveryCreditKobo: number;
+  /** False when she turned the personal shopper off for this basket: it cannot be sent. */
+  shopperAllowed: boolean;
   status: PersonalShopperOrderStatus;
   storeId: string;
   storeName: string;
@@ -1294,11 +1358,15 @@ export async function getRecipientActionsOverview(
   deps: PersonalShopperDeps = {},
 ): Promise<RecipientActionsOverviewDto> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
-  const [profile, wishlist, pkg] = await Promise.all([
+  const [profile, wishlist, pkg, baskets] = await Promise.all([
     repo.findProfileByUserId(ownerUserId),
     repo.findWishlistByUserId(ownerUserId),
     repo.findActivePackageByUserId(ownerUserId),
+    repo.listBaskets(ownerUserId),
   ]);
+  const shopperOffBasketIds = new Set(
+    baskets.filter((b) => b._id && b.allowShopper === false).map((b) => b._id!.toHexString()),
+  );
 
   const whatsappConfirmed = profile ? isWhatsAppConfirmed(profile) : false;
   const packageId = pkg?._id ? pkg._id.toHexString() : null;
@@ -1331,6 +1399,7 @@ export async function getRecipientActionsOverview(
         basketName: psOrder.basketName,
         goodsCreditKobo: balanceAt(psOrder.storeId, "goods"),
         deliveryCreditKobo: balanceAt(psOrder.storeId, "delivery"),
+        shopperAllowed: !shopperOffBasketIds.has(psOrder.basketId),
         status: psOrder.status,
         storeId: psOrder.storeId,
         storeName: psOrder.storeName,
@@ -1359,7 +1428,8 @@ export async function getRecipientActionsOverview(
       };
     });
 
-  const awaiting = orderDtos.filter((o) => o.status === "awaiting_recipient");
+  // A switched-off basket keeps its delivery credit but cannot be sent until she turns it back on.
+  const awaiting = orderDtos.filter((o) => o.status === "awaiting_recipient" && o.shopperAllowed);
   const canInitiateDelivery = awaiting.length > 0 && cycleReady;
   const canCloseEarlyAndDeliver = awaiting.length > 0 && !cycleReady && availableCreditsKobo > 0;
   const canWalkInRedeem = availableCreditsKobo > 0;
@@ -1429,8 +1499,16 @@ async function resolveDispatch(
   if (order.status !== "awaiting_recipient") {
     throw new PersonalShopperError(409, "ALREADY_DISPATCHED", "This delivery has already been sent to the store.");
   }
-  const store = await repo.findPartnerStoreById(order.storeId);
+  const [store, baskets] = await Promise.all([repo.findPartnerStoreById(order.storeId), repo.listBaskets(ownerUserId)]);
   if (!store) throw new PersonalShopperError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+  const basket = baskets.find((b) => b._id?.toHexString() === order.basketId);
+  if (basket && basket.allowShopper === false) {
+    throw new PersonalShopperError(
+      409,
+      "SHOPPER_OFF",
+      `You turned the personal shopper off for ${basket.name}. Turn it back on to send a delivery, or redeem in store with your Care Pass.`,
+    );
+  }
 
   const point = input.customLocation ?? profile?.location ?? null;
   if (!point) {

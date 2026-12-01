@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { decodeCursor, DEFAULT_PAGE_SIZE, olderThan, pageInMemory } from "@/lib/pagination";
 import nodemailer from "nodemailer";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
@@ -124,7 +125,16 @@ export interface PartnerApplicationDto {
 export interface InquiriesStore {
   insertContactInquiry(doc: ContactInquiryDocument): Promise<string>;
   insertPartnerApplication(doc: PartnerApplicationDocument): Promise<string>;
-  listPartnerApplications(): Promise<PartnerApplicationDocument[]>;
+  /**
+   * Applications, newest first. `open` = new or reviewed (the work queue, returned in full);
+   * `archived` = onboarded or dismissed, one page (`limit + 1` rows older than `cursor`).
+   */
+  listPartnerApplications(query?: {
+    scope: "open" | "archived";
+    cursor?: string | null;
+    limit?: number;
+  }): Promise<PartnerApplicationDocument[]>;
+  countArchivedPartnerApplications?(): Promise<number>;
   updatePartnerApplicationStatus(
     id: string,
     status: PartnerApplicationStatus,
@@ -163,10 +173,23 @@ function createMongoInquiriesStore(): InquiriesStore {
       return res.insertedId.toHexString();
     },
 
-    async listPartnerApplications() {
+    async listPartnerApplications(query) {
       const db = await getDb();
       const { partnerApplications } = getCollections(db);
-      return partnerApplications.find({}).sort({ createdAt: -1 }).toArray();
+      if (!query) return partnerApplications.find({}).sort({ createdAt: -1 }).toArray();
+      if (query.scope === "open") {
+        return partnerApplications.find({ status: { $in: OPEN_APPLICATION_STATUSES } }).sort({ createdAt: -1 }).toArray();
+      }
+      return partnerApplications
+        .find({ status: { $nin: OPEN_APPLICATION_STATUSES }, ...olderThan("createdAt", decodeCursor(query.cursor)) })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit((query.limit ?? DEFAULT_PAGE_SIZE) + 1)
+        .toArray();
+    },
+
+    async countArchivedPartnerApplications() {
+      const db = await getDb();
+      return getCollections(db).partnerApplications.countDocuments({ status: { $nin: OPEN_APPLICATION_STATUSES } });
     },
 
     async updatePartnerApplicationStatus(id, status, now) {
@@ -328,12 +351,38 @@ export async function submitPartnerApplication(
   return { id, emailNotified };
 }
 
+const OPEN_APPLICATION_STATUSES: PartnerApplicationStatus[] = ["new", "reviewed"];
+
+/** The applications still to act on (new or reviewed), newest first, in full. */
 export async function listPartnerApplications(
   deps: InquiriesServiceDeps = {},
 ): Promise<PartnerApplicationDto[]> {
   const store = deps.store ?? createMongoInquiriesStore();
-  const docs = await store.listPartnerApplications();
-  return docs.map(toPartnerApplicationDto);
+  const docs = await store.listPartnerApplications({ scope: "open" });
+  // Stores that ignore the scope still return only open ones.
+  return docs.filter((d) => OPEN_APPLICATION_STATUSES.includes(d.status)).map(toPartnerApplicationDto);
+}
+
+export async function countArchivedPartnerApplications(deps: InquiriesServiceDeps = {}): Promise<number> {
+  const store = deps.store ?? createMongoInquiriesStore();
+  if (store.countArchivedPartnerApplications) return store.countArchivedPartnerApplications();
+  return (await store.listPartnerApplications()).filter((d) => !OPEN_APPLICATION_STATUSES.includes(d.status)).length;
+}
+
+/** One page of onboarded or dismissed applications, newest first. */
+export async function pageArchivedPartnerApplications(
+  cursor: string | null,
+  deps: InquiriesServiceDeps = {},
+): Promise<{ items: PartnerApplicationDto[]; nextCursor: string | null }> {
+  const store = deps.store ?? createMongoInquiriesStore();
+  const rows = await store.listPartnerApplications({ scope: "archived", cursor, limit: DEFAULT_PAGE_SIZE });
+  const page = pageInMemory(
+    rows.filter((d) => !OPEN_APPLICATION_STATUSES.includes(d.status)),
+    cursor,
+    DEFAULT_PAGE_SIZE,
+    (d) => d.createdAt,
+  );
+  return { items: page.items.map(toPartnerApplicationDto), nextCursor: page.nextCursor };
 }
 
 export async function updatePartnerApplicationStatus(

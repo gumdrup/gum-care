@@ -185,11 +185,16 @@ export const SETTING_SCHEMAS = {
     .int("Store discovery radius must be a whole number of km.")
     .min(1, "Store discovery radius must be at least 1 km.")
     .max(200, "Store discovery radius cannot exceed 200 km."),
+  deliveryOnlyDiscoveryRadiusKm: z
+    .number()
+    .int("Delivery-only discovery radius must be a whole number of km.")
+    .min(1, "Delivery-only discovery radius must be at least 1 km.")
+    .max(200, "Delivery-only discovery radius cannot exceed 200 km."),
   giftingCutoffDaysBeforePeriod: z
     .number()
-    .int("Gifting cutoff before cycle must be a whole number of days.")
-    .min(0, "Gifting cutoff before cycle cannot be negative.")
-    .max(14, "Gifting cutoff before cycle cannot exceed 14 days."),
+    .int("Gifting cutoff before restock day must be a whole number of days.")
+    .min(0, "Gifting cutoff before restock day cannot be negative.")
+    .max(14, "Gifting cutoff before restock day cannot exceed 14 days."),
   itemsPerBasket: z
     .number()
     .int("Items per basket must be a whole number.")
@@ -211,16 +216,6 @@ export const SETTING_SCHEMAS = {
     .min(1, "Items per list must be at least 1.")
     .max(50, "Items per list cannot exceed 50."),
   holdDurations: holdDurationsSchema,
-  giftingCutoffDaysBeforeShip: z
-    .number()
-    .int("Gifting cutoff must be a whole number of days.")
-    .min(1, "Gifting cutoff must be at least 1 day.")
-    .max(30, "Gifting cutoff cannot exceed 30 days."),
-  shipDateDaysBeforePeriod: z
-    .number()
-    .int("Ship date lead time must be a whole number of days.")
-    .min(1, "Ship date lead time must be at least 1 day.")
-    .max(14, "Ship date lead time cannot exceed 14 days."),
   reminderLeadTimeDays: z
     .number()
     .int("Reminder lead time must be a whole number of days.")
@@ -284,6 +279,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   riderFareAdjustmentCapKobo: 200_000, // ₦2,000 max receipt-backed top-up (0 = disabled)
   defaultStoreProductSlots: 50,
   storeDiscoveryRadiusKm: 5,
+  deliveryOnlyDiscoveryRadiusKm: 5,
   giftingCutoffDaysBeforePeriod: 2,
   itemsPerBasket: 20,
   basketsPerCycle: 1,
@@ -293,8 +289,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     initialMinutes: 10,
     paymentExtensionMinutes: 15,
   },
-  giftingCutoffDaysBeforeShip: 1,
-  shipDateDaysBeforePeriod: 1,
   reminderLeadTimeDays: 5,
   defaultAdminCommission: {
     mode: "flat",
@@ -479,12 +473,19 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     description:
       "Maximum distance in kilometres used to show nearby partner stores during onboarding and basket setup.",
   },
+  deliveryOnlyDiscoveryRadiusKm: {
+    key: "deliveryOnlyDiscoveryRadiusKm",
+    label: "Delivery-only discovery radius (km)",
+    appliesTo: "Nearby partner store search (delivery-only stores)",
+    description:
+      "Maximum distance in kilometres for showing stores that do not accept walk-ins. A larger radius means higher delivery costs for her.",
+  },
   giftingCutoffDaysBeforePeriod: {
     key: "giftingCutoffDaysBeforePeriod",
-    label: "Gifting cutoff before cycle (days)",
-    appliesTo: "Cycle schedule calculation",
+    label: "Gifting cutoff before restock day (days)",
+    appliesTo: "Restock schedule calculation",
     description:
-      "Days before predicted period start when gifting closes for the current cycle and rolls to the next.",
+      "Days before her restock day when gifting closes for the current cycle and rolls to the next.",
   },
   itemsPerBasket: {
     key: "itemsPerBasket",
@@ -517,20 +518,6 @@ export const SETTING_METADATA: Record<SettingKey, SettingMetadata> = {
     appliesTo: "New holds",
     description:
       "Minutes an item is held in a giver's cart, and the extended hold once payment starts.",
-  },
-  giftingCutoffDaysBeforeShip: {
-    key: "giftingCutoffDaysBeforeShip",
-    label: "Gifting cutoff before ship date",
-    appliesTo: "Next cycle calculation",
-    description:
-      "Days before ship date when gifting closes for the current package.",
-  },
-  shipDateDaysBeforePeriod: {
-    key: "shipDateDaysBeforePeriod",
-    label: "Ship date before predicted period",
-    appliesTo: "Next cycle calculation",
-    description:
-      "Days before predicted period start used to schedule the ship date.",
   },
   reminderLeadTimeDays: {
     key: "reminderLeadTimeDays",

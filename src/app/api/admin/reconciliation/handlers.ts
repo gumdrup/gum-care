@@ -9,7 +9,7 @@ import {
   type AdminPendingRiderAdjustmentDto,
 } from "@/lib/personal-shopper/service";
 import { listTillSpendsNeedingSupport, type TillSpendSupportItemDto } from "@/lib/personal-shopper/till-spend";
-import { listStoreReconciliation, type StoreReconciliationDto } from "@/lib/reconciliation/service";
+import { listStoreReconciliation, pageStorePayments, type StoreReconciliationDto } from "@/lib/reconciliation/service";
 
 /**
  * Read-only reconciliation for the control app (stores are paid at payment, so
@@ -49,9 +49,18 @@ function errorResponse(error: unknown, fallback: string): NextResponse {
   return NextResponse.json({ error: fallback }, { status: 500 });
 }
 
-export async function handleGetReconciliation(deps: ReconciliationHandlerDeps = {}): Promise<NextResponse> {
+export async function handleGetReconciliation(
+  deps: ReconciliationHandlerDeps = {},
+  request?: Request,
+): Promise<NextResponse> {
   try {
     await requireActor({ allowedRoles: ["root"] }, deps.guard);
+    // `?storeId=&cursor=`: the next page of one store's payments.
+    const params = request ? new URL(request.url).searchParams : null;
+    const storeId = params?.get("storeId")?.trim();
+    if (storeId) {
+      return NextResponse.json(await pageStorePayments(storeId, params?.get("cursor") ?? null), { headers: noStore });
+    }
     return NextResponse.json(await (deps.load ?? loadReconciliationView)(), { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not load reconciliation right now.");

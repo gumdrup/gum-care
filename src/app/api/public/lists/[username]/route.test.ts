@@ -11,7 +11,7 @@ import { handleGetPublicList } from "./handlers";
 function createPublicFixture(moderationStatus: "approved" | "pending" | "rejected") {
   const secretAddress = "42 Secret Maitama Close";
   const secretPhone = "+2348099998888";
-  const secretPeriodDate = "2026-11-01";
+  const secretRestockDate = "2026-11-29";
 
   const profile: RecipientProfileDocument = {
     userId: "u-ada",
@@ -22,8 +22,7 @@ function createPublicFixture(moderationStatus: "approved" | "pending" | "rejecte
     username: "ada.care",
     usernameNormalized: "ada.care",
     usernameChangedAt: new Date("2026-11-01T00:00:00Z"),
-    lastPeriodStartDate: secretPeriodDate,
-    cycleLengthDays: 28,
+    restockDate: secretRestockDate,
     city: "Abuja",
     citySlug: "abuja",
     zone: "Maitama",
@@ -104,7 +103,7 @@ function createPublicFixture(moderationStatus: "approved" | "pending" | "rejecte
     },
   };
 
-  return { deps, secretAddress, secretPhone, secretPeriodDate };
+  return { deps, secretAddress, secretPhone, secretRestockDate };
 }
 
 function collectAllKeys(value: unknown, keys: string[] = []): string[] {
@@ -121,7 +120,7 @@ function collectAllKeys(value: unknown, keys: string[] = []): string[] {
 
 describe("public list API privacy and header image moderation checks", () => {
   it("never exposes address, cycle dates, period terms, or phone numbers in public responses", async () => {
-    const { deps, secretAddress, secretPhone, secretPeriodDate } =
+    const { deps, secretAddress, secretPhone, secretRestockDate } =
       createPublicFixture("approved");
 
     const response = await handleGetPublicList("ada.care", deps);
@@ -152,7 +151,7 @@ describe("public list API privacy and header image moderation checks", () => {
     // Forbidden private values must never appear anywhere in the serialized body
     expect(serialized).not.toContain(secretAddress);
     expect(serialized).not.toContain(secretPhone);
-    expect(serialized).not.toContain(secretPeriodDate);
+    expect(serialized).not.toContain(secretRestockDate);
     expect(serialized.toLowerCase()).not.toContain("period");
 
     // Approved public fields ARE present

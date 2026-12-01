@@ -141,7 +141,7 @@ export function WhatsAppVerifyCard({
           </h2>
           <p className={styles.hint}>
             {profile.whatsappConfirmed
-              ? "Used for cycle-ready alerts and store delivery coordination."
+              ? "Used for restock-ready alerts and store delivery coordination."
               : "Confirm your WhatsApp number (or opt out) to activate your public link."}
           </p>
         </div>
@@ -296,7 +296,7 @@ export function WhatsAppVerifyCard({
               <span>
                 <strong>I don&apos;t have WhatsApp</strong>
                 <span className={styles.reminderSub}>
-                  Send cycle-ready and delivery alerts to my email only.
+                  Send restock-ready and delivery alerts to my email only.
                 </span>
               </span>
             </label>

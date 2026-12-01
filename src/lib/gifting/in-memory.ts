@@ -251,6 +251,12 @@ export function createMemoryGiftStore(seed: Partial<MemoryGiftDb> = {}): { store
         db.refundDues.push({ ...due, _id: new ObjectId() });
       }
     },
+    async countRefundDues() {
+      return {
+        due: db.refundDues.filter((d) => d.status === "due").length,
+        refunded: db.refundDues.filter((d) => d.status === "refunded").length,
+      };
+    },
     async listRefundDues(status) {
       return db.refundDues.filter((d) => (status ? d.status === status : true)).map((d) => ({ ...d }));
     },

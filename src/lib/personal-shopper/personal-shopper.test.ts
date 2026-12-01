@@ -93,8 +93,7 @@ function fixture() {
     username: "zara",
     usernameNormalized: "zara",
     usernameChangedAt: null,
-    lastPeriodStartDate: "2026-11-01",
-    cycleLengthDays: 28,
+    restockDate: "2026-11-29",
     city: "Abuja",
     citySlug: "abuja",
     zone: "Maitama",
@@ -322,7 +321,7 @@ describe("Personal Shopper pricing and eligibility", () => {
     });
   });
 
-  it("is unavailable without a store, a location, delivery, or within range", () => {
+  it("is unavailable without a store, a location, her shopper switch, or within range", () => {
     const store = buildActiveStore(STORE);
     const around = { lat: 9.1125, lng: STORE.lng };
     expect(
@@ -344,11 +343,21 @@ describe("Personal Shopper pricing and eligibility", () => {
     expect(
       quoteListDelivery({
         settings: DEFAULT_SETTINGS,
-        store: { ...store, offersDelivery: false },
+        store,
+        recipientLocation: around,
+        listTotalKobo: 1,
+        allowShopper: false,
+      }).reason,
+    ).toBe("shopper_off");
+    // Every store handles deliveries now: a delivery-only store still quotes.
+    expect(
+      quoteListDelivery({
+        settings: DEFAULT_SETTINGS,
+        store: { ...store, acceptsWalkIns: false },
         recipientLocation: around,
         listTotalKobo: 1,
       }).reason,
-    ).toBe("store_no_delivery");
+    ).toBe("eligible");
     expect(
       quoteListDelivery({
         settings: DEFAULT_SETTINGS,
@@ -416,9 +425,7 @@ describe("Personal Shopper partner workflow", () => {
     const f = fixture();
     const order = await f.paidOrder();
     expect(order.status).toBe("awaiting_recipient");
-    expect(await listPartnerDeliveriesForStore(f.storeId, f.deps)).toHaveLength(
-      0,
-    );
+    expect((await listPartnerDeliveriesForStore(f.storeId, f.deps)).deliveries).toHaveLength(0);
 
     const orderId = order._id!.toHexString();
     const dispatched = await initiatePersonalShopperDispatch(
@@ -436,7 +443,7 @@ describe("Personal Shopper partner workflow", () => {
     // Store earns 75% concierge + 100% delivery.
     expect(poll.unclaimedOrders[0]!.storeShareKobo).toBe(75_000 + 300_000);
 
-    const before = await listPartnerDeliveriesForStore(f.storeId, f.deps);
+    const before = (await listPartnerDeliveriesForStore(f.storeId, f.deps)).deliveries;
     expect(before[0]?.recipientPhone).toBeNull();
     expect(before[0]?.deliveryAddress).toBeNull();
 

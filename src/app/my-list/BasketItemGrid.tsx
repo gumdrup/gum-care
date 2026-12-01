@@ -78,7 +78,7 @@ export function BasketItemGrid({
     if (productId in selectedMap) {
       if (lockedSet.has(productId)) {
         onLimitError(
-          "This item is already paid for in your current cycle and unlocks next cycle.",
+          "This item is already covered for this restock and unlocks on your next restock.",
         );
         return;
       }
@@ -99,7 +99,7 @@ export function BasketItemGrid({
     if (alreadySelected && selectedMap[productId] === brandId) {
       if (lockedSet.has(productId)) {
         onLimitError(
-          "This item is already paid for in your current cycle and unlocks next cycle.",
+          "This item is already covered for this restock and unlocks on your next restock.",
         );
         return;
       }
@@ -119,7 +119,7 @@ export function BasketItemGrid({
     if (!(productId in selectedMap)) return;
     if (lockedSet.has(productId)) {
       onLimitError(
-        "This item is already paid for in your current cycle and unlocks next cycle.",
+        "This item is already covered for this restock and unlocks on your next restock.",
       );
       return;
     }
@@ -194,7 +194,7 @@ export function BasketItemGrid({
     if (!onQuantityChange || !(productId in selectedMap)) return;
     if (lockedSet.has(productId)) {
       onLimitError(
-        "This item is already paid for in your current cycle and its quantity unlocks next cycle.",
+        "This item is already covered for this restock and its quantity unlocks on your next restock.",
       );
       return;
     }
@@ -270,12 +270,12 @@ export function BasketItemGrid({
                         )}
                         {isLockedPaid && (
                           <span className={styles.lockedPill}>
-                            Paid · Locked this cycle
+                            Covered · Locked until next restock
                           </span>
                         )}
                         {isRolloverCovered && (
                           <span className={styles.rolloverPill}>
-                            Covered from last cycle
+                            Covered from last restock
                           </span>
                         )}
                       </div>
@@ -285,7 +285,7 @@ export function BasketItemGrid({
                     )}
                     <span className={styles.productState}>
                       {isLockedPaid
-                        ? "Locked until next cycle"
+                        ? "Locked until next restock"
                         : isRolloverCovered
                           ? "In your basket · Tap to swap"
                           : isSelected
@@ -374,14 +374,14 @@ export function BasketItemGrid({
                   )}
                   {isLockedPaid && (
                     <span className={styles.lockedPill}>
-                      Paid · Locked this cycle
+                      Covered · Locked until next restock
                     </span>
                   )}
                 </div>
                 {isRolloverCovered && (
                   <div className={styles.productMetaRow}>
                     <span className={styles.rolloverPill}>
-                      Covered from last cycle
+                      Covered from last restock
                     </span>
                   </div>
                 )}

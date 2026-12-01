@@ -84,8 +84,7 @@ function createTestDeps() {
         username: existing?.username ?? null,
         usernameNormalized: existing?.usernameNormalized ?? null,
         usernameChangedAt: existing?.usernameChangedAt ?? null,
-        lastPeriodStartDate: existing?.lastPeriodStartDate ?? null,
-        cycleLengthDays: existing?.cycleLengthDays ?? null,
+        restockDate: existing?.restockDate ?? null,
         city: existing?.city ?? null,
         citySlug: existing?.citySlug ?? null,
         zone: existing?.zone ?? null,
@@ -250,7 +249,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
 
     await saveAccountDetails("u1", { name: "Ngozi", phone: "+2348031234567" }, deps);
     await claimOrChangeUsername("u1", "ngozi.care", deps);
-    await saveCycleDetails("u1", { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 }, deps);
+    await saveCycleDetails("u1", { restockDate: "2026-11-29" }, deps);
 
     const cityResult = await saveCityAndAddress("u1", "ngozi@example.com", { city: "Enugu" }, deps);
     expect(cityResult).toEqual({
@@ -270,7 +269,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
 
     await saveAccountDetails("u1", { name: "Ada", phone: "+2348031234567" }, deps);
     await claimOrChangeUsername("u1", "ada.abuja", deps);
-    await saveCycleDetails("u1", { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 }, deps);
+    await saveCycleDetails("u1", { restockDate: "2026-11-29" }, deps);
 
     const open = await saveCityAndAddress(
       "u1",
@@ -315,7 +314,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     await claimOrChangeUsername("u2", "zara.abuja", deps);
     await saveCycleDetails(
       "u2",
-      { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 },
+      { restockDate: "2026-11-29" },
       deps,
     );
     await saveCityAndAddress(
@@ -389,7 +388,7 @@ describe("Phase 2 profile, waitlist, username, and city-gated list flows", () =>
     await claimOrChangeUsername("u3", "bola.care", deps);
     await saveCycleDetails(
       "u3",
-      { lastPeriodStartDate: "2026-11-01", cycleLengthDays: 28 },
+      { restockDate: "2026-11-29" },
       deps,
     );
     await saveCityAndAddress(

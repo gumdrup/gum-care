@@ -12,7 +12,16 @@ export async function POST(request: Request): Promise<NextResponse> {
       rawCodeOrQr?: string;
       storeId?: string;
     };
-    await requirePartnerStoreStaff(body.storeId);
+    const staff = await requirePartnerStoreStaff(body.storeId);
+    if (!staff.activeStore.acceptsWalkIns) {
+      return NextResponse.json(
+        {
+          error: "This store is delivery only, so it cannot redeem at the counter.",
+          code: "DELIVERY_ONLY_STORE",
+        },
+        { status: 409 },
+      );
+    }
     const result = await lookupPassForCashier(body.rawCodeOrQr ?? "");
     return NextResponse.json(result);
   } catch (error) {

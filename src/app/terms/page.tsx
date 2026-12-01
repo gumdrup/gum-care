@@ -24,8 +24,8 @@ export default async function TermsPage() {
           Terms of <em>Use</em>
         </>
       }
-      lead="Plain-language terms for using Gumdrup to curate care baskets, gift Care Credits, redeem with Care Pass, or book optional Personal Shopper & Delivery."
-      meta="Last updated: November 28, 2026 · Operated by Heracules Design & Tech Ltd"
+      lead="Plain-language terms for using Gumdrup to build monthly baskets, gift Care Credits, redeem with Care Pass, or use Personal Shopper delivery."
+      meta="Last updated: December 1, 2026 · Operated by Heracules Design & Tech Ltd"
     >
       <article className={styles.proseCard}>
         <section className={styles.proseSection}>
@@ -82,34 +82,46 @@ export default async function TermsPage() {
 
         <section className={styles.proseSection}>
           <h2 className={styles.sectionHeading}>
-            3. How Care Baskets &amp; Care Credits work
+            3. How Baskets &amp; Care Credits work
           </h2>
           <ul className={styles.proseList}>
             <li>
-              <strong>100% Care Credits conversion:</strong> When a loved one—or
-              the recipient herself via <em>Set aside for myself</em>—funds
-              items on a Gumdrup care basket, 100% of the item subtotal converts
-              into the recipient&apos;s <strong>Gumdrup Care Credits</strong>.
+              <strong>Store-bound Care Credits:</strong> Each basket on a
+              recipient&apos;s list is tied to one Partner Store. When a friend
+              or family member—or the recipient herself via{" "}
+              <em>Set aside for myself</em>—covers items on a basket, 100% of
+              the item subtotal becomes <strong>Gumdrup Care Credits</strong>{" "}
+              held at that Partner Store, and payment is settled to that
+              store&apos;s bank account by our payment partner.
             </li>
             <li>
               <strong>Not a bank account or cash wallet:</strong> Care Credits
-              are closed-loop store-redemption credits usable exclusively at
-              participating Gumdrup Partner Stores. They cannot be withdrawn as
-              cash, transferred to third-party accounts, or exchanged for money.
+              are store-bound, closed-loop credits usable only at the Partner
+              Store that holds them. They cannot be moved between stores,
+              withdrawn as cash, transferred to third-party accounts, or
+              exchanged for money.
             </li>
             <li>
-              <strong>Automatic cycle rollover:</strong> Unused Care Credits
-              never vanish at the end of a cycle—they roll over automatically
-              into the recipient&apos;s next cycle so she can redeem them
-              whenever she is ready.
+              <strong>Automatic rollover:</strong> Unused Care Credits never
+              vanish at the end of a restock window—they roll over automatically
+              into the recipient&apos;s next restock at the same Partner Store.
             </li>
             <li>
-              <strong>Brand &amp; counter flexibility:</strong> If a chosen
-              brand or product is temporarily out of stock at a Partner Store,
-              the recipient may freely use her Care Credits toward an available
-              brand or self-care product in-store. If her basket is only
-              partially funded, she may redeem her available credits and pay any
-              remaining till balance directly to the store.
+              <strong>In-store redemption &amp; Personal Shopper:</strong> At
+              walk-in Partner Stores, the recipient may redeem Care Credits at
+              the counter using her Care Pass QR code and single-use 4-digit
+              PIN, or use Personal Shopper delivery where enabled on that
+              basket. At delivery-only Partner Stores, Care Credits are redeemed
+              through Personal Shopper delivery, and the recipient reviews and
+              approves the store&apos;s till total and receipt in the Gumdrup
+              app.
+            </li>
+            <li>
+              <strong>Shelf flexibility:</strong> If a chosen product is out of
+              stock or cannot be sourced, the recipient may swap it in her
+              basket or spend her Care Credits on anything else that Partner
+              Store carries. If her till total exceeds her available Care
+              Credits, she pays any remaining balance directly to the store.
             </li>
             <li>
               <strong>No subscriptions or auto-billing:</strong> Gumdrup never
@@ -122,11 +134,11 @@ export default async function TermsPage() {
 
         <section className={styles.proseSection}>
           <h2 className={styles.sectionHeading}>
-            4. Service fees &amp; optional Personal Shopper
+            4. Service fees &amp; Personal Shopper delivery
           </h2>
           <p className={styles.prose}>
-            To keep partner store commission at 0% and charge ₦0 for packaging
-            or standard in-store pickup, payers currently pay a transparent{" "}
+            To keep Partner Store commission at 0% so 100% of the item price
+            goes toward Care Credits, payers pay a transparent{" "}
             <strong>
               {settings.serviceFeePercent}% service charge (minimum{" "}
               {formatKobo(settings.serviceFeeMinKobo)})
@@ -134,8 +146,8 @@ export default async function TermsPage() {
             displayed clearly before payment.
           </p>
           <p className={styles.prose}>
-            For baskets curated from a single Partner Store, a giver or
-            recipient may optionally add{" "}
+            On eligible baskets (and required for delivery-only stores), a giver
+            or recipient may add{" "}
             <strong>
               Personal Shopper &amp; Delivery (currently{" "}
               {settings.personalShopperConciergePercent}% concierge fee,{" "}
@@ -143,11 +155,11 @@ export default async function TermsPage() {
               {settings.personalShopperConciergeMaxKobo > 0
                 ? `–${formatKobo(settings.personalShopperConciergeMaxKobo)}`
                 : "+"}
-              , plus distance-based doorstep delivery)
+              , plus distance-based delivery)
             </strong>{" "}
             so an authorized concierge at that store shops the basket and
-            delivers it to her door. Both lines are always displayed
-            transparently at checkout and locked for that order once paid.
+            delivers it to her door. All amounts are displayed clearly at
+            checkout before payment.
           </p>
         </section>
 
@@ -156,13 +168,13 @@ export default async function TermsPage() {
             5. Partner Stores &amp; third-party products
           </h2>
           <p className={styles.prose}>
-            Partner pharmacies and retail stores on Gumdrup are independent
-            merchants responsible for product authenticity, regulatory
-            compliance (including NAFDAC approvals where applicable), stock
-            availability, shelf pricing, and in-store fulfilment. Gumdrup acts
-            as a technology platform facilitating Care Credits gifting and
-            settlement and is not the manufacturer or retail seller of store
-            goods.
+            Partner beauty stores and retail merchants on Gumdrup are
+            independent businesses responsible for product authenticity,
+            regulatory compliance (including NAFDAC approvals where applicable),
+            stock availability, shelf pricing, and fulfilment. Gumdrup acts as a
+            technology platform facilitating Care Credits gifting and payment
+            routing through our payment partner, and is not the manufacturer or
+            retail seller of store goods.
           </p>
         </section>
 

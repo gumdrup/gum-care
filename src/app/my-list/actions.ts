@@ -8,6 +8,7 @@ import {
   deleteBasket,
   moveBasket,
   setBasketClosed,
+  setBasketShopper,
   setBasketStore,
   updateBasket,
   type SetBasketStoreResult,
@@ -51,9 +52,9 @@ export async function claimUsernameAction(username: string) {
 }
 
 export async function saveCycleAction(input: {
-  lastPeriodStartDate: string;
-  cycleLengthDays: number;
+  restockDate: string;
   restockIntervalCycles?: 1 | 2;
+  monthlyGoalKobo?: number | null;
 }) {
   return runSaveCycleAction(input);
 }
@@ -105,6 +106,14 @@ export async function updateBasketAction(input: { basketId: string; name?: strin
 /** Picks or changes a basket's store (warns before dropping items the new store does not stock). */
 export async function setBasketStoreAction(input: { basketId: string; storeId: string; confirmDropUnstocked?: boolean }) {
   return basketAction<SetBasketStoreResult>((userId) => setBasketStore(userId, input), "Could not change the store right now.");
+}
+
+/** Her "Allow a personal shopper" switch for one basket. */
+export async function setBasketShopperAction(input: { basketId: string; allowShopper: boolean }) {
+  return basketAction(async (userId) => {
+    const actor = await requireActor();
+    await setBasketShopper(userId, input, actor.email);
+  }, "Could not update the personal shopper setting right now.");
 }
 
 export async function moveBasketAction(input: { basketId: string; direction: "up" | "down" }) {

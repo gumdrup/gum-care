@@ -45,7 +45,8 @@ export function groupStoreProducts(
     groups.push({
       id: store.id,
       displayName: store.displayName,
-      area: store.area,
+      // A delivery-only store's address is never shown; label it before she picks it.
+      area: store.acceptsWalkIns === false ? "Delivery only" : store.area,
       city: store.city,
       distanceKm: store.distanceKm,
       items,

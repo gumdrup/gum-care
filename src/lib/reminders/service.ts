@@ -81,8 +81,7 @@ export function createMongoReminderStore(): ReminderStore {
       return recipientProfiles
         .find({
           citySlug: { $type: "string" },
-          lastPeriodStartDate: { $type: "string" },
-          cycleLengthDays: { $gt: 0 },
+          restockDate: { $type: "string" },
           waitlistedCity: null,
         })
         .toArray();
@@ -305,8 +304,7 @@ export async function processDueReminders(
       city: string;
       citySlug: string;
       zone: string;
-      lastPeriodStartDate: string;
-      cycleLengthDays: number;
+      restockDate: string;
     };
 
     const fundingMode = effectiveBasketFundingMode(profile);
@@ -341,7 +339,7 @@ export async function processDueReminders(
 
     const pkg = await store.upsertPackage({
       userId: profile.userId,
-      cycleStartDate: schedule.predictedPeriodStart,
+      cycleStartDate: schedule.restockDate,
       shipDate: schedule.shipDate,
       giftingCutoffDate: schedule.giftingCutoffDate,
       city: readyProfile.city,
@@ -373,7 +371,7 @@ export async function processDueReminders(
         store.listActiveGiverConsents(profile.userId),
       ]);
       const pastCycleDates = ownerPackages
-        .filter((p) => p.cycleStartDate < schedule.predictedPeriodStart)
+        .filter((p) => p.cycleStartDate < schedule.restockDate)
         .map((p) => p.cycleStartDate);
       const cycleEvents = buildCycleEvents(ownerPackages, ownerOrders);
 

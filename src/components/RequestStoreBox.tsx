@@ -38,7 +38,7 @@ export function RequestStoreBox({
     if (!selectedStore) {
       setFeedback({
         kind: "err",
-        text: "Search and select the pharmacy or supermarket from the suggestions first.",
+        text: "Search and select the beauty store from the suggestions first.",
       });
       return;
     }
@@ -86,8 +86,8 @@ export function RequestStoreBox({
   }
 
   const toggleLabel = hasNearbyStores
-    ? "Prefer another pharmacy or supermarket? Request a store"
-    : "Don't see your favourite store nearby? Request a store";
+    ? "Prefer another beauty store? Request a store"
+    : "Don't see your favourite beauty store nearby? Request a store";
 
   return (
     <div className={styles.wrap}>
@@ -133,12 +133,12 @@ export function RequestStoreBox({
             <h3 className={styles.title}>
               {hasNearbyStores
                 ? "Tell us where else you'd rather shop"
-                : "Tell us your go-to pharmacy or supermarket"}
+                : "Tell us your go-to beauty store"}
             </h3>
             <p className={styles.desc}>
               {hasNearbyStores
-                ? "Search and pick the exact pharmacy or supermarket branch so we can tally requests accurately and prioritise partnering with them."
-                : "Search and pick your go-to pharmacy or supermarket branch. Every request helps us decide which stores to partner with first."}
+                ? "Search and pick the exact beauty store branch so we can tally requests accurately and prioritise partnering with them."
+                : "Search and pick your go-to beauty store branch. Every request helps us decide which beauty stores to partner with first."}
             </p>
           </div>
 
@@ -146,8 +146,8 @@ export function RequestStoreBox({
             mode="store"
             biasLat={lat}
             biasLng={lng}
-            label="Search pharmacy or supermarket"
-            placeholder="e.g. H-Medix Wuse II, HealthPlus Lekki, Ebeano..."
+            label="Search beauty store"
+            placeholder="Search a beauty store and area..."
             value={selectedStore}
             onSelect={(place) => {
               setSelectedStore(place);

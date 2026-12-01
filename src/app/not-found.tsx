@@ -25,7 +25,7 @@ export default function NotFound() {
           <div className={styles.illustrationWrap}>
             <Image
               src="/images/not-found-box.webp"
-              alt="An illustration of a torn Gumdrup care box with a loose pink ribbon and cozy care items peeking out"
+              alt="An illustration of an open Gumdrup basket with a loose pink ribbon and care essentials peeking out"
               width={880}
               height={660}
               priority
@@ -37,7 +37,7 @@ export default function NotFound() {
           <span className={styles.eyebrow}>404 · Page not found</span>
 
           <h1 id="not-found-heading" className={styles.title}>
-            Oops — this care box got lost on the way.
+            This basket link could not be found.
           </h1>
 
           <p className={styles.copy}>

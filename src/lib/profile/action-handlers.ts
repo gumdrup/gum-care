@@ -88,9 +88,9 @@ export async function runClaimUsernameAction(
 
 export async function runSaveCycleAction(
   input: {
-    lastPeriodStartDate: string;
-    cycleLengthDays: number;
+    restockDate: string;
     restockIntervalCycles?: 1 | 2;
+    monthlyGoalKobo?: number | null;
   },
   deps: { auth?: AuthGuardDeps; profile?: ProfileServiceDeps } = {},
 ): Promise<OwnerActionResult> {
@@ -178,9 +178,9 @@ export interface OnboardingDraftPayload {
   landmark?: string;
   deliveryNote?: string;
   location?: RecipientLocationRecord | null;
-  lastPeriodStartDate: string;
-  cycleLengthDays: number;
+  restockDate: string;
   restockIntervalCycles?: 1 | 2;
+  monthlyGoalKobo?: number | null;
   productIds: string[];
   wishlistItems?: Array<{
     productId: string;
@@ -213,9 +213,9 @@ export async function runCompleteOnboardingAction(
     await saveCycleDetails(
       actor.userId,
       {
-        lastPeriodStartDate: draft.lastPeriodStartDate,
-        cycleLengthDays: draft.cycleLengthDays,
+        restockDate: draft.restockDate,
         restockIntervalCycles: draft.restockIntervalCycles,
+        monthlyGoalKobo: draft.monthlyGoalKobo ?? null,
       },
       deps.profile,
     );

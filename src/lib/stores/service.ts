@@ -54,6 +54,11 @@ export function isStoreSelectable(
   return doc.status === "active" && doc.subaccountStatus === "verified" && Boolean(doc.subaccountCode);
 }
 
+/** The store's walk-in switch. Missing means on (stores from before the switch took walk-ins). */
+export function storeAcceptsWalkIns(doc: Pick<PartnerStoreDocument, "acceptsWalkIns"> | null | undefined): boolean {
+  return doc?.acceptsWalkIns !== false;
+}
+
 const IGNORED_NAME_WORDS = new Set(["ltd", "limited"]);
 
 /** Lowercase, drop punctuation and the words "Ltd"/"Limited", collapse spaces. */
@@ -128,9 +133,18 @@ export interface PartnerStoreAdminDto {
   offersDelivery: boolean;
   maxDeliveryRadiusKm: number | null;
   effectiveDeliveryRadiusKm: number;
+  /** The store's walk-in switch. Off = delivery only. */
+  acceptsWalkIns: boolean;
+  /** When the store confirmed it handles deliveries (required before activation). */
+  deliveryConfirmedAt: string | null;
   active: boolean;
 }
 
+/**
+ * A store as she sees it in search. A delivery-only store's address is private: its
+ * `area`, `formattedAddress`, `lat` and `lng` are blanked here (the address is only
+ * used on the server to price delivery).
+ */
 export interface NearbyPartnerStoreDto {
   id: string;
   slug: string;
@@ -141,11 +155,13 @@ export interface NearbyPartnerStoreDto {
   citySlug: string;
   area: string;
   formattedAddress: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   distanceKm: number;
   offersDelivery?: boolean;
   effectiveDeliveryRadiusKm?: number;
+  /** False for a delivery-only store: show the "Delivery only" label before she picks it. */
+  acceptsWalkIns: boolean;
 }
 
 export interface GroupedStoreRequestDto {
@@ -223,9 +239,11 @@ function serializeStoreAdmin(
     bankLast4: doc.bankLast4,
     maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
     effectiveSlotLimit: doc.maxProductSlotsOverride ?? defaultSlots,
-    offersDelivery: doc.offersDelivery !== false,
+    offersDelivery: true,
     maxDeliveryRadiusKm,
     effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
+    acceptsWalkIns: storeAcceptsWalkIns(doc),
+    deliveryConfirmedAt: doc.deliveryConfirmedAt ? doc.deliveryConfirmedAt.toISOString() : null,
     active: doc.active,
   };
 }
@@ -391,6 +409,8 @@ export interface PartnerStoreServiceDeps {
   /** WhatsApp verification code delivery (tests stub these). */
   whatsapp?: WhatsAppSender;
   generateCode?: () => string;
+  /** Open baskets at this store with the personal shopper switch off (tests stub this). */
+  countShopperOffBaskets?: (storeId: string) => Promise<number>;
 }
 
 function repoOf(deps: PartnerStoreServiceDeps): PartnerStoreRepository {
@@ -496,6 +516,8 @@ export async function inviteStore(
     maxProductSlotsOverride: null,
     offersDelivery: true,
     maxDeliveryRadiusKm: null,
+    acceptsWalkIns: true,
+    deliveryConfirmedAt: null,
     status: "invited",
     active: false,
     subaccountCode: null,
@@ -550,7 +572,8 @@ export const updateStoreConfigSchema = z.object({
     .max(200, "Slot override cannot exceed 200.")
     .nullable()
     .optional(),
-  offersDelivery: z.boolean().default(true),
+  /** Ignored: every store handles deliveries. Accepted so older Control builds still save. */
+  offersDelivery: z.boolean().optional(),
   maxDeliveryRadiusKm: z
     .number()
     .finite("Delivery radius must be a number.")
@@ -573,7 +596,6 @@ export async function updateStoreConfig(
     branchName: parsed.branchName,
     staffEmails,
     maxProductSlotsOverride: parsed.maxProductSlotsOverride ?? null,
-    offersDelivery: parsed.offersDelivery,
     maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
     updatedAt: clock(deps),
   });
@@ -654,6 +676,12 @@ export const completeStoreSetupSchema = z.object({
   /** The store saw the resolved account name and confirmed it is theirs. */
   confirmedAccountName: z.literal(true, {
     errorMap: () => ({ message: "Confirm the account name before saving." }),
+  }),
+  /** "We accept walk-ins": the store's choice, on by default. */
+  acceptsWalkIns: z.boolean().default(true),
+  /** "We can handle deliveries": every store must confirm this. */
+  confirmedDeliveries: z.literal(true, {
+    errorMap: () => ({ message: "Confirm that your store can handle deliveries. Every Gumdrup store delivers." }),
   }),
 });
 
@@ -742,6 +770,8 @@ export async function completeStoreSetup(
     ...addressPatch(parsed.address),
     phone: parsed.phone,
     whatsappPhone: parsed.whatsappPhone,
+    acceptsWalkIns: parsed.acceptsWalkIns,
+    deliveryConfirmedAt: existing.deliveryConfirmedAt ?? now,
     bankDetailsEncrypted: bank.encrypted.ciphertext,
     bankCode: parsed.bank.bankCode,
     bankName: bank.encrypted.bankName,
@@ -768,10 +798,113 @@ export async function completeStoreSetup(
       bankLast4: bank.encrypted.last4,
       resolvedAccountName: bank.accountName,
       nameMatch: bank.nameMatch,
+      acceptsWalkIns: parsed.acceptsWalkIns,
     },
     createdAt: now,
   });
+  if (storeAcceptsWalkIns(existing) !== parsed.acceptsWalkIns) {
+    await writeAuditLog(auditOf(deps), {
+      action: "store.walk_ins_changed",
+      entityType: "store",
+      entityId: storeId,
+      actorEmail,
+      details: { from: storeAcceptsWalkIns(existing), to: parsed.acceptsWalkIns, during: "setup" },
+      createdAt: now,
+    });
+  }
+  if (!existing.deliveryConfirmedAt) {
+    await writeAuditLog(auditOf(deps), {
+      action: "store.deliveries_confirmed",
+      entityType: "store",
+      entityId: storeId,
+      actorEmail,
+      createdAt: now,
+    });
+  }
 
+  return toAdminDto(updated ?? existing, deps);
+}
+
+// ---------------------------------------------------------------------------
+// Walk-ins and deliveries (store options)
+// ---------------------------------------------------------------------------
+
+async function countShopperOffBasketsAt(storeId: string, deps: PartnerStoreServiceDeps): Promise<number> {
+  if (deps.countShopperOffBaskets) return deps.countShopperOffBaskets(storeId);
+  const db = await getDb();
+  return getCollections(db).baskets.countDocuments({ storeId, status: { $ne: "closed" }, allowShopper: false });
+}
+
+export const setWalkInsSchema = z.object({
+  acceptsWalkIns: z.boolean(),
+  /** Root only: turns walk-ins off even though some baskets would have no way to redeem. */
+  overrideNote: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Changes the store's walk-in switch (the store itself, or Root for support).
+ * Turning it off is refused while any open basket at the store has the personal
+ * shopper switch off, because that basket would have no way to redeem. Root can
+ * override with a note. Existing credit is never touched.
+ */
+export async function setStoreWalkIns(
+  storeId: string,
+  rawInput: unknown,
+  actor: { email: string; asRoot: boolean },
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = setWalkInsSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  const from = storeAcceptsWalkIns(existing);
+  if (from === parsed.acceptsWalkIns) return toAdminDto(existing, deps);
+
+  const overrideNote = actor.asRoot ? parsed.overrideNote?.trim() || "" : "";
+  let affected = 0;
+  if (!parsed.acceptsWalkIns) {
+    affected = await countShopperOffBasketsAt(storeId, deps);
+    if (affected > 0 && !overrideNote) {
+      throw new StoreServiceError(
+        409,
+        "BASKETS_NEED_WALK_INS",
+        `${affected} open ${affected === 1 ? "basket has" : "baskets have"} the personal shopper switched off, so ${
+          affected === 1 ? "it" : "they"
+        } can only be used in store. Walk-ins must stay on until ${affected === 1 ? "it changes" : "they change"}.`,
+      );
+    }
+  }
+  const now = clock(deps);
+  const updated = await repo.update(storeId, { acceptsWalkIns: parsed.acceptsWalkIns, updatedAt: now });
+  await writeAuditLog(auditOf(deps), {
+    action: affected > 0 ? "store.walk_ins_changed_override" : "store.walk_ins_changed",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail: actor.email,
+    note: overrideNote || null,
+    details: { from, to: parsed.acceptsWalkIns, asRoot: actor.asRoot, affectedBaskets: affected },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+/** The store confirms it can handle deliveries (for stores set up before the confirmation existed). */
+export async function confirmStoreDeliveries(
+  storeId: string,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (existing.deliveryConfirmedAt) return toAdminDto(existing, deps);
+  const now = clock(deps);
+  const updated = await repo.update(storeId, { deliveryConfirmedAt: now, updatedAt: now });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.deliveries_confirmed",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    createdAt: now,
+  });
   return toAdminDto(updated ?? existing, deps);
 }
 
@@ -895,6 +1028,13 @@ export async function activateStore(
   }
   if (!existing.bankDetailsEncrypted || !existing.bankCode || !existing.resolvedAccountName) {
     throw new StoreServiceError(409, "BANK_MISSING", "This store has no bank account on file.");
+  }
+  if (!existing.deliveryConfirmedAt) {
+    throw new StoreServiceError(
+      409,
+      "DELIVERY_NOT_CONFIRMED",
+      "This store has not confirmed it can handle deliveries. It confirms this in its setup.",
+    );
   }
 
   const overrideNote = parsed.overrideNote?.trim() || "";
@@ -1211,8 +1351,10 @@ export async function processStoreSetupReminders(
 // ---------------------------------------------------------------------------
 
 /**
- * Selectable stores (active + verified subaccount) within the discovery radius
- * (`settings.storeDiscoveryRadiusKm`, default 5 km), closest first.
+ * Selectable stores (active + verified subaccount), closest first. Stores that accept
+ * walk-ins are found within `settings.storeDiscoveryRadiusKm`; delivery-only stores within
+ * `settings.deliveryOnlyDiscoveryRadiusKm`. A delivery-only store's address never leaves
+ * the server: it comes back blanked.
  */
 export async function findNearbyPartnerStores(
   params: { lat: number; lng: number; maxKm?: number },
@@ -1231,17 +1373,18 @@ export async function findNearbyPartnerStores(
 
   const repo = repoOf(deps);
   const [allStores, settings] = await Promise.all([repo.listAll(), getSettings(deps.settingsDeps)]);
-  const radiusKm =
-    typeof params.maxKm === "number" && Number.isFinite(params.maxKm) && params.maxKm > 0
-      ? params.maxKm
-      : settings.storeDiscoveryRadiusKm;
+  const override =
+    typeof params.maxKm === "number" && Number.isFinite(params.maxKm) && params.maxKm > 0 ? params.maxKm : null;
+  const radiusKm = override ?? settings.storeDiscoveryRadiusKm;
+  const deliveryOnlyRadiusKm = override ?? settings.deliveryOnlyDiscoveryRadiusKm ?? settings.storeDiscoveryRadiusKm;
 
   const nearby: NearbyPartnerStoreDto[] = [];
   for (const store of allStores) {
     if (!isStoreSelectable(store) || !store.location) continue;
+    const walkIns = storeAcceptsWalkIns(store);
     const [storeLng, storeLat] = store.location.coordinates;
     const distanceKm = haversineDistanceKm(params.lat, params.lng, storeLat, storeLng);
-    if (distanceKm > radiusKm) continue;
+    if (distanceKm > (walkIns ? radiusKm : deliveryOnlyRadiusKm)) continue;
     nearby.push({
       id: storeIdOf(store),
       slug: store.slug,
@@ -1250,12 +1393,14 @@ export async function findNearbyPartnerStores(
       displayName: formatStoreDisplayName(store.name, store.branchName),
       city: store.city,
       citySlug: store.citySlug,
-      area: store.area,
-      formattedAddress: store.formattedAddress,
-      lat: storeLat,
-      lng: storeLng,
+      // Delivery-only: the address prices delivery on the server and is never shown.
+      area: walkIns ? store.area : "",
+      formattedAddress: walkIns ? store.formattedAddress : "",
+      lat: walkIns ? storeLat : null,
+      lng: walkIns ? storeLng : null,
       distanceKm,
-      offersDelivery: store.offersDelivery !== false,
+      acceptsWalkIns: walkIns,
+      offersDelivery: true,
       effectiveDeliveryRadiusKm:
         typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
           ? store.maxDeliveryRadiusKm
@@ -1272,7 +1417,7 @@ export async function findNearbyPartnerStores(
 
 export const submitStoreRequestSchema = z.object({
   placeId: z.string().trim().min(2, "Select a store from the search suggestions.").max(200),
-  storeName: z.string().trim().min(2, "Enter the store or pharmacy name.").max(120),
+  storeName: z.string().trim().min(2, "Enter the beauty store name.").max(120),
   formattedAddress: z.string().trim().max(240).default(""),
   area: z.string().trim().min(2, "Enter the neighbourhood or area.").max(100),
   city: z.string().trim().max(80).default(""),

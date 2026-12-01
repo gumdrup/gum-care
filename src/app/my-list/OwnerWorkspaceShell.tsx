@@ -44,7 +44,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "My Basket",
     mobilePill: "My Basket",
     title: "My Basket",
-    subtitle: "Pick items for your monthly care basket.",
+    subtitle: "Pick skincare, hair care, and body care for your monthly restock.",
   },
   {
     key: "actions",
@@ -52,7 +52,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Actions",
     mobilePill: "Actions",
     title: "Actions",
-    subtitle: "Verify WhatsApp, initiate delivery, or redeem ready credits.",
+    subtitle: "Verify WhatsApp, start delivery, or redeem ready Care Credits.",
   },
   {
     key: "pass",
@@ -60,7 +60,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Care Pass",
     mobilePill: "Care Pass",
     title: "Care Pass",
-    subtitle: "Redeem your credit in-store or book doorstep delivery.",
+    subtitle: "Redeem Care Credits in store or book Personal Shopper delivery.",
   },
   {
     key: "details",
@@ -81,10 +81,10 @@ const ALL_SECTIONS: SectionMeta[] = [
   {
     key: "cycle",
     href: "/my-list/cycle",
-    label: "Cycle",
-    mobilePill: "Cycle",
-    title: "Cycle",
-    subtitle: "Private dates used to time your gifting cutoff.",
+    label: "Restock & goal",
+    mobilePill: "Restock",
+    title: "Restock & goal",
+    subtitle: "Your restock day sets your gifting cutoff. Add an optional monthly goal.",
   },
   {
     key: "delivery",
@@ -92,7 +92,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Location & Stores",
     mobilePill: "Location & Stores",
     title: "Location & Stores",
-    subtitle: "Your private area and nearby partner stores.",
+    subtitle: "Your private address and nearby partner beauty stores.",
   },
   {
     key: "history",
@@ -100,7 +100,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Past Baskets & Notes",
     mobilePill: "Past Baskets",
     title: "Past Baskets & Notes",
-    subtitle: "Funded cycles, gift notes, and privacy controls.",
+    subtitle: "Past restocks, gift notes, and privacy controls.",
   },
   {
     key: "self-buy",
@@ -108,7 +108,7 @@ const ALL_SECTIONS: SectionMeta[] = [
     label: "Set aside for myself",
     mobilePill: "Set aside",
     title: "Set aside for myself",
-    subtitle: "Pre-fund items as credit at your store anytime.",
+    subtitle: "Pre-fund Care Credits at your store anytime.",
   },
 ];
 

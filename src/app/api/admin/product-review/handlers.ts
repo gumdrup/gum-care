@@ -16,6 +16,7 @@ import {
   submitStoreProduct,
   type StoreProductDto,
 } from "@/lib/stores/products";
+import type { StoreProductApprovalStatus } from "@/lib/db/collections";
 import { listPartnerStores, StoreServiceError } from "@/lib/stores/service";
 
 /**
@@ -23,7 +24,10 @@ import { listPartnerStores, StoreServiceError } from "@/lib/stores/service";
  * only Root adds a product for a store (approved straight away).
  */
 export interface ProductReviewView {
+  /** One page of products in the requested status, newest first. */
   products: StoreProductDto[];
+  nextCursor: string | null;
+  counts: Record<StoreProductApprovalStatus, number> | null;
   /** Just enough to pick a store when Root adds a product; no bank or contact details. */
   stores: Array<{ id: string; displayName: string; city: string }>;
   categories: CareCategoryDto[];
@@ -31,7 +35,7 @@ export interface ProductReviewView {
 
 export interface ProductReviewHandlerDeps {
   guard?: AuthGuardDeps;
-  load?: () => Promise<ProductReviewView>;
+  load?: (query: ReviewQuery) => Promise<ProductReviewView>;
 }
 
 export const productReviewActionSchema = z.discriminatedUnion("action", [
@@ -44,14 +48,28 @@ export const productReviewActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add_for_store"), product: z.unknown() }),
 ]);
 
-async function loadProductReviewView(): Promise<ProductReviewView> {
-  const [products, stores, categories] = await Promise.all([
-    listStoreProductsForReview(),
+/** `status` filters on the server ("all" or missing = every status); `cursor` asks for the next page. */
+export interface ReviewQuery {
+  status?: StoreProductApprovalStatus;
+  cursor?: string | null;
+}
+
+function reviewQueryFrom(params: { status?: unknown; cursor?: unknown }): ReviewQuery {
+  const status =
+    params.status === "pending" || params.status === "approved" || params.status === "rejected" ? params.status : undefined;
+  return { status, cursor: typeof params.cursor === "string" && params.cursor ? params.cursor : null };
+}
+
+async function loadProductReviewView(query: ReviewQuery): Promise<ProductReviewView> {
+  const [page, stores, categories] = await Promise.all([
+    listStoreProductsForReview(query.status, { cursor: query.cursor }),
     listPartnerStores(),
     listActiveCareCategories(),
   ]);
   return {
-    products,
+    products: page.products,
+    nextCursor: page.nextCursor,
+    counts: page.counts,
     stores: stores.map((s) => ({
       id: s.id,
       displayName: s.displayName,
@@ -82,13 +100,16 @@ function errorResponse(error: unknown, fallback: string): NextResponse {
 
 export async function handleGetProductReview(
   deps: ProductReviewHandlerDeps = {},
+  request?: Request,
 ): Promise<NextResponse> {
   try {
     await requireActor(
       { allowedRoles: ["root", "location_admin"] },
       deps.guard,
     );
-    return NextResponse.json(await (deps.load ?? loadProductReviewView)(), {
+    const params = request ? new URL(request.url).searchParams : null;
+    const query = reviewQueryFrom({ status: params?.get("status") ?? undefined, cursor: params?.get("cursor") ?? undefined });
+    return NextResponse.json(await (deps.load ?? loadProductReviewView)(query), {
       headers: noStore,
     });
   } catch (error) {
@@ -108,9 +129,8 @@ export async function handlePostProductReview(
       { allowedRoles: ["root", "location_admin"] },
       deps.guard,
     );
-    const input = productReviewActionSchema.parse(
-      await request.json().catch(() => null),
-    );
+    const body = (await request.json().catch(() => null)) as { viewStatus?: unknown } | null;
+    const input = productReviewActionSchema.parse(body);
     let message: string;
     if (input.action === "review") {
       await reviewStoreProduct({
@@ -133,7 +153,8 @@ export async function handlePostProductReview(
       message = "Product added and approved.";
     }
     return NextResponse.json(
-      { message, ...(await (deps.load ?? loadProductReviewView)()) },
+      // The first page of whatever filter the reviewer is on (`viewStatus`).
+      { message, ...(await (deps.load ?? loadProductReviewView)(reviewQueryFrom({ status: body?.viewStatus }))) },
       { headers: noStore },
     );
   } catch (error) {

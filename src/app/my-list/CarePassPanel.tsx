@@ -269,7 +269,7 @@ export function CarePassPanel({
             {activeRequest.storeName}
           </h2>
           <p className={styles.hint} style={{ color: "inherit" }}>
-            Your credit at this store has been updated. Enjoy your care run!
+            Your Care Credits at this store have been updated.
           </p>
         </section>
       )}
@@ -318,6 +318,13 @@ export function CarePassPanel({
                       ? ` + ${formatKobo(credit.deliveryKobo)} concierge credit`
                       : ""}
                   </span>
+                  {credit.deliveryOnly && (
+                    <span className={styles.microLabel}>
+                      Delivery only: this store delivers and does not serve
+                      walk-ins, so use this credit with a Personal Shopper
+                      delivery.
+                    </span>
+                  )}
                 </div>
               ))
             )}
@@ -349,7 +356,7 @@ export function CarePassPanel({
             ps.orderStatus === "awaiting_recipient" ? (
               <>
                 <p className={styles.hint}>
-                  Booked for this cycle
+                  Booked for this restock
                   {ps.storeName ? ` with ${ps.storeName}` : ""}. Open Actions
                   when you&apos;re available to confirm your drop-off location
                   and notify the store.
@@ -370,7 +377,7 @@ export function CarePassPanel({
               </>
             ) : (
               <p className={styles.hint}>
-                Booked for this cycle
+                Booked for this restock
                 {ps.storeName ? ` with ${ps.storeName}` : ""}. A store concierge
                 will reach out to confirm delivery.
               </p>
@@ -417,10 +424,11 @@ export function CarePassPanel({
             <p className={styles.hint}>
               Add your delivery address to see the delivery price.
             </p>
-          ) : ps.reason === "store_no_delivery" ? (
+          ) : ps.reason === "shopper_off" ? (
             <p className={styles.hint}>
-              {ps.storeName ?? "This store"} is walk-in only — redeem in-store
-              with your Care Pass above.
+              You turned Personal Shopper off for this basket, so collect in
+              store with your Care Pass above. Turn it back on in My Basket to
+              book a delivery. Any delivery credit already covered stays yours.
             </p>
           ) : ps.reason === "out_of_delivery_range" ? (
             <p className={styles.hint}>
@@ -436,14 +444,14 @@ export function CarePassPanel({
       ))}
 
       <section className={styles.storesCard}>
-        <h2 className={styles.cardTitle}>Partner stores around you</h2>
+        <h2 className={styles.cardTitle}>Partner beauty stores around you</h2>
         <p className={styles.hint}>
-          Your credit can only be spent at the store that holds it.
+          Your Care Credits can only be spent at the store that holds them.
         </p>
 
         {nearbyStores.length === 0 ? (
           <p className={styles.hint}>
-            No partner stores within your radius yet. Update your area in
+            No partner beauty stores within your radius yet. Update your area in
             Location &amp; Stores.
           </p>
         ) : (
@@ -453,7 +461,9 @@ export function CarePassPanel({
                 <div>
                   <strong>{store.displayName}</strong>
                   <p className={styles.hint}>
-                    {store.area}, {store.city}
+                    {store.acceptsWalkIns
+                      ? `${store.area}, ${store.city}`
+                      : `Delivery only · ${store.city}`}
                   </p>
                 </div>
                 <span className={styles.distanceBadge}>

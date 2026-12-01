@@ -17,8 +17,10 @@ import {
   isStoreSelectable,
   processStoreSetupReminders,
   requestBankChange,
+  setStoreWalkIns,
   updateStoreAddress,
 } from "./service";
+import { seedActiveStore } from "./test-fixtures";
 
 beforeAll(() => {
   process.env.FIELD_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64");
@@ -82,6 +84,8 @@ const setupInput = (accountNumber = "0123456789") => ({
   whatsappPhone: "+2348011112222",
   bank: { bankCode: "058", bankName: "GTBank", accountNumber },
   confirmedAccountName: true as const,
+  confirmedDeliveries: true as const,
+  acceptsWalkIns: true,
 });
 
 /** Store setup now requires the WhatsApp number to be confirmed by code first, as for users. */
@@ -311,5 +315,96 @@ describe("store setup phone and WhatsApp validation", () => {
     await sendStoreWhatsAppCode(invited.id, "+2348011112222", t.deps);
     t.advanceDays(1);
     await expect(verifyStoreWhatsAppCode(invited.id, "123456", t.deps)).rejects.toMatchObject({ code: "CODE_EXPIRED" });
+  });
+});
+
+describe("walk-ins and deliveries", () => {
+  it("setup requires the delivery confirmation and records it", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    const { confirmedDeliveries: _omit, ...withoutConfirm } = setupInput();
+    await sendStoreWhatsAppCode(invited.id, withoutConfirm.whatsappPhone, t.deps);
+    await verifyStoreWhatsAppCode(invited.id, "123456", t.deps);
+    await expect(completeStoreSetup(invited.id, withoutConfirm, "owner@hmedix.example", t.deps)).rejects.toThrow();
+
+    const done = await completeStoreSetup(invited.id, { ...setupInput(), acceptsWalkIns: false }, "owner@hmedix.example", t.deps);
+    expect(done.deliveryConfirmedAt).not.toBeNull();
+    expect(done.acceptsWalkIns).toBe(false);
+    expect(t.audit.entries.map((e) => e.action)).toEqual(
+      expect.arrayContaining(["store.deliveries_confirmed", "store.walk_ins_changed"]),
+    );
+  });
+
+  it("a store cannot become active without deliveryConfirmedAt", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+    // A store whose setup predates the confirmation.
+    await t.repo.update(invited.id, { deliveryConfirmedAt: null });
+    await expect(activateStore(invited.id, {}, "root@gumdrup.com", t.deps)).rejects.toMatchObject({
+      code: "DELIVERY_NOT_CONFIRMED",
+    });
+    expect(t.repo.stores[0]!.status).toBe("pending_activation");
+  });
+
+  it("refuses walk-ins off while a shopper-off basket is open; Root overrides with a note", async () => {
+    const t = setup();
+    const { id } = seedActiveStore(t.repo);
+    const deps = { ...t.deps, countShopperOffBaskets: async () => 2 };
+    await expect(
+      setStoreWalkIns(id, { acceptsWalkIns: false }, { email: "manager@store.example", asRoot: false }, deps),
+    ).rejects.toMatchObject({ code: "BASKETS_NEED_WALK_INS", message: expect.stringContaining("2 open baskets") });
+    // A note from the store is ignored: only Root can override.
+    await expect(
+      setStoreWalkIns(id, { acceptsWalkIns: false, overrideNote: "please" }, { email: "manager@store.example", asRoot: false }, deps),
+    ).rejects.toMatchObject({ code: "BASKETS_NEED_WALK_INS" });
+
+    const overridden = await setStoreWalkIns(
+      id,
+      { acceptsWalkIns: false, overrideNote: "Store closed its counter; baskets contacted" },
+      { email: "root@gumdrup.com", asRoot: true },
+      deps,
+    );
+    expect(overridden.acceptsWalkIns).toBe(false);
+    const entry = t.audit.entries.find((e) => e.action === "store.walk_ins_changed_override");
+    expect(entry).toMatchObject({ actorEmail: "root@gumdrup.com", note: "Store closed its counter; baskets contacted" });
+    expect(entry!.details).toMatchObject({ from: true, to: false, affectedBaskets: 2 });
+  });
+
+  it("lets the store turn walk-ins off when no basket depends on them, and logs it", async () => {
+    const t = setup();
+    const { id } = seedActiveStore(t.repo);
+    const deps = { ...t.deps, countShopperOffBaskets: async () => 0 };
+    const off = await setStoreWalkIns(id, { acceptsWalkIns: false }, { email: "manager@store.example", asRoot: false }, deps);
+    expect(off.acceptsWalkIns).toBe(false);
+    const on = await setStoreWalkIns(id, { acceptsWalkIns: true }, { email: "manager@store.example", asRoot: false }, deps);
+    expect(on.acceptsWalkIns).toBe(true);
+    expect(t.audit.entries.filter((e) => e.action === "store.walk_ins_changed")).toHaveLength(2);
+  });
+
+  it("finds delivery-only stores within their own radius and never returns their address", async () => {
+    const t = setup();
+    t.deps.settingsDeps = { store: settingsStore({ storeDiscoveryRadiusKm: 5, deliveryOnlyDiscoveryRadiusKm: 12 }) };
+    // ~9 km north of the search point.
+    const far = seedActiveStore(t.repo, {
+      name: "Far Delivery",
+      acceptsWalkIns: false,
+      lat: 9.15,
+      lng: 7.48,
+      area: "Secret Close",
+      formattedAddress: "7 Secret Close, Kubwa, Abuja",
+    });
+    const farWalkIn = seedActiveStore(t.repo, { name: "Far Walk-in", lat: 9.15, lng: 7.48 });
+    const near = seedActiveStore(t.repo, { name: "Near", lat: 9.071, lng: 7.481 });
+    const result = await findNearbyPartnerStores({ lat: 9.07, lng: 7.48 }, t.deps);
+    const ids = result.stores.map((s) => s.id);
+    expect(ids).toContain(far.id);
+    expect(ids).toContain(near.id);
+    expect(ids).not.toContain(farWalkIn.id);
+    const deliveryOnly = result.stores.find((s) => s.id === far.id)!;
+    expect(deliveryOnly.acceptsWalkIns).toBe(false);
+    expect(deliveryOnly).toMatchObject({ formattedAddress: "", area: "", lat: null, lng: null });
+    expect(JSON.stringify(result)).not.toContain("Secret Close");
+    expect(result.stores.find((s) => s.id === near.id)!.formattedAddress).toBe("Wuse II, Abuja");
   });
 });

@@ -18,9 +18,9 @@ const onest = Onest({
 });
 
 export const metadata: Metadata = {
-  title: "Gumdrup",
+  title: "Gumdrup · Her care, covered.",
   description:
-    "Period care wishlists made warm and simple for the people who care about her.",
+    "Her care, covered. Build a monthly basket of skincare, hair care, and body care at your favourite beauty store so friends and family can chip in online.",
   appleWebApp: {
     capable: true,
     title: "Gumdrup",

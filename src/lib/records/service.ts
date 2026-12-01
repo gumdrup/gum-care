@@ -546,8 +546,7 @@ export async function getSelfBuyCheckoutView(
     city: string;
     citySlug: string;
     zone: string;
-    lastPeriodStartDate: string;
-    cycleLengthDays: number;
+    restockDate: string;
   };
 
   const now = (deps.now ?? (() => new Date()))();
@@ -560,7 +559,7 @@ export async function getSelfBuyCheckoutView(
 
   const pkg = await store.upsertPackage({
     userId: profile.userId,
-    cycleStartDate: schedule.predictedPeriodStart,
+    cycleStartDate: schedule.restockDate,
     shipDate: schedule.shipDate,
     giftingCutoffDate: schedule.giftingCutoffDate,
     city: readyProfile.city,

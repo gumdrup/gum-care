@@ -24,8 +24,8 @@ export default async function RefundPolicyPage() {
           Refund <em>Policy</em>
         </>
       }
-      lead="Clear, fair rules on Care Credits, automatic cycle rollover, and when refunds are issued back to your payment method."
-      meta="Last updated: November 28, 2026 · Heracules Design & Tech Ltd"
+      lead="Clear, fair rules on Care Credits, automatic rollover, and when refunds are issued back to your payment method."
+      meta="Last updated: December 1, 2026 · Heracules Design & Tech Ltd"
     >
       <article className={styles.proseCard}>
         <section className={styles.proseSection}>
@@ -35,15 +35,15 @@ export default async function RefundPolicyPage() {
           <div className={styles.calloutBox}>
             <p className={styles.prose}>
               <strong>Care Credits are non-refundable once credited</strong>,
-              because 100% of every funded item subtotal is immediately loaded
-              into the recipient&apos;s Care Credits and{" "}
+              because 100% of every funded item subtotal becomes store-bound
+              Care Credits at her chosen Partner Store and{" "}
               <strong>never expires</strong> — any unused balance automatically
-              rolls over into her next cycle.
+              rolls over into her next restock at that store.
             </p>
             <p className={styles.proseMuted}>
-              If a particular brand or product is out of stock at her Partner
-              Store, she can use those same Care Credits toward any other
-              in-stock brand or self-care essential she prefers at the counter.
+              If a particular product is out of stock or cannot be sourced at
+              her Partner Store, she can swap it in her basket or spend those
+              same Care Credits on anything else that store carries.
             </p>
           </div>
         </section>
@@ -59,25 +59,24 @@ export default async function RefundPolicyPage() {
             <li>
               <strong>Duplicate, failed, or mismatched charges:</strong> If a
               payment gateway glitch results in a double charge or an amount
-              mismatch flagged by our settlement checks, the erroneous charge is
+              mismatch flagged by our payment checks, the erroneous charge is
               automatically queued for a full refund.
             </li>
             <li>
               <strong>Item-taken race conditions:</strong> Items are held for{" "}
               {settings.holdDurations.initialMinutes} minutes while you check
               out. In the rare event a payment confirms after a hold expires and
-              someone else has already gifted that exact item, your order
-              confirmation page gives you two choices: roll that item into her
-              next cycle in one tap, or leave it queued for a refund from our
-              team.
+              someone else has already covered that exact item, your gift is not
+              lost: its full item amount is added as store-bound Care Credits at
+              that store so she can spend it on anything there. If you prefer a
+              refund instead, contact us with your order reference.
             </li>
             <li>
               <strong>Undelivered Personal Shopper &amp; Delivery:</strong> If
-              you paid for the optional Personal Shopper &amp; Delivery upgrade
-              and the Partner Store is unable to claim or complete the
-              delivery—or if two contributors accidentally paid for Personal
-              Shopper on the same cycle—we refund the Personal Shopper fee in
-              full.
+              you paid for Personal Shopper &amp; Delivery and the Partner Store
+              is unable to claim or complete the delivery—or if two contributors
+              accidentally paid for Personal Shopper on the same basket in the
+              same restock—we refund the Personal Shopper fee in full.
             </li>
           </ul>
         </section>
@@ -96,12 +95,13 @@ export default async function RefundPolicyPage() {
 
         <section className={styles.proseSection}>
           <h2 className={styles.sectionHeading}>
-            4. In-store product exchanges
+            4. In-store &amp; delivery product exchanges
           </h2>
           <p className={styles.prose}>
             Once Care Credits have been redeemed at a Partner Store counter via
-            Care Pass PIN verification, any product defect or exchange request
-            is handled directly under that Partner Store&apos;s standard retail
+            Care Pass PIN verification—or approved in the Gumdrup app for a
+            Personal Shopper delivery—any product defect or exchange request is
+            handled directly under that Partner Store&apos;s standard retail
             return policy using your store till receipt.
           </p>
         </section>

@@ -187,7 +187,7 @@ export async function dispatchNewDeliveryAlerts(
           `A paid Personal Shopper & Delivery order is waiting in your Gumdrup Partner Portal for ${storeDisplay}.`,
           "",
           `Delivery area: ${order.deliveryArea}, ${order.deliveryCity}`,
-          `Store concierge + delivery payout: ${payoutTotal} (plus 100% of verified Care Pass till spend)`,
+          `Store concierge + delivery share: ${payoutTotal} (settled to your bank account by our payment partner, plus verified Care Pass till spend)`,
           "",
           `Open the Deliveries queue to claim this order: ${deliveriesUrl}`,
           "",

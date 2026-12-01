@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-/** Two fixed delivery days per week: Tuesday (2) and Friday (5). */
-export const DEFAULT_DELIVERY_DAYS_OF_WEEK: readonly number[] = [2, 5];
+/**
+ * Her restock schedule. She picks a restock day; it repeats every month (or every two
+ * months) on the same day of the month, clamped to the month's last day (31 Jan -> 28 Feb).
+ * A "cycle" is the window that ends on a restock day: gifting for it closes
+ * `giftingCutoffDaysBeforeRestock` days before that day. There is no period tracking.
+ */
 
 export const isoDateSchema = z
   .string()
@@ -10,59 +14,24 @@ export const isoDateSchema = z
     message: "Enter a valid calendar date.",
   });
 
-/**
- * Restock every 1 or 2 cycles. Shorter windows keep shelf prices close to what
- * was quoted and build the habit faster. A legacy 3 (from before this limit) is
- * read as 2 rather than rejected, so older profiles and drafts keep working.
- */
+/** Restock every 1 or 2 months. A legacy 3 is read as 2 rather than rejected. */
 export const restockIntervalSchema = z
   .number({ invalid_type_error: "Restock interval must be a number." })
-  .int("Restock interval must be 1 or 2 cycles.")
-  .min(1, "Restock interval must be at least 1 cycle.")
-  .max(3, "Restock interval must be 1 or 2 cycles.")
+  .int("Restock every 1 or 2 months.")
+  .min(1, "Restock at least every month.")
+  .max(3, "Restock every 1 or 2 months.")
   .transform((value) => (value >= 2 ? 2 : 1));
 
-export const cycleInputSchema = z.object({
-  lastPeriodStartDate: isoDateSchema,
-  cycleLengthDays: z
-    .number({ invalid_type_error: "Cycle length must be a number." })
-    .int("Cycle length must be a whole number of days.")
-    .min(21, "Cycle length must be at least 21 days.")
-    .max(45, "Cycle length cannot exceed 45 days."),
+export const restockInputSchema = z.object({
+  /** Any restock day she picks; it repeats from there. */
+  restockDate: isoDateSchema,
   restockIntervalCycles: restockIntervalSchema.optional().default(1),
 });
 
-export interface CycleScheduleInput {
-  lastPeriodStartDate: string;
-  cycleLengthDays: number;
-  /** Number of cycles per restock window (1 = monthly, 2 = bi-monthly; a legacy 3 counts as 2). */
-  restockIntervalCycles?: number;
-  /**
-   * Care Credits model: days before predicted period start when gifting closes
-   * (default 2 days). When provided, giftingCutoffDate and ready/shipDate are
-   * computed directly as `predictedPeriodStart - giftingCutoffDaysBeforePeriod`.
-   */
-  giftingCutoffDaysBeforePeriod?: number;
-  /** Legacy physical-delivery lead time (used only when giftingCutoffDaysBeforePeriod is omitted). */
-  shipDateDaysBeforePeriod: number;
-  /** Legacy cutoff days before ship date (used only when giftingCutoffDaysBeforePeriod is omitted). */
-  giftingCutoffDaysBeforeShip: number;
-  /** Days of week (0 = Sunday .. 6 = Saturday) on which deliveries run */
-  deliveryDaysOfWeek?: readonly number[];
-  /** Optional YYYY-MM-DD reference date; if set, rolls past predicted starts forward */
-  referenceDate?: string;
-}
-
-export interface CareCycleWindowInput {
-  lastPeriodStartDate: string;
-  cycleLengthDays: number;
-  restockIntervalCycles?: number;
-  giftingCutoffDaysBeforePeriod: number;
-  referenceDate?: string;
-}
-
 export interface CycleSchedule {
-  predictedPeriodStart: string;
+  /** The restock day this cycle ends on (the package's `cycleStartDate`). */
+  restockDate: string;
+  /** Ready date: when gifting closes and the basket is ready (same as the cutoff). */
   shipDate: string;
   giftingCutoffDate: string;
 }
@@ -85,11 +54,7 @@ export function parseIsoDateUtc(value: string): Date {
   if (!isValidIsoCalendarDate(value)) {
     throw new RangeError(`Invalid ISO calendar date: ${value}`);
   }
-  const [year, month, day] = value.split("-").map(Number) as [
-    number,
-    number,
-    number,
-  ];
+  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, day));
 }
 
@@ -106,153 +71,56 @@ export function addUtcDays(date: Date, days: number): Date {
   return result;
 }
 
-/**
- * Snaps a target ship date to the nearest delivery day of the week.
- * On an exact tie (equidistant earlier and later delivery days), prefers the
- * earlier date so the package arrives before her period rather than late.
- */
-export function snapToNearestDeliveryDay(
-  targetDate: Date,
-  deliveryDaysOfWeek: readonly number[] = DEFAULT_DELIVERY_DAYS_OF_WEEK,
-): Date {
-  const validDays = new Set(
-    deliveryDaysOfWeek.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6),
-  );
-  if (validDays.size === 0) {
-    throw new RangeError("At least one valid delivery day (0-6) is required.");
-  }
-
-  if (validDays.has(targetDate.getUTCDay())) {
-    return new Date(targetDate.getTime());
-  }
-
-  for (let delta = 1; delta <= 6; delta += 1) {
-    const earlier = addUtcDays(targetDate, -delta);
-    if (validDays.has(earlier.getUTCDay())) {
-      return earlier;
-    }
-    const later = addUtcDays(targetDate, delta);
-    if (validDays.has(later.getUTCDay())) {
-      return later;
-    }
-  }
-
-  return new Date(targetDate.getTime());
+/** `anchor` plus `months` calendar months, keeping the day of the month (clamped to month end). */
+export function addMonthsClamped(anchor: string, months: number): string {
+  const base = parseIsoDateUtc(anchor);
+  const day = base.getUTCDate();
+  const target = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 1));
+  const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+  target.setUTCDate(Math.min(day, lastDay));
+  return formatIsoDateUtc(target);
 }
 
-export function calculateCareCycleWindow(
-  input: CareCycleWindowInput,
-): CycleSchedule {
-  const validated = cycleInputSchema.parse({
-    lastPeriodStartDate: input.lastPeriodStartDate,
-    cycleLengthDays: input.cycleLengthDays,
-    restockIntervalCycles: input.restockIntervalCycles ?? 1,
-  });
+export interface RestockScheduleInput {
+  /** The restock day she picked (the anchor every later restock day repeats from). */
+  restockDate: string;
+  /** Every 1 or 2 months. */
+  restockIntervalCycles?: number;
+  /** Gifting for a cycle closes this many days before its restock day. */
+  giftingCutoffDaysBeforeRestock: number;
+  /** Only a cycle whose gifting cutoff is on or after this date (YYYY-MM-DD). */
+  cutoffOnOrAfter?: string;
+  /** Only a cycle whose restock day is on or after this date. */
+  restockOnOrAfter?: string;
+  /** Only a cycle whose restock day is strictly after this date (rolls to "the next one"). */
+  restockAfter?: string;
+}
 
-  if (
-    !Number.isInteger(input.giftingCutoffDaysBeforePeriod) ||
-    input.giftingCutoffDaysBeforePeriod < 0
-  ) {
-    throw new RangeError(
-      "giftingCutoffDaysBeforePeriod must be a non-negative integer.",
-    );
-  }
-
-  const cadenceDays =
-    validated.cycleLengthDays * validated.restockIntervalCycles;
-  let predictedStart = addUtcDays(
-    parseIsoDateUtc(validated.lastPeriodStartDate),
-    cadenceDays,
-  );
-
-  if (input.referenceDate) {
-    const ref = parseIsoDateUtc(input.referenceDate);
-    while (predictedStart.getTime() <= ref.getTime()) {
-      predictedStart = addUtcDays(predictedStart, cadenceDays);
-    }
-  }
-
-  const cutoffDate = addUtcDays(
-    predictedStart,
-    -input.giftingCutoffDaysBeforePeriod,
-  );
-  const formattedCutoff = formatIsoDateUtc(cutoffDate);
-
-  return {
-    predictedPeriodStart: formatIsoDateUtc(predictedStart),
-    shipDate: formattedCutoff,
-    giftingCutoffDate: formattedCutoff,
-  };
+function scheduleFor(restockDate: string, cutoffDays: number): CycleSchedule {
+  const cutoff = formatIsoDateUtc(addUtcDays(parseIsoDateUtc(restockDate), -cutoffDays));
+  return { restockDate, shipDate: cutoff, giftingCutoffDate: cutoff };
 }
 
 /**
- * Pure function returning predicted period start, ready/ship date, and gifting cutoff.
- * When `giftingCutoffDaysBeforePeriod` is supplied (the Care Credits 2-day model),
- * gifting stays open until `predictedPeriodStart - giftingCutoffDaysBeforePeriod`.
+ * The first restock cycle (anchor + k × interval months, k ≥ 0) that meets every given
+ * condition. Without conditions it is the anchor's own cycle.
  */
-export function calculateCycleSchedule(
-  input: CycleScheduleInput,
-): CycleSchedule {
-  if (input.giftingCutoffDaysBeforePeriod !== undefined) {
-    return calculateCareCycleWindow({
-      lastPeriodStartDate: input.lastPeriodStartDate,
-      cycleLengthDays: input.cycleLengthDays,
-      restockIntervalCycles: input.restockIntervalCycles,
-      giftingCutoffDaysBeforePeriod: input.giftingCutoffDaysBeforePeriod,
-      referenceDate: input.referenceDate,
-    });
-  }
-
-  const validated = cycleInputSchema.parse({
-    lastPeriodStartDate: input.lastPeriodStartDate,
-    cycleLengthDays: input.cycleLengthDays,
+export function calculateRestockSchedule(input: RestockScheduleInput): CycleSchedule {
+  const parsed = restockInputSchema.parse({
+    restockDate: input.restockDate,
     restockIntervalCycles: input.restockIntervalCycles ?? 1,
   });
-
-  if (
-    !Number.isInteger(input.shipDateDaysBeforePeriod) ||
-    input.shipDateDaysBeforePeriod < 1
-  ) {
-    throw new RangeError("shipDateDaysBeforePeriod must be a positive integer.");
+  const cutoffDays = input.giftingCutoffDaysBeforeRestock;
+  if (!Number.isInteger(cutoffDays) || cutoffDays < 0) {
+    throw new RangeError("giftingCutoffDaysBeforeRestock must be a non-negative integer.");
   }
-
-  if (
-    !Number.isInteger(input.giftingCutoffDaysBeforeShip) ||
-    input.giftingCutoffDaysBeforeShip < 1
-  ) {
-    throw new RangeError(
-      "giftingCutoffDaysBeforeShip must be a positive integer.",
-    );
+  // 1200 steps covers a century of monthly restocks from any anchor she could pick.
+  for (let k = 0; k < 1200; k += 1) {
+    const schedule = scheduleFor(addMonthsClamped(parsed.restockDate, k * parsed.restockIntervalCycles), cutoffDays);
+    if (input.cutoffOnOrAfter && schedule.giftingCutoffDate < input.cutoffOnOrAfter) continue;
+    if (input.restockOnOrAfter && schedule.restockDate < input.restockOnOrAfter) continue;
+    if (input.restockAfter && schedule.restockDate <= input.restockAfter) continue;
+    return schedule;
   }
-
-  const deliveryDays = input.deliveryDaysOfWeek ?? DEFAULT_DELIVERY_DAYS_OF_WEEK;
-  const cadenceDays =
-    validated.cycleLengthDays * validated.restockIntervalCycles;
-  let predictedStart = addUtcDays(
-    parseIsoDateUtc(validated.lastPeriodStartDate),
-    cadenceDays,
-  );
-
-  if (input.referenceDate) {
-    const ref = parseIsoDateUtc(input.referenceDate);
-    while (predictedStart.getTime() <= ref.getTime()) {
-      predictedStart = addUtcDays(predictedStart, cadenceDays);
-    }
-  }
-
-  const rawShipDate = addUtcDays(
-    predictedStart,
-    -input.shipDateDaysBeforePeriod,
-  );
-  const shipDate = snapToNearestDeliveryDay(rawShipDate, deliveryDays);
-  const giftingCutoffDate = addUtcDays(
-    shipDate,
-    -input.giftingCutoffDaysBeforeShip,
-  );
-
-  return {
-    predictedPeriodStart: formatIsoDateUtc(predictedStart),
-    shipDate: formatIsoDateUtc(shipDate),
-    giftingCutoffDate: formatIsoDateUtc(giftingCutoffDate),
-  };
+  throw new RangeError("No restock date found in range.");
 }

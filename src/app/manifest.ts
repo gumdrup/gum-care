@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Gumdrup",
     short_name: "Gumdrup",
     description:
-      "Period care wishlists made warm and simple for the people who care about her.",
+      "Her care, covered. Build a monthly basket of skincare, hair care, and body care so friends and family can chip in online.",
     start_url: "/my-list",
     display: "standalone",
     background_color: "#FFF9FA",

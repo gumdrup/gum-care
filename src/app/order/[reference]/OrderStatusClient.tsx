@@ -116,8 +116,8 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                   : order.kind === "rider_topup"
                     ? `The rider fare top-up is paid to ${order.storeName}.`
                     : order.personalShopperIncluded
-                      ? `The full item and delivery amounts went straight to ${order.storeName} and are now ${whose} credit there, ready for her Personal Shopper.`
-                      : `The full item amount went straight to ${order.storeName} and is now ${whose} credit there, ready to redeem with her Care Pass.`}
+                      ? `The full item and delivery amounts are now ${whose} Care Credits at ${order.storeName}, ready for Personal Shopper delivery.`
+                      : `The full item amount is now ${whose} Care Credits at ${order.storeName}, ready to redeem with her Care Pass.`}
               </p>
             </>
           )}
@@ -139,8 +139,8 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
               <span className={styles.pillWarning}>Payment not completed</span>
               <h1 className={styles.heading}>No payment was taken</h1>
               <p className={styles.copy}>
-                Your items were released back to {order.ownerDisplayName}&apos;s list.
-                You can head back and try again anytime.
+                Your items were released back to {order.ownerDisplayName}&apos;s
+                basket. You can head back and try again anytime.
               </p>
             </>
           )}
@@ -161,9 +161,9 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
           {order.status === "paid" && order.creditedInsteadOfItems && (
             <div className={styles.notice}>
               <p className={styles.noticeLine}>
-                Someone else gifted one of these items just before you. Your gift
-                is not lost: its full amount is {whose} credit at {order.storeName},
-                and she can spend it on anything there.
+                Someone else covered one of these items just before you. Your
+                gift is not lost: its full amount is {whose} Care Credits at{" "}
+                {order.storeName}, and she can spend it on anything there.
               </p>
             </div>
           )}
@@ -236,7 +236,7 @@ export function OrderStatusClient({ initialOrder }: OrderStatusClientProps) {
                 href={`/${order.ownerUsername}`}
                 className={styles.secondaryLink}
               >
-                Back to {order.ownerDisplayName}&apos;s list
+                Back to {order.ownerDisplayName}&apos;s basket
               </Link>
             )}
             <Link href="/" className={styles.textLink}>

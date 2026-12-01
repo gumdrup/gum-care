@@ -202,7 +202,7 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
         (
           await handleGetProductReview({
             guard: guardForRole(role),
-            load: async () => ({ products: [], stores: [], categories: [] }),
+            load: async () => ({ products: [], nextCursor: null, counts: null, stores: [], categories: [] }),
           })
         ).status,
       expected: {

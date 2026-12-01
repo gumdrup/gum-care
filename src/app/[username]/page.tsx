@@ -13,8 +13,8 @@ export async function generateMetadata({
   const meta = await getGiftShareMeta(username);
   const title = meta ? `Gift for ${meta.displayName} · Gumdrup` : "Gumdrup";
   const description = meta
-    ? `Pick something thoughtful from ${meta.displayName}'s care list on Gumdrup.`
-    : "Send thoughtful care gifts on Gumdrup.";
+    ? `Cover skincare, hair care, or body care from ${meta.displayName}'s monthly restock on Gumdrup.`
+    : "Chip in toward her monthly care restock on Gumdrup.";
 
   return {
     title,

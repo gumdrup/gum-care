@@ -19,6 +19,12 @@
       "timezone": "UTC",
       "path": "/api/cron/escalate-deliveries",
       "requestMethod": "POST"
+    },
+    "store-purchase-digest": {
+      "schedule": "0 7 * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/purchase-digest",
+      "requestMethod": "POST"
     }
   }
 }

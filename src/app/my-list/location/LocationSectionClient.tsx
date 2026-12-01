@@ -139,7 +139,7 @@ export function LocationSectionClient({
 
       <section className={styles.card} aria-labelledby="address-step">
         <h2 id="address-step" className={styles.cardTitle}>
-          Enter your location to see partner stores around you
+          Enter your location to see partner beauty stores around you
         </h2>
         <p className={styles.hint}>
           Your exact address and area stay strictly private and are only shared
@@ -151,7 +151,7 @@ export function LocationSectionClient({
             label="Your street, estate, or neighbourhood"
             value={selectedLocation}
             onSelect={handleLocationSelect}
-            hint={`Showing active partner stores within ${activeRadiusKm} km.`}
+            hint={`Showing active partner beauty stores within ${activeRadiusKm} km.`}
           />
 
           <div className={styles.grid}>
@@ -197,7 +197,7 @@ export function LocationSectionClient({
       <section className={styles.card} aria-labelledby="nearby-stores-heading">
         <div className={styles.nearbyHeadingRow}>
           <h2 id="nearby-stores-heading" className={styles.cardTitle}>
-            Partner stores around{" "}
+            Partner beauty stores around{" "}
             {selectedLocation?.area ?? profile.zone ?? "you"}
           </h2>
         </div>
@@ -210,7 +210,7 @@ export function LocationSectionClient({
           >
             <span className={styles.nearbySpinner} aria-hidden="true" />
             <span>
-              Finding partner stores around{" "}
+              Finding partner beauty stores around{" "}
               {selectedLocation?.area ?? profile.zone ?? "you"}…
             </span>
           </div>
@@ -223,7 +223,9 @@ export function LocationSectionClient({
                     {store.displayName}
                   </span>
                   <span className={styles.nearbyStoreMeta}>
-                    {store.area}, {store.city}
+                    {store.acceptsWalkIns === false
+                      ? `Delivery only · ${store.city}`
+                      : `${store.area}, ${store.city}`}
                   </span>
                 </div>
                 <span className={styles.distanceTag}>
@@ -235,8 +237,8 @@ export function LocationSectionClient({
         ) : (
           <p className={styles.hint}>
             {selectedLocation
-              ? `No active partner stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
-              : "Enter your location above to see partner pharmacies and supermarkets around you."}
+              ? `No active partner beauty stores within ${activeRadiusKm} km of ${selectedLocation.area} yet.`
+              : "Enter your location above to see partner beauty stores around you."}
           </p>
         )}
 

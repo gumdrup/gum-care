@@ -83,7 +83,7 @@ export function LinkSectionClient({
     missingItems.push({ label: "Phone number", href: "/my-list/details" });
   }
   if (missingCycle) {
-    missingItems.push({ label: "Cycle dates", href: "/my-list/cycle" });
+    missingItems.push({ label: "Restock day", href: "/my-list/cycle" });
   }
   if (missingDelivery) {
     missingItems.push({
@@ -119,8 +119,8 @@ export function LinkSectionClient({
                 </h2>
                 <p className={styles.hint}>
                   Your public page shows only your name, gifting cutoff date (
-                  {profile.schedule?.giftingCutoffDate}), and selected items.
-                  Never your address, location, phone, or cycle dates.
+                  {profile.schedule?.giftingCutoffDate}), optional monthly goal,
+                  and baskets. Never your address, area, or phone number.
                 </p>
               </>
             ) : profile.waitlistedCity ? (

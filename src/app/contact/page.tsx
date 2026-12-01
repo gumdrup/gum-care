@@ -56,7 +56,7 @@ export default function ContactPage() {
                 partners@gumdrup.com
               </a>
               <span className={styles.proseMuted}>
-                Own a pharmacy or supermarket?{" "}
+                Own a beauty store?{" "}
                 <Link href="/partner-with-us" className={styles.inlineLink}>
                   Apply to partner with us →
                 </Link>

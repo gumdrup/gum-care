@@ -4,11 +4,11 @@
  */
 export const NDPA_CONSENT = {
   phoneNumberDeliveryNotice:
-    "Used only to coordinate discreet delivery of your care package — shared solely with your assigned dispatcher until delivery, never shown to givers. You can delete your data anytime from History.",
-  giverReminderConsentVersion: "2026-11-v1",
+    "Used only to coordinate delivery of your basket if Personal Shopper is booked — shared solely with the claiming store concierge, never shown to givers. You can delete your data anytime from Past Baskets & Notes.",
+  giverReminderConsentVersion: "2026-12-v1",
   giverReminderConsentText:
-    "Send me an email reminder before her next package so I can gift again. You can unsubscribe anytime.",
-  selfBuyReminderConsentVersion: "2026-11-self-buy-v1",
+    "Send me a reminder before her next restock day so I can chip in again. You can unsubscribe anytime.",
+  selfBuyReminderConsentVersion: "2026-12-self-buy-v1",
   selfBuyReminderConsentText:
-    "Email me before each ship date if my pack still has unpaid items so I can fill the gaps myself. No card is stored and nothing is ever charged automatically.",
+    "Remind me before my restock day if my basket still has uncovered items so I can set aside Care Credits myself. No card is stored and nothing is ever charged automatically.",
 } as const;

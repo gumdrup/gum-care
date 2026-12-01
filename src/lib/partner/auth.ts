@@ -8,6 +8,7 @@ import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collecti
 import {
   createMongoPartnerStoreRepository,
   formatStoreDisplayName,
+  storeAcceptsWalkIns,
   type PartnerStoreRepository,
 } from "@/lib/stores/service";
 
@@ -25,6 +26,10 @@ export interface AuthorizedPartnerStore {
   maxProductSlotsOverride: number | null;
   role: PartnerStoreRole;
   status: PartnerStoreStatus;
+  /** Off = delivery only: the store app shows its delivery queue and no counter redemption. */
+  acceptsWalkIns: boolean;
+  /** Whether the store has confirmed it can handle deliveries. */
+  deliveryConfirmed: boolean;
 }
 
 export interface PartnerStaffContext {
@@ -63,6 +68,8 @@ function serializeAuthorizedStore(
     maxProductSlotsOverride: doc.maxProductSlotsOverride ?? null,
     role: resolveStoreRole(doc, actor),
     status: doc.status,
+    acceptsWalkIns: storeAcceptsWalkIns(doc),
+    deliveryConfirmed: Boolean(doc.deliveryConfirmedAt),
   };
 }
 

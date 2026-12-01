@@ -121,7 +121,7 @@ export function ActionsSectionClient({
               </p>
             </div>
             {overview.cycleReady && (
-              <span className={styles.badgeSuccess}>Cycle ready</span>
+              <span className={styles.badgeSuccess}>Ready to redeem</span>
             )}
           </div>
           <div className={styles.rowActions}>
@@ -139,8 +139,8 @@ export function ActionsSectionClient({
           <section className={styles.card}>
             <h2 className={styles.cardTitle}>You&apos;re all caught up</h2>
             <p className={styles.hint}>
-              When your basket fills up or your cycle closes, you&apos;ll see
-              your walk-in redemption or delivery controls right here.
+              When your basket fills up or your gifting cutoff passes, your
+              walk-in Care Pass and delivery controls appear here.
             </p>
             <div className={styles.rowActions}>
               <Link href="/my-list" className={styles.secondaryButton}>
@@ -433,7 +433,7 @@ function DeliveryOrderCard({
                             ? ` (cutoff ${overview.giftingCutoffDate})`
                             : ""}
                           . This basket then takes no more gifts until your other
-                          baskets are done too; then they all reopen for your next cycle.
+                          baskets are done too; then they all reopen for your next restock.
                         </span>
                       </span>
                     </label>

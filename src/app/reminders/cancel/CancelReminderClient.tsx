@@ -49,7 +49,7 @@ export function CancelReminderClient({
           <p className={styles.muted}>
             {kind === "giver"
               ? `We've deleted your reminder contact details (${email}) and every pending reminder for this list.`
-              : `We've turned off your "Buy it for myself" email reminders for ${email}.`}
+              : `We've turned off your "Set aside for myself" email reminders for ${email}.`}
           </p>
           <Link href="/" className={styles.primaryLink}>
             Back to Gumdrup
@@ -61,7 +61,7 @@ export function CancelReminderClient({
           <p className={styles.muted}>
             {kind === "giver"
               ? `Pressing confirm below will stop all future Gumdrup reminders to ${email} for this list and delete your reminder contact details.`
-              : `Pressing confirm below will stop all future "Buy it for myself" reminder emails to ${email}.`}
+              : `Pressing confirm below will stop all future "Set aside for myself" reminder emails to ${email}.`}
           </p>
 
           {error && (

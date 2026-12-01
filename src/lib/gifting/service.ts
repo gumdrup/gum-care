@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { z } from "zod";
-import { calculateCycleSchedule, type CycleSchedule } from "@/lib/cycle/calculator";
+import { calculateRestockSchedule, type CycleSchedule } from "@/lib/cycle/calculator";
 import { formatProductWithBrand } from "@/lib/catalogue/brands";
 import { createMongoStoreCreditStore, recordPaymentCredit, type StoreCreditDeps } from "@/lib/credits/ledger";
 import type {
@@ -42,7 +42,7 @@ import {
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import type { AppSettings } from "@/lib/settings/schema";
 import { findApprovedStoreProductsByIds, type StoreProductDto } from "@/lib/stores/products";
-import { formatStoreDisplayName, isStoreSelectable } from "@/lib/stores/service";
+import { formatStoreDisplayName, isStoreSelectable, storeAcceptsWalkIns } from "@/lib/stores/service";
 import { normalizeUsername } from "@/lib/username/rules";
 import { createMongoGiftStore, packageIdOf, type GiftStore } from "./store";
 
@@ -129,8 +129,7 @@ type ReadyProfile = RecipientProfileDocument & {
   city: string;
   citySlug: string;
   zone: string;
-  lastPeriodStartDate: string;
-  cycleLengthDays: number;
+  restockDate: string;
 };
 
 function isReadyPublic(profile: RecipientProfileDocument): profile is ReadyProfile & { username: string } {
@@ -153,25 +152,23 @@ export function resolveTargetSchedule(params: {
   afterCycleStart?: string;
 }): { schedule: CycleSchedule; rolledForward: boolean } {
   const today = lagosDate(params.now);
-  let last = params.profile.lastPeriodStartDate;
-
-  for (let i = 0; i < 60; i += 1) {
-    const schedule = calculateCycleSchedule({
-      lastPeriodStartDate: last,
-      cycleLengthDays: params.profile.cycleLengthDays,
-      restockIntervalCycles: params.profile.restockIntervalCycles ?? 1,
-      giftingCutoffDaysBeforePeriod: params.settings.giftingCutoffDaysBeforePeriod,
-      shipDateDaysBeforePeriod: params.settings.shipDateDaysBeforePeriod,
-      giftingCutoffDaysBeforeShip: params.settings.giftingCutoffDaysBeforeShip,
+  const base = {
+    restockDate: params.profile.restockDate,
+    restockIntervalCycles: params.profile.restockIntervalCycles ?? 1,
+    giftingCutoffDaysBeforeRestock: params.settings.giftingCutoffDaysBeforePeriod,
+  };
+  try {
+    // Her current cycle: the next restock day from today. Gifts go there unless its cutoff passed.
+    const current = calculateRestockSchedule({ ...base, restockOnOrAfter: today });
+    const schedule = calculateRestockSchedule({
+      ...base,
+      cutoffOnOrAfter: today,
+      ...(params.afterCycleStart ? { restockAfter: params.afterCycleStart } : {}),
     });
-    const afterOk = params.afterCycleStart ? schedule.predictedPeriodStart > params.afterCycleStart : true;
-    if (today <= schedule.giftingCutoffDate && afterOk) {
-      return { schedule, rolledForward: i > 0 };
-    }
-    last = schedule.predictedPeriodStart;
+    return { schedule, rolledForward: schedule.restockDate !== current.restockDate };
+  } catch {
+    throw new GiftingError(503, "NO_PACKAGE", "Gifting is not available for this list right now.");
   }
-
-  throw new GiftingError(503, "NO_PACKAGE", "Gifting is not available for this list right now.");
 }
 
 interface ListEntry {
@@ -245,7 +242,7 @@ async function firstCollectingPackage(
   let pkg = await upsertTargetPackage(store, profile, schedule, now);
   let skipped = false;
   for (let i = 0; i < 12 && !isPackageCollecting(pkg); i += 1) {
-    schedule = resolveTargetSchedule({ profile, settings, now, afterCycleStart: schedule.predictedPeriodStart }).schedule;
+    schedule = resolveTargetSchedule({ profile, settings, now, afterCycleStart: schedule.restockDate }).schedule;
     pkg = await upsertTargetPackage(store, profile, schedule, now);
     skipped = true;
   }
@@ -255,7 +252,7 @@ async function firstCollectingPackage(
 async function upsertTargetPackage(store: GiftStore, profile: ReadyProfile, schedule: CycleSchedule, now: Date): Promise<PackageDocument> {
   return store.upsertPackage({
     userId: profile.userId,
-    cycleStartDate: schedule.predictedPeriodStart,
+    cycleStartDate: schedule.restockDate,
     shipDate: schedule.shipDate,
     giftingCutoffDate: schedule.giftingCutoffDate,
     city: profile.city,
@@ -356,7 +353,7 @@ async function loadContext(
     const slots = await store.listItems(packageIdOf(pkg));
     const slotById = new Map(slots.map((slot) => [slot.productId, slot]));
     if (listedProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
-      const next = resolveTargetSchedule({ profile: readyProfile, settings, now, afterCycleStart: schedule.predictedPeriodStart });
+      const next = resolveTargetSchedule({ profile: readyProfile, settings, now, afterCycleStart: schedule.restockDate });
       const nextCollecting = await firstCollectingPackage(store, readyProfile, settings, next.schedule, now);
       schedule = nextCollecting.schedule;
       pkg = nextCollecting.pkg;
@@ -450,6 +447,11 @@ export interface GiftPageBasket {
   progressPercent: number;
   fullyFunded: boolean;
   personalShopper: PersonalShopperSummaryDto;
+  /**
+   * How friends can expect it to be used: "delivery" (store is delivery only),
+   * "in_store" (she turned the personal shopper off), or "both". Never an address.
+   */
+  redeemTag: "delivery" | "in_store" | "both";
 }
 
 /** Everything here is safe for a stranger to see. No address, phone, email, cycle dates or bank details. */
@@ -468,6 +470,11 @@ export interface GiftPageData {
   /** Names of baskets she already used this cycle; they reopen next cycle. */
   closedBasketNames: string[];
   overallProgressPercent: number;
+  /**
+   * Her optional monthly goal and the goods gifted toward it this cycle (all baskets).
+   * Baskets may add up to more than the goal. Null when she has not set one.
+   */
+  monthlyGoal: { goalKobo: number; giftedKobo: number; progressPercent: number } | null;
   /** First basket not fully funded (the highlighted default). */
   defaultBasketId: string | null;
   /** The basket this page shows the gift form for: the cart's basket, the linked one, or the default. */
@@ -501,6 +508,7 @@ async function personalShopperFor(ctx: GiftContext, b: BasketContext, deps: Gift
     listTotalKobo: listTotalOf(b),
     existingOrder,
     personalShopperCoveredByOrderId: coveredBy,
+    allowShopper: b.basket.allowShopper !== false,
   });
 }
 
@@ -557,6 +565,16 @@ async function fundedByBasket(ctx: GiftContext, deps: GiftingDeps): Promise<Map<
     result.set(e.basketId, (result.get(e.basketId) ?? 0) + e.amountKobo);
   }
   return result;
+}
+
+function monthlyGoalOf(
+  goalKobo: number | null | undefined,
+  funded: Map<string, number>,
+): GiftPageData["monthlyGoal"] {
+  if (typeof goalKobo !== "number" || goalKobo <= 0) return null;
+  let giftedKobo = 0;
+  for (const amount of funded.values()) giftedKobo += amount;
+  return { goalKobo, giftedKobo, progressPercent: percent(giftedKobo, goalKobo) };
 }
 
 function percent(part: number, whole: number): number {
@@ -616,6 +634,7 @@ async function buildPageData(
       progressPercent: percent(fundedKobo, totalKobo),
       fullyFunded: totalKobo > 0 && fundedKobo >= totalKobo,
       personalShopper: summary,
+      redeemTag: !storeAcceptsWalkIns(b.store) ? "delivery" : b.basket.allowShopper === false ? "in_store" : "both",
       deliveryStoreShareKobo: quote.conciergeStoreShareKobo,
     });
   }
@@ -658,6 +677,7 @@ async function buildPageData(
     closedBasketNames: ctx.closedThisCycle,
     baskets: pageBaskets.map(({ deliveryStoreShareKobo: _omit, ...rest }) => rest),
     overallProgressPercent: percent(overallFunded, overallTotal),
+    monthlyGoal: monthlyGoalOf(ctx.profile.monthlyGoalKobo, funded),
     defaultBasketId,
     selectedBasketId: selected?.id ?? null,
     basketLinked: Boolean(linked),
@@ -1023,6 +1043,14 @@ export async function createCheckoutForItems(
   const store = requireSelectableStore(basketCtx);
 
   let delivery: { conciergeFeeKobo: number; conciergeStoreShareKobo: number; deliveryCostKobo: number } | null = null;
+  if (includeDelivery && basketCtx.basket.allowShopper === false) {
+    // Her switch: delivery lines are never sold for this basket. Goods-only checkout is unaffected.
+    throw new GiftingError(
+      400,
+      "PERSONAL_SHOPPER_NOT_ALLOWED",
+      "She has chosen to collect this basket in store, so delivery can't be added. You can still gift the items.",
+    );
+  }
   if (includeDelivery) {
     const { summary, quote } = await personalShopperFor(ctx, basketCtx, deps);
     if (summary.alreadyCovered) {

@@ -21,6 +21,7 @@ import {
   saveBasketFundingAction,
   saveWishlistAction,
   setBasketClosedAction,
+  setBasketShopperAction,
   setBasketStoreAction,
   updateBasketAction,
 } from "./actions";
@@ -70,6 +71,8 @@ export function BasketSectionClient({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const [newBasketName, setNewBasketName] = useState("");
+  /** Store search filter: every store, or only stores she can walk into. */
+  const [inStoreOnly, setInStoreOnly] = useState(false);
   const [storeDrafts, setStoreDrafts] = useState<Record<string, string>>({});
   const [pendingDrop, setPendingDrop] = useState<{
     basketId: string;
@@ -311,6 +314,19 @@ export function BasketSectionClient({
     });
   }
 
+  function toggleShopper(basket: OwnerBasketSummary) {
+    const next = !basket.allowShopper;
+    run(
+      () => setBasketShopperAction({ basketId: basket.id, allowShopper: next }),
+      () =>
+        next
+          ? `Personal Shopper is on for ${basket.name}. Friends can add delivery again.`
+          : `Personal Shopper is off for ${basket.name}. You'll collect it in store; any delivery credit already covered stays yours.`,
+    );
+  }
+
+  const storesById = new Map(initialNearbyStores.map((st) => [st.id, st]));
+
   const usedStoreIds = new Set(
     baskets.map((b) => b.storeId).filter(Boolean) as string[],
   );
@@ -391,7 +407,7 @@ export function BasketSectionClient({
                 }
               />
               <span>
-                <strong>Remind me before my cycle</strong>
+                <strong>Remind me before my restock day</strong>
                 <span className={styles.reminderSub}>
                   One gentle reminder if items remain uncovered. Never
                   auto-charged.
@@ -478,9 +494,9 @@ export function BasketSectionClient({
                   Your baskets ({openBasketCount} / {maxBaskets})
                 </h2>
                 <p className={styles.hint}>
-                  Make a basket for each kind of care (for example Period care,
-                  Skincare, Hair), each from one store. Friends gift one basket
-                  at a time, and the money goes straight to that basket&apos;s
+                  Make a basket for each kind of care (for example Skincare,
+                  Hair care, Body care), each from one beauty store. Friends
+                  cover one basket at a time, and your Care Credits stay at that
                   store.
                 </p>
               </div>
@@ -517,8 +533,12 @@ export function BasketSectionClient({
               .filter((item): item is OwnerCatalogueItem => Boolean(item));
             const { map, qty } = selectionFor(profile, basket.id);
             const storeChoices = initialNearbyStores.filter(
-              (st) => st.id === basket.storeId || !usedStoreIds.has(st.id),
+              (st) =>
+                st.id === basket.storeId ||
+                (!usedStoreIds.has(st.id) && (!inStoreOnly || st.acceptsWalkIns)),
             );
+            const currentStore = basket.storeId ? storesById.get(basket.storeId) : undefined;
+            const storeDeliveryOnly = currentStore ? !currentStore.acceptsWalkIns : false;
             const isEditing = editing?.basketId === basket.id;
             const closed = basket.status === "closed";
             return (
@@ -535,10 +555,11 @@ export function BasketSectionClient({
                     </h2>
                     <p className={styles.hint}>
                       {basket.storeName ?? "No store yet"}
+                      {storeDeliveryOnly ? " · Delivery only" : ""}
                       {profile.username
                         ? ` · gumdrup.com/${profile.username}/${basket.slug}`
                         : ""}
-                      {basket.storeLocked ? " · store locked this cycle" : ""}
+                      {basket.storeLocked ? " · store locked until next restock" : ""}
                     </p>
                   </div>
                   <div className={styles.rowActions}>
@@ -642,11 +663,27 @@ export function BasketSectionClient({
                       }
                     >
                       <option value="">Choose a store</option>
-                      {storeChoices.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.displayName} · {st.distanceKm.toFixed(1)} km
-                        </option>
-                      ))}
+                      {storeChoices.map((st) => {
+                        // A basket needs a way to redeem: no delivery-only store without a shopper.
+                        const blocked = !st.acceptsWalkIns && !basket.allowShopper && st.id !== basket.storeId;
+                        return (
+                          <option key={st.id} value={st.id} disabled={blocked}>
+                            {st.displayName}
+                            {st.acceptsWalkIns ? "" : " · Delivery only"} · {st.distanceKm.toFixed(1)} km
+                            {blocked ? " (turn on the personal shopper to choose)" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                    <select
+                      className={styles.input}
+                      aria-label="Which stores to show"
+                      value={inStoreOnly ? "in_store" : "all"}
+                      disabled={isPending || basket.storeLocked}
+                      onChange={(e) => setInStoreOnly(e.target.value === "in_store")}
+                    >
+                      <option value="all">All stores</option>
+                      <option value="in_store">In-store available only</option>
                     </select>
                     <button
                       type="button"
@@ -664,6 +701,27 @@ export function BasketSectionClient({
                       {basket.storeId ? "Change store" : "Use this store"}
                     </button>
                   </div>
+                )}
+
+                {!closed && (
+                  <label className={styles.reminderToggle}>
+                    <input
+                      type="checkbox"
+                      checked={basket.allowShopper}
+                      disabled={isPending || (storeDeliveryOnly && basket.allowShopper)}
+                      onChange={() => toggleShopper(basket)}
+                    />
+                    <span>
+                      <strong>Allow Personal Shopper</strong>
+                      <span className={styles.reminderSub}>
+                        {storeDeliveryOnly
+                          ? `${basket.storeName ?? "This store"} is delivery only, so this basket uses Personal Shopper.`
+                          : basket.allowShopper
+                            ? "Friends can add delivery, and you choose whether to use it. You can always go in yourself."
+                            : "Off: friends won't see delivery for this basket and you'll collect it in store. Any delivery credit already covered stays yours."}
+                      </span>
+                    </span>
+                  </label>
                 )}
 
                 {pendingDrop?.basketId === basket.id && (
@@ -700,7 +758,10 @@ export function BasketSectionClient({
                     items={items}
                     selectedMap={map}
                     quantityMap={qty}
-                    lockedIds={profile.lockedPaidProductIds}
+                    lockedIds={profile.lockedPaidProductIds.filter(
+                      (id) => profile.itemStoreStatuses[id] !== "cannot_source",
+                    )}
+                    storeStatuses={profile.itemStoreStatuses}
                     readOnly={closed}
                     onRemove={(productId) => {
                       const nextMap = { ...map };
@@ -727,7 +788,7 @@ export function BasketSectionClient({
                   <p className={styles.hint}>
                     {basket.storeId
                       ? `No items yet. Add some from ${basket.storeName}.`
-                      : "Pick a store, then add items from it."}
+                      : "Pick a beauty store, then add items from it."}
                   </p>
                 )}
 
@@ -847,7 +908,9 @@ export function BasketSectionClient({
                     cityName={profile.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}
-                    lockedPaidIds={profile.lockedPaidProductIds}
+                    lockedPaidIds={profile.lockedPaidProductIds.filter(
+                      (id) => profile.itemStoreStatuses[id] !== "cannot_source",
+                    )}
                     maxItems={itemsPerListCap}
                     toastAboveFooter
                     onChange={(nextMap) => {
@@ -879,7 +942,7 @@ export function BasketSectionClient({
                         >
                           Location &amp; Stores
                         </Link>{" "}
-                        to request your favourite store.
+                        to request your favourite beauty store.
                       </p>
                     }
                   />

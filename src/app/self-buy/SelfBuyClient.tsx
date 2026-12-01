@@ -70,9 +70,9 @@ export function SelfBuyClient({
       setReminderMessage(
         nextChecked
           ? resolvedWhatsapp
-            ? "Reminders turned on — we'll nudge you by email & WhatsApp before your cycle if anything is uncovered."
+            ? "Reminders turned on — we'll nudge you by email & WhatsApp before your restock day if anything is uncovered."
             : "Email reminder turned on (WhatsApp alerts paused)."
-          : "Cycle reminders turned off.",
+          : "Restock reminders turned off.",
       );
     } catch {
       setError("Network error while updating reminder setting.");
@@ -142,27 +142,27 @@ export function SelfBuyClient({
         <header className={styles.header}>
           <h1 className={styles.title}>Set aside for myself</h1>
           <p className={styles.subtitle}>
-            Got extra cash or a stipend? Pre-fund items as credit at your store
-            ahead of your cycle ({view.city} · {view.zone}) so they&apos;re safely
-            waiting when you head to the store. Nothing is ever charged
-            automatically — untick anything you&apos;d rather skip.
+            Got extra cash? Pre-fund Care Credits at your store ahead of your
+            restock day ({view.city} · {view.zone}) so everything is ready when
+            you refill. Nothing is ever charged automatically — untick anything
+            you&apos;d rather skip.
           </p>
         </header>
       )}
 
       {view.nextPackageNotice && (
         <p className={styles.bannerWarn}>
-          This cycle&apos;s gifting window has closed — anything you set aside
-          now becomes credit for your next cycle at your store.
+          Gifting for this restock has closed — anything you set aside now
+          becomes Care Credits for your next restock at your store.
         </p>
       )}
 
       {view.unpaidItems.length === 0 ? (
         <section className={styles.card}>
-          <h2 className={styles.sectionTitle}>Your care basket is all covered</h2>
+          <h2 className={styles.sectionTitle}>Your basket is all covered</h2>
           <p className={styles.muted}>
-            Every item in your basket for this cycle is already covered by loved
-            ones or by you.
+            Every item in your basket for this restock is already covered by
+            friends or by you.
           </p>
           {onGoToHistory ? (
             <button
@@ -260,9 +260,9 @@ export function SelfBuyClient({
             </div>
             {showWhy && (
               <div className={styles.whyBox}>
-                The full item amount goes straight to your store and becomes your
-                credit there. This small service fee covers payment processing
-                and running Gumdrup, and includes {view.vatPercent}% VAT.
+                100% of the item price goes to your store as your Care Credits
+                there. This small service fee covers payment processing and
+                running Gumdrup, and includes {view.vatPercent}% VAT.
               </div>
             )}
             <div className={`${styles.totalRow} ${styles.grandTotal}`}>
@@ -293,14 +293,14 @@ export function SelfBuyClient({
       {initialSelfBuyOptedIn !== undefined && !signedToken && (
         <section className={styles.card}>
           <div className={styles.cardTop}>
-            <h2 className={styles.sectionTitle}>Cycle reminder</h2>
+            <h2 className={styles.sectionTitle}>Restock reminder</h2>
             <span className={styles.badge}>
               {reminderOptedIn ? "Reminder on" : "Off by default"}
             </span>
           </div>
           <p className={styles.muted}>
-            One gentle nudge before your cutoff if items remain uncovered. Never
-            auto-charged.
+            One gentle nudge before your gifting cutoff if items remain
+            uncovered. Never auto-charged.
           </p>
 
           <label className={styles.toggleRow}>
@@ -315,7 +315,7 @@ export function SelfBuyClient({
                 )
               }
             />
-            <span>Remind me before my cycle</span>
+            <span>Remind me before my restock day</span>
           </label>
 
           {reminderOptedIn && (

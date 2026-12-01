@@ -14,10 +14,12 @@ import {
   type RestockIntervalCycles,
   type WishlistDocument,
   type BasketDocument,
+  type StoreFulfilmentStatus,
 } from "@/lib/db/collections";
+import { getFulfilmentStatusesForProducts } from "@/lib/partner/purchases";
 import {
-  calculateCycleSchedule,
-  cycleInputSchema,
+  calculateRestockSchedule,
+  restockInputSchema,
   type CycleSchedule,
 } from "@/lib/cycle/calculator";
 import {
@@ -33,6 +35,7 @@ import {
   type CityCatalogueItem,
 } from "@/lib/catalogue/service";
 import { formatProductWithBrand } from "@/lib/catalogue/brands";
+import type { AppSettings } from "@/lib/settings/schema";
 import { getSettings, type SettingsServiceDeps } from "@/lib/settings/service";
 import {
   findApprovedStoreProductsByIds,
@@ -149,8 +152,7 @@ export function isProfileReadyForDelivery(
     | "zone"
     | "address"
     | "waitlistedCity"
-    | "lastPeriodStartDate"
-    | "cycleLengthDays"
+    | "restockDate"
   >,
 ): boolean {
   return Boolean(
@@ -162,13 +164,29 @@ export function isProfileReadyForDelivery(
       profile.address?.street?.trim() &&
       profile.address?.area?.trim() &&
       !profile.waitlistedCity &&
-      profile.lastPeriodStartDate &&
-      typeof profile.cycleLengthDays === "number" &&
-      profile.cycleLengthDays > 0,
+      profile.restockDate,
   );
 }
 
-/** 1 or 2 cycles; anything from 2 up (including a legacy 3) is 2. */
+/**
+ * The cycle her list is collecting for now: the first restock day whose gifting cutoff
+ * is today or later (Africa/Lagos).
+ */
+export function upcomingRestockSchedule(
+  restockDate: string,
+  restockIntervalCycles: number | null | undefined,
+  settings: Pick<AppSettings, "giftingCutoffDaysBeforePeriod">,
+  now: Date,
+): CycleSchedule {
+  return calculateRestockSchedule({
+    restockDate,
+    restockIntervalCycles: normalizeRestockInterval(restockIntervalCycles),
+    giftingCutoffDaysBeforeRestock: settings.giftingCutoffDaysBeforePeriod,
+    cutoffOnOrAfter: new Date(now.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10),
+  });
+}
+
+/** 1 or 2 months; anything from 2 up (including a legacy 3) is 2. */
 export function normalizeRestockInterval(raw?: number | null): RestockIntervalCycles {
   return typeof raw === "number" && raw >= 2 ? 2 : 1;
 }
@@ -210,8 +228,7 @@ export function isProfileReadyForPublicSharing(
     | "zone"
     | "address"
     | "waitlistedCity"
-    | "lastPeriodStartDate"
-    | "cycleLengthDays"
+    | "restockDate"
     | "basketFundingMode"
     | "whatsappVerified"
     | "noWhatsappConfirmed"
@@ -260,9 +277,11 @@ export interface ProfileSummaryForOwner {
   whatsappConfirmed: boolean;
   username: string | null;
   usernameChangedAt: string | null;
-  lastPeriodStartDate: string | null;
-  cycleLengthDays: number | null;
+  /** Her restock day anchor (repeats monthly, or every two months). */
+  restockDate: string | null;
   restockIntervalCycles: RestockIntervalCycles;
+  /** Optional monthly goal (integer kobo). */
+  monthlyGoalKobo: number | null;
   schedule: CycleSchedule | null;
   city: string | null;
   citySlug: string | null;
@@ -282,6 +301,11 @@ export interface ProfileSummaryForOwner {
   selectedItems: SelectedWishlistItem[];
   /** Product IDs paid by actual cash in the current cycle (locked until next cycle). */
   lockedPaidProductIds: string[];
+  /**
+   * What each store says about her paid items (productId -> status), only when set.
+   * `cannot_source` items may be swapped even though they are paid.
+   */
+  itemStoreStatuses: Record<string, StoreFulfilmentStatus>;
   /** Her baskets in priority order, each pinned to one store. */
   baskets: OwnerBasketSummary[];
   /** Her credit at each store ("Credit at <store>"), goods and delivery kept separate. */
@@ -302,6 +326,8 @@ export interface OwnerBasketSummary {
   slugLocked: boolean;
   hasPaidGifts: boolean;
   itemCount: number;
+  /** Her "Allow a personal shopper" switch (default on). */
+  allowShopper: boolean;
 }
 
 export interface StoreCreditSummary {
@@ -379,8 +405,7 @@ function createMongoProfileStore(): ProfileStore {
         username: null,
         usernameNormalized: null,
         usernameChangedAt: null,
-        lastPeriodStartDate: null,
-        cycleLengthDays: null,
+        restockDate: null,
         city: null,
         citySlug: null,
         zone: null,
@@ -544,6 +569,8 @@ export interface ProfileServiceDeps {
   catalogueDeps?: CatalogueServiceDeps;
   findApprovedStoreProductsByIds?: (ids: string[]) => Promise<StoreProductDto[]>;
   findLockedPaidProductIds?: (userId: string) => Promise<string[]>;
+  /** Store statuses for her paid products (defaults to MongoDB). */
+  findItemStoreStatuses?: (productIds: string[]) => Promise<Record<string, StoreFulfilmentStatus>>;
   creditsDeps?: StoreCreditDeps;
   /** Her baskets (defaults to MongoDB). */
   findBaskets?: (userId: string) => Promise<BasketDocument[]>;
@@ -587,6 +614,16 @@ async function resolveLockedPaidProductIds(
   return findMongoLockedPaidProductIds(userId);
 }
 
+async function resolveItemStoreStatuses(
+  productIds: string[],
+  deps: ProfileServiceDeps,
+): Promise<Record<string, StoreFulfilmentStatus>> {
+  if (productIds.length === 0) return {};
+  if (deps.findItemStoreStatuses) return deps.findItemStoreStatuses(productIds);
+  if (deps.store) return {};
+  return getFulfilmentStatusesForProducts(productIds).catch(() => ({}));
+}
+
 async function resolveStoreProductsByIds(
   ids: string[],
   deps: ProfileServiceDeps,
@@ -621,21 +658,12 @@ async function syncPackageRecordIfReady(
   selectedItems: Array<string | SelectedWishlistItem>,
   deps: ProfileServiceDeps,
 ): Promise<CycleSchedule | null> {
-  if (!profile.lastPeriodStartDate || !profile.cycleLengthDays) {
+  if (!profile.restockDate) {
     return null;
   }
 
   const settings = await getSettings(deps.settingsDeps);
-  const schedule = calculateCycleSchedule({
-    lastPeriodStartDate: profile.lastPeriodStartDate,
-    cycleLengthDays: profile.cycleLengthDays,
-    restockIntervalCycles: normalizeRestockInterval(
-      profile.restockIntervalCycles,
-    ),
-    giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
-    shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
-    giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
-  });
+  const schedule = upcomingRestockSchedule(profile.restockDate, profile.restockIntervalCycles, settings, (deps.now ?? (() => new Date()))());
 
   if (profile.city && profile.citySlug && profile.zone && !profile.waitlistedCity) {
     const cityCatalogue = await listCatalogueForCity(
@@ -674,7 +702,7 @@ async function syncPackageRecordIfReady(
     const now = (deps.now ?? (() => new Date()))();
     await store.upsertOpenPackage({
       userId: profile.userId,
-      cycleStartDate: schedule.predictedPeriodStart,
+      cycleStartDate: schedule.restockDate,
       shipDate: schedule.shipDate,
       giftingCutoffDate: schedule.giftingCutoffDate,
       city: profile.city,
@@ -722,8 +750,8 @@ export async function getOwnerProfileSummary(
       whatsappConfirmed: false,
       username: null,
       usernameChangedAt: null,
-      lastPeriodStartDate: null,
-      cycleLengthDays: null,
+      restockDate: null,
+      monthlyGoalKobo: null,
       restockIntervalCycles: 1,
       schedule: null,
       city: null,
@@ -740,6 +768,7 @@ export async function getOwnerProfileSummary(
       selectedProductIds,
       selectedItems,
       lockedPaidProductIds: [],
+      itemStoreStatuses: {},
       baskets: [],
       storeCredits: [],
     };
@@ -748,17 +777,9 @@ export async function getOwnerProfileSummary(
   const restockIntervalCycles = normalizeRestockInterval(
     profile.restockIntervalCycles,
   );
-  const schedule =
-    profile.lastPeriodStartDate && profile.cycleLengthDays
-      ? calculateCycleSchedule({
-          lastPeriodStartDate: profile.lastPeriodStartDate,
-          cycleLengthDays: profile.cycleLengthDays,
-          restockIntervalCycles,
-          giftingCutoffDaysBeforePeriod: settings.giftingCutoffDaysBeforePeriod,
-          shipDateDaysBeforePeriod: settings.shipDateDaysBeforePeriod,
-          giftingCutoffDaysBeforeShip: settings.giftingCutoffDaysBeforeShip,
-        })
-      : null;
+  const schedule = profile.restockDate
+    ? upcomingRestockSchedule(profile.restockDate, restockIntervalCycles, settings, (deps.now ?? (() => new Date()))())
+    : null;
 
   const basketFundingMode = effectiveBasketFundingMode(profile);
   const selfBuyReminderOptedIn = Boolean(
@@ -771,6 +792,7 @@ export async function getOwnerProfileSummary(
   );
 
   const lockedPaidProductIds = await resolveLockedPaidProductIds(userId, deps);
+  const itemStoreStatuses = await resolveItemStoreStatuses(lockedPaidProductIds, deps);
   let storeCredits: StoreCreditSummary[] = [];
 
   if (!deps.store || deps.creditsDeps) {
@@ -811,9 +833,9 @@ export async function getOwnerProfileSummary(
     usernameChangedAt: profile.usernameChangedAt
       ? profile.usernameChangedAt.toISOString()
       : null,
-    lastPeriodStartDate: profile.lastPeriodStartDate,
-    cycleLengthDays: profile.cycleLengthDays,
+    restockDate: profile.restockDate,
     restockIntervalCycles,
+    monthlyGoalKobo: profile.monthlyGoalKobo ?? null,
     schedule,
     city: profile.city,
     citySlug: profile.citySlug,
@@ -834,6 +856,7 @@ export async function getOwnerProfileSummary(
     selectedProductIds,
     selectedItems,
     lockedPaidProductIds,
+    itemStoreStatuses,
     baskets: await summarizeBaskets(userId, wishlist, deps),
     storeCredits,
   };
@@ -869,6 +892,7 @@ async function summarizeBaskets(
     slugLocked: Boolean(b.slugLockedAt),
     hasPaidGifts: b.hasPaidGifts,
     itemCount: (wishlist?.items ?? []).filter((i) => i.basketId === b._id!.toHexString()).length,
+    allowShopper: b.allowShopper !== false,
   }));
 }
 
@@ -1037,12 +1061,23 @@ export async function claimOrChangeUsername(
   };
 }
 
+/** Her restock day, how often it repeats, and her optional monthly goal (integer kobo). */
+export const restockDetailsSchema = restockInputSchema.extend({
+  monthlyGoalKobo: z
+    .number({ invalid_type_error: "Enter your monthly goal in naira." })
+    .int("Monthly goal must be whole kobo.")
+    .min(100, "Monthly goal must be at least ₦1.")
+    .max(100_000_000, "Monthly goal cannot be more than ₦1,000,000.")
+    .nullable()
+    .optional(),
+});
+
 export async function saveCycleDetails(
   userId: string,
   rawInput: unknown,
   deps: ProfileServiceDeps = {},
 ): Promise<{ schedule: CycleSchedule }> {
-  const parsed = cycleInputSchema.parse(rawInput);
+  const parsed = restockDetailsSchema.parse(rawInput);
   const store = deps.store ?? createMongoProfileStore();
   const now = (deps.now ?? (() => new Date()))();
 
@@ -1050,11 +1085,12 @@ export async function saveCycleDetails(
     store.upsertProfile(
       userId,
       {
-        lastPeriodStartDate: parsed.lastPeriodStartDate,
-        cycleLengthDays: parsed.cycleLengthDays,
+        restockDate: parsed.restockDate,
         restockIntervalCycles: normalizeRestockInterval(
           parsed.restockIntervalCycles,
         ),
+        // Undefined leaves her goal as it is; null clears it.
+        ...(parsed.monthlyGoalKobo !== undefined ? { monthlyGoalKobo: parsed.monthlyGoalKobo } : {}),
       },
       now,
     ),
@@ -1068,7 +1104,7 @@ export async function saveCycleDetails(
   );
 
   if (!schedule) {
-    throw new Error("Could not calculate cycle schedule.");
+    throw new Error("Could not calculate your restock schedule.");
   }
 
   return { schedule };
@@ -1293,10 +1329,13 @@ export async function saveWishlistSelection(
 
   // Enforce strict paid-item locking for the current cycle.
   // Items covered by rollover are NOT in gift_items as "gifted" and stay editable/unlocked.
-  const [lockedPaidIds, existingWishlist] = await Promise.all([
+  const [allLockedPaidIds, existingWishlist] = await Promise.all([
     resolveLockedPaidProductIds(userId, deps),
     store.findWishlist(userId),
   ]);
+  // A paid item the store says it cannot source may be swapped: her credit is naira, not the item.
+  const storeStatuses = await resolveItemStoreStatuses(allLockedPaidIds, deps);
+  const lockedPaidIds = allLockedPaidIds.filter((id) => storeStatuses[id] !== "cannot_source");
   const otherBasketItems = (existingWishlist?.items ?? []).filter((item) => item.basketId !== basketId);
   const thisBasketItems = (existingWishlist?.items ?? []).filter((item) => item.basketId === basketId);
   const thisBasketIds = new Set(thisBasketItems.map((item) => item.productId));

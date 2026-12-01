@@ -25,7 +25,7 @@ import {
   type BasketClosureStore,
 } from "@/lib/cycle/basket-closure";
 import { getStoreAppUrl } from "@/lib/env";
-import { formatStoreDisplayName } from "@/lib/stores/service";
+import { formatStoreDisplayName, storeAcceptsWalkIns } from "@/lib/stores/service";
 
 const PASS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const PASS_CODE_LENGTH = 6;
@@ -51,7 +51,14 @@ export interface CarePassSummaryDto {
   /** Goods credit across all her stores (each store's credit is only spendable there). */
   availableKobo: number;
   /** "Credit at <store>": goods credit per store, largest first. */
-  credits: Array<{ storeId: string; storeName: string; goodsKobo: number; deliveryKobo: number }>;
+  credits: Array<{
+    storeId: string;
+    storeName: string;
+    goodsKobo: number;
+    deliveryKobo: number;
+    /** The store does not accept walk-ins: this credit is redeemed by delivery only. */
+    deliveryOnly: boolean;
+  }>;
 }
 
 export interface CashierLookupResultDto {
@@ -473,9 +480,9 @@ export async function getCarePassSummaryForOwner(
     await rollOverToCycle({ recipientId: userId, activeCycleId: activePkg._id.toHexString() }, deps.creditsDeps);
   }
   const balances = await listBalancesForRecipient(userId, deps.creditsDeps);
-  const byStore = new Map<string, { storeId: string; storeName: string; goodsKobo: number; deliveryKobo: number }>();
+  const byStore = new Map<string, CarePassSummaryDto["credits"][number]>();
   for (const b of balances) {
-    const entry = byStore.get(b.storeId) ?? { storeId: b.storeId, storeName: "", goodsKobo: 0, deliveryKobo: 0 };
+    const entry = byStore.get(b.storeId) ?? { storeId: b.storeId, storeName: "", goodsKobo: 0, deliveryKobo: 0, deliveryOnly: false };
     if (b.kind === "goods") entry.goodsKobo += b.balanceKobo;
     else entry.deliveryKobo += b.balanceKobo;
     byStore.set(b.storeId, entry);
@@ -485,7 +492,11 @@ export async function getCarePassSummaryForOwner(
       .filter((c) => c.goodsKobo > 0 || c.deliveryKobo > 0)
       .map(async (c) => {
         const store = await repo.findPartnerStoreById(c.storeId);
-        return { ...c, storeName: store ? formatStoreDisplayName(store.name, store.branchName) : "Partner store" };
+        return {
+          ...c,
+          storeName: store ? formatStoreDisplayName(store.name, store.branchName) : "Partner store",
+          deliveryOnly: Boolean(store) && !storeAcceptsWalkIns(store),
+        };
       }),
   );
   credits.sort((a, b) => b.goodsKobo - a.goodsKobo);
@@ -577,6 +588,13 @@ export async function initiateRedemptionRequest(
 
   if (!store) {
     throw new CarePassError(404, "STORE_NOT_FOUND", "Partner store is not active.");
+  }
+  if (!storeAcceptsWalkIns(store)) {
+    throw new CarePassError(
+      409,
+      "DELIVERY_ONLY_STORE",
+      "This store is delivery only, so it cannot redeem at the counter. Her credit here is used through Personal Shopper deliveries.",
+    );
   }
 
   const [profile, activePkg] = await Promise.all([

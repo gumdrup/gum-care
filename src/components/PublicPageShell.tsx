@@ -33,8 +33,8 @@ export function PublicFooter({
             />
           </Link>
           <p className={styles.proseMuted}>
-            Period care, gifted by the people who love you. A product of{" "}
-            <strong>Heracules Design &amp; Tech Ltd</strong>.
+            Her care, covered. Social gifting for her monthly restock. A product
+            of <strong>Heracules Design &amp; Tech Ltd</strong>.
           </p>
         </div>
 

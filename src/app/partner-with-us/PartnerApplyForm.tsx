@@ -58,7 +58,7 @@ export function PartnerApplyForm() {
       }
       setSuccess(
         payload.message ??
-          "Application received! Our partnerships team will reach out within 24 hours.",
+          "Application received! Our partnerships team will review your details and get in touch.",
       );
       setStoreName("");
       setBranchName("");
@@ -94,14 +94,14 @@ export function PartnerApplyForm() {
       <div className={styles.twoCol}>
         <div className={styles.field}>
           <label htmlFor="pa-store-name" className={styles.label}>
-            Store or pharmacy name
+            Beauty store name
           </label>
           <input
             id="pa-store-name"
             type="text"
             required
             maxLength={120}
-            placeholder="e.g. H-Medix Pharmacy"
+            placeholder="Your beauty store name"
             className={styles.input}
             value={storeName}
             onChange={(e) => setStoreName(e.target.value)}
@@ -135,16 +135,16 @@ export function PartnerApplyForm() {
             value={storeType}
             onChange={(e) => setStoreType(e.target.value as StoreType)}
           >
+            <option value="health_beauty">Beauty store</option>
             <option value="pharmacy">Pharmacy</option>
             <option value="supermarket">Supermarket / Retail Store</option>
-            <option value="health_beauty">Health &amp; Beauty Mart</option>
             <option value="other">Other</option>
           </select>
         </div>
 
         <div className={styles.field}>
           <label htmlFor="pa-skus" className={styles.label}>
-            Care products stocked
+            Products stocked
           </label>
           <select
             id="pa-skus"
@@ -152,9 +152,9 @@ export function PartnerApplyForm() {
             value={estimatedSkus}
             onChange={(e) => setEstimatedSkus(e.target.value)}
           >
-            <option value="10–25 products">10–25 care products</option>
-            <option value="25–50 products">25–50 care products</option>
-            <option value="50+ products">50+ care products</option>
+            <option value="10–25 products">10–25 products</option>
+            <option value="25–50 products">25–50 products</option>
+            <option value="50+ products">50+ products</option>
           </select>
         </div>
       </div>

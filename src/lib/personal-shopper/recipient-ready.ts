@@ -133,24 +133,24 @@ export async function notifyRecipientCycleReady(
 
   const subject = hasShopper
     ? "Your Gumdrup basket is ready — confirm when to deliver"
-    : "Your Gumdrup basket is ready to redeem in-store";
+    : "Your Gumdrup basket is ready to collect in store";
 
   const bodyText = hasShopper
     ? [
         `Hi ${firstName},`,
         "",
-        `Your Gumdrup care basket is ready (${balanceLabel} loaded) and Personal Shopper delivery from ${psOrder?.storeName ?? "your partner store"} is covered.`,
+        `Your Gumdrup basket is ready (${balanceLabel} in Care Credits) and Personal Shopper delivery from ${psOrder?.storeName ?? "your partner beauty store"} is covered.`,
         "",
         "We haven't sent your order to the store yet so you can receive it when you're available — or switch to a one-off drop-off spot like work.",
         "",
-        `Open Actions to initiate delivery: ${actionsUrl}`,
+        `Open Actions to start delivery: ${actionsUrl}`,
       ].join("\n")
     : [
         `Hi ${firstName},`,
         "",
-        `Your Gumdrup care baskets are ready: ${balanceLabel} of credit at your stores.`,
+        `Your Gumdrup baskets are ready: ${balanceLabel} in Care Credits at your partner stores.`,
         "",
-        "Walk into your store anytime and show your Care Pass QR code + 4-digit PIN at the counter to redeem.",
+        "Visit your store anytime and show your Care Pass QR code + 4-digit PIN at the counter to redeem.",
         "",
         `Open your Care Pass & Actions: ${actionsUrl}`,
       ].join("\n");

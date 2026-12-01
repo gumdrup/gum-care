@@ -6,16 +6,16 @@ import { requirePartnerStoreManager, requirePartnerStoreStaff, type PartnerStaff
 import { runProductAction } from "@/lib/partner/product-actions";
 import { getSettings } from "@/lib/settings/service";
 import { listActiveCareCategories } from "@/lib/stores/categories";
-import { effectiveStoreSlotLimit, listStoreProductsForStore } from "@/lib/stores/products";
+import { effectiveStoreSlotLimit, listCurrentStoreProducts, pageArchivedStoreProducts } from "@/lib/stores/products";
 import { StoreServiceError } from "@/lib/stores/service";
 
 const noStore = { "Cache-Control": "no-store" };
 
 async function loadProductsView(staff: PartnerStaffContext) {
-  const [settings, categories, products] = await Promise.all([
+  const [settings, categories, current] = await Promise.all([
     getSettings(),
     listActiveCareCategories(),
-    listStoreProductsForStore(staff.activeStore.id),
+    listCurrentStoreProducts(staff.activeStore.id),
   ]);
   return {
     isManager: staff.isManager,
@@ -24,7 +24,10 @@ async function loadProductsView(staff: PartnerStaffContext) {
       settings,
     ),
     categories,
-    products,
+    /** Products using a slot (active, pending or approved): at most the slot limit. */
+    products: current.products,
+    /** Deactivated or rejected products, loaded in pages with `?list=archive`. */
+    archivedCount: current.archivedCount,
   };
 }
 
@@ -42,8 +45,13 @@ function errorResponse(error: unknown, fallback: string): NextResponse {
 /** The store's catalogue, care categories and slot limit for `?storeId=` (any staff). */
 export async function GET(request: Request): Promise<NextResponse> {
   try {
-    const requestedStoreId = new URL(request.url).searchParams.get("storeId")?.trim() || undefined;
-    const staff = await requirePartnerStoreStaff(requestedStoreId);
+    const params = new URL(request.url).searchParams;
+    const staff = await requirePartnerStoreStaff(params.get("storeId")?.trim() || undefined);
+    if (params.get("list") === "archive") {
+      return NextResponse.json(await pageArchivedStoreProducts(staff.activeStore.id, params.get("cursor")), {
+        headers: noStore,
+      });
+    }
     return NextResponse.json(await loadProductsView(staff), { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not load store products right now.");

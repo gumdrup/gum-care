@@ -7,6 +7,7 @@ import type {
 import { validateUsername } from "@/lib/username/rules";
 import {
   listPartnerApplications,
+  pageArchivedPartnerApplications,
   PARTNERS_INBOX_EMAIL,
   submitContactInquiry,
   submitPartnerApplication,
@@ -128,8 +129,11 @@ describe("public contact inquiries & partner store applications", () => {
     );
     expect(updated).toBe(true);
 
-    const after = await listPartnerApplications(deps);
-    expect(after[0]?.status).toBe("onboarded");
+    // Onboarded leaves the open queue and moves to the paged archive.
+    expect(await listPartnerApplications(deps)).toHaveLength(0);
+    const archived = await pageArchivedPartnerApplications(null, deps);
+    expect(archived.items.map((a) => a.status)).toEqual(["onboarded"]);
+    expect(archived.nextCursor).toBeNull();
   });
 
   it("reserves public legal, contact, and partner route slugs against username claims", () => {

@@ -19,38 +19,59 @@ export const STARTER_CARE_CATEGORIES: ReadonlyArray<
   Omit<CareCategoryDocument, "_id" | "createdAt" | "updatedAt">
 > = [
   {
+    slug: "skincare",
+    name: "Skincare",
+    description: "Cleansers, serums, moisturisers, sunscreen and treatments.",
+    sortOrder: 1,
+    active: true,
+  },
+  {
+    slug: "hair-care",
+    name: "Hair care",
+    description: "Shampoos, conditioners, oils, treatments and styling.",
+    sortOrder: 2,
+    active: true,
+  },
+  {
+    slug: "body-care",
+    name: "Body care",
+    description: "Body washes, lotions, butters, scrubs and fragrance.",
+    sortOrder: 3,
+    active: true,
+  },
+  {
     slug: "period-care",
     name: "Period Care",
     description: "Pads, tampons, liners, and gentle daily period essentials.",
-    sortOrder: 1,
+    sortOrder: 4,
     active: true,
   },
   {
     slug: "pain-and-warmth",
     name: "Pain & Warmth",
     description: "Heat patches, hot water bottles, cramp balms, and soothing relief.",
-    sortOrder: 2,
+    sortOrder: 5,
     active: true,
   },
   {
     slug: "teas-and-treats",
     name: "Teas & Treats",
-    description: "Herbal teas, dark chocolate, and comforting cycle treats.",
-    sortOrder: 3,
+    description: "Herbal teas, dark chocolate, and everyday comforts.",
+    sortOrder: 6,
     active: true,
   },
   {
     slug: "body-and-skincare",
     name: "Body & Skincare",
     description: "Body mists, gentle cleansers, lotions, and shower comforts.",
-    sortOrder: 4,
+    sortOrder: 7,
     active: true,
   },
   {
     slug: "comfort-and-wellness",
     name: "Comfort & Wellness",
     description: "Vitamins, electrolytes, cosy essentials, and everyday wellness.",
-    sortOrder: 5,
+    sortOrder: 8,
     active: true,
   },
 ];
@@ -143,8 +164,10 @@ export function createMongoCareCategoryStore(): CareCategoryStore {
       if (items.length === 0) return;
       const db = await getDb();
       const { careCategories } = getCollections(db);
-      const count = await careCategories.estimatedDocumentCount();
-      if (count > 0) return;
+      // Adds any starter category that is missing (new ones ship with releases); never
+      // touches a category that exists, so Root's edits and deactivations stay.
+      const present = await careCategories.countDocuments({ slug: { $in: items.map((i) => i.slug) } });
+      if (present >= items.length) return;
 
       await careCategories.bulkWrite(
         items.map((item) => ({

@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { getGiftShareMeta } from "@/lib/gifting/service";
 
 export const runtime = "nodejs";
-export const alt = "Gumdrup care list";
+export const alt = "Gumdrup care basket";
 export const size = {
   width: 1200,
   height: 630,
@@ -71,7 +71,7 @@ export default async function GiftOpenGraphImage({
               color: "#3b1230",
             }}
           >
-            Care wishlist
+            Monthly restock
           </div>
         </div>
 
@@ -112,15 +112,15 @@ export default async function GiftOpenGraphImage({
                 color: "#7a5a68",
               }}
             >
-              Pick something thoughtful from her care list — Gumdrup handles
-              wrapping and delivery.
+              She picked the exact products she uses — chip in toward her
+              monthly restock.
             </div>
           </div>
 
           {headerUrl ? (
             <img
               src={headerUrl}
-              alt={`${displayName}'s care list`}
+              alt={`${displayName}'s care basket`}
               width={420}
               height={360}
               style={{
@@ -159,7 +159,7 @@ export default async function GiftOpenGraphImage({
                   color: "#3b1230",
                 }}
               >
-                Thoughtful care
+                Her care, covered.
               </div>
             </div>
           )}
@@ -185,7 +185,7 @@ export default async function GiftOpenGraphImage({
               fontWeight: 600,
             }}
           >
-            Open care list
+            Open basket
           </span>
         </div>
       </div>
