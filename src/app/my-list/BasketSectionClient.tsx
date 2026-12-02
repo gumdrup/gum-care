@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/ConfirmDialog";
 import type { BasketFundingMode } from "@/lib/db/collections";
 import { formatKobo } from "@/lib/money";
 import { DELIVERY_ESTIMATE_COPY } from "@/lib/personal-shopper/copy";
@@ -63,6 +64,7 @@ export function BasketSectionClient({
   maxBaskets,
 }: BasketSectionClientProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [isPending, startTransition] = useTransition();
@@ -75,6 +77,12 @@ export function BasketSectionClient({
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [highlightedBasketId, setHighlightedBasketId] = useState<string | null>(
+    null,
+  );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [newBasketName, setNewBasketName] = useState("");
   /** Store search filter: every store, or only stores she can walk into. */
@@ -164,14 +172,49 @@ export function BasketSectionClient({
     });
   }
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
+  function showToast(message: string) {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMessage(message);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 5500);
+  }
+
+  function dismissToast() {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = null;
+    setToastMessage(null);
+  }
+
   function addBasket() {
     const name = newBasketName.trim();
     if (!name) return;
     run(
       () => createBasketAction({ name }),
-      () => {
+      ({ basketId }) => {
         setNewBasketName("");
-        return `Added "${name}". Now pick its store.`;
+        const msg = `Created "${name}". Pick a store below to add items.`;
+        showToast(msg);
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        setHighlightedBasketId(basketId);
+        highlightTimerRef.current = setTimeout(() => {
+          setHighlightedBasketId(null);
+          highlightTimerRef.current = null;
+        }, 3000);
+        requestAnimationFrame(() => {
+          document
+            .getElementById(`basket-${basketId}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+        return msg;
       },
     );
   }
@@ -279,10 +322,20 @@ export function BasketSectionClient({
     );
   }
 
-  function handleFundingChange(
+  async function handleFundingChange(
     nextMode: BasketFundingMode,
     nextReminderOptIn?: boolean,
   ) {
+    if (nextMode === "me" && profile.basketFundingMode !== "me") {
+      const ok = await confirm({
+        title: "Switch basket to private?",
+        description:
+          "Your public gifting link will be hidden and friend reminders will pause until you switch back.",
+        confirmLabel: "Switch to Me",
+        tone: "warning",
+      });
+      if (!ok) return;
+    }
     setErrorMessage(null);
     setSuccessMessage(null);
     const reminderVal =
@@ -315,8 +368,18 @@ export function BasketSectionClient({
     });
   }
 
-  function toggleShopper(basket: OwnerBasketSummary) {
+  async function toggleShopper(basket: OwnerBasketSummary) {
     const next = !basket.allowShopper;
+    if (!next) {
+      const ok = await confirm({
+        title: `Turn off Personal Shopper for ${basket.name}?`,
+        description:
+          "Friends won't be able to add delivery for this basket and you'll collect items in store. Any delivery credit already covered stays yours.",
+        confirmLabel: "Turn off",
+        tone: "warning",
+      });
+      if (!ok) return;
+    }
     run(
       () => setBasketShopperAction({ basketId: basket.id, allowShopper: next }),
       () =>
@@ -503,7 +566,13 @@ export function BasketSectionClient({
               </div>
             </div>
             {openBasketCount < maxBaskets ? (
-              <div className={styles.rowActions}>
+              <form
+                className={styles.rowActions}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addBasket();
+                }}
+              >
                 <input
                   className={styles.input}
                   aria-label="New basket name"
@@ -513,14 +582,13 @@ export function BasketSectionClient({
                   onChange={(e) => setNewBasketName(e.target.value)}
                 />
                 <button
-                  type="button"
+                  type="submit"
                   className={styles.primaryButton}
                   disabled={isPending || !newBasketName.trim()}
-                  onClick={addBasket}
                 >
-                  Add basket
+                  {isPending ? "Adding…" : "Add basket"}
                 </button>
-              </div>
+              </form>
             ) : (
               <p className={styles.hint}>
                 You have the maximum of {maxBaskets} baskets.
@@ -546,7 +614,10 @@ export function BasketSectionClient({
             return (
               <section
                 key={basket.id}
-                className={styles.card}
+                id={`basket-${basket.id}`}
+                className={`${styles.card} ${
+                  highlightedBasketId === basket.id ? styles.basketCardNew : ""
+                }`}
                 aria-label={basket.name}
               >
                 <div className={styles.listHeader}>
@@ -788,16 +859,25 @@ export function BasketSectionClient({
                     storeStatuses={profile.itemStoreStatuses}
                     readOnly={closed || storeUnavailable}
                     onRemove={(productId) => {
-                      const nextMap = { ...map };
-                      const nextQty = { ...qty };
-                      delete nextMap[productId];
-                      delete nextQty[productId];
-                      persistItems(
-                        basket.id,
-                        nextMap,
-                        nextQty,
-                        `Updated ${basket.name}.`,
-                      );
+                      const itemName = itemsById.get(productId)?.name ?? "this item";
+                      void confirm({
+                        title: `Remove ${itemName}?`,
+                        description: `This removes it from ${basket.name}. You can add it back anytime.`,
+                        confirmLabel: "Remove item",
+                        tone: "warning",
+                      }).then((ok) => {
+                        if (!ok) return;
+                        const nextMap = { ...map };
+                        const nextQty = { ...qty };
+                        delete nextMap[productId];
+                        delete nextQty[productId];
+                        persistItems(
+                          basket.id,
+                          nextMap,
+                          nextQty,
+                          `Updated ${basket.name}.`,
+                        );
+                      });
                     }}
                     onQuantityChange={(productId, nextQtyVal) =>
                       persistItems(
@@ -845,15 +925,25 @@ export function BasketSectionClient({
                       type="button"
                       className={styles.secondaryButton}
                       disabled={isPending}
-                      onClick={() =>
-                        run(
-                          () => setBasketClosedAction(basket.id, !closed),
-                          () =>
-                            closed
-                              ? `Reopened ${basket.name}.`
-                              : `Closed ${basket.name}.`,
-                        )
-                      }
+                      onClick={() => {
+                        void confirm({
+                          title: closed ? `Reopen ${basket.name}?` : `Close ${basket.name}?`,
+                          description: closed
+                            ? "This basket will become visible on your public page again."
+                            : "Friends won't be able to gift new items in this basket while it's closed. Your existing Care Credits stay safe.",
+                          confirmLabel: closed ? "Reopen basket" : "Close basket",
+                          tone: closed ? "primary" : "warning",
+                        }).then((ok) => {
+                          if (!ok) return;
+                          run(
+                            () => setBasketClosedAction(basket.id, !closed),
+                            () =>
+                              closed
+                                ? `Reopened ${basket.name}.`
+                                : `Closed ${basket.name}.`,
+                          );
+                        });
+                      }}
                     >
                       {closed ? "Reopen" : "Close basket"}
                     </button>
@@ -862,12 +952,23 @@ export function BasketSectionClient({
                       type="button"
                       className={styles.secondaryButton}
                       disabled={isPending}
-                      onClick={() =>
-                        run(
-                          () => deleteBasketAction(basket.id),
-                          () => `Deleted ${basket.name}.`,
-                        )
-                      }
+                      onClick={() => {
+                        void confirm({
+                          title: `Delete "${basket.name}"?`,
+                          description:
+                            items.length > 0
+                              ? `This deletes ${basket.name} and its ${items.length} ${items.length === 1 ? "item" : "items"}. You can't undo this.`
+                              : `This deletes ${basket.name}. You can't undo this.`,
+                          confirmLabel: "Delete basket",
+                          tone: "warning",
+                        }).then((ok) => {
+                          if (!ok) return;
+                          run(
+                            () => deleteBasketAction(basket.id),
+                            () => `Deleted ${basket.name}.`,
+                          );
+                        });
+                      }}
                     >
                       Delete
                     </button>
@@ -1003,6 +1104,25 @@ export function BasketSectionClient({
           </div>,
           document.body,
         )}
+      {toastMessage && (
+        <div
+          className={styles.multiStoreToastWrap}
+          role="status"
+          aria-live="polite"
+        >
+          <div className={`${styles.multiStoreToast} ${styles.toastSuccess}`}>
+            <span className={styles.multiStoreToastText}>{toastMessage}</span>
+            <button
+              type="button"
+              className={`${styles.multiStoreToastClose} ${styles.toastSuccessClose}`}
+              onClick={dismissToast}
+              aria-label="Dismiss notification"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

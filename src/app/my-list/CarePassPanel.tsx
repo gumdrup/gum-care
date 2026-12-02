@@ -7,6 +7,7 @@ import type {
   CarePassSummaryDto,
   RecipientActiveRequestDto,
 } from "@/lib/care-pass/service";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { formatKobo } from "@/lib/money";
 import type { PersonalShopperSummaryDto } from "@/lib/personal-shopper/service";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
@@ -47,6 +48,7 @@ export function CarePassPanel({
   initialPersonalShoppers,
   nearbyStores,
 }: CarePassPanelProps) {
+  const confirm = useConfirm();
   const [pass, setPass] = useState<CarePassSummaryDto>(initialPass);
   const [activeRequest, setActiveRequest] =
     useState<RecipientActiveRequestDto | null>(initialActiveRequest);
@@ -112,6 +114,16 @@ export function CarePassPanel({
 
   async function handleCancel() {
     if (!activeRequest) return;
+    if (activeRequest.status === "awaiting_pin") {
+      const ok = await confirm({
+        title: "Cancel redemption request?",
+        description:
+          "This cancels the cashier's current Care Pass request. No Care Credits will be spent.",
+        confirmLabel: "Cancel request",
+        tone: "warning",
+      });
+      if (!ok) return;
+    }
     setCancelling(true);
     try {
       await fetch("/api/me/care-pass/cancel", {

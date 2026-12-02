@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/ConfirmDialog";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
 import { claimUsernameAction } from "../actions";
 import styles from "../my-list.module.css";
@@ -17,6 +18,7 @@ export function LinkSectionClient({
   usernameChangeLimitDays,
 }: LinkSectionClientProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [username, setUsername] = useState(initialProfile.username ?? "");
@@ -32,8 +34,18 @@ export function LinkSectionClient({
     }
   }, [initialProfile]);
 
-  function handleClaimUsername(event: FormEvent<HTMLFormElement>) {
+  async function handleClaimUsername(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const cleaned = username.trim().toLowerCase();
+    if (profile.username && cleaned && cleaned !== profile.username.toLowerCase()) {
+      const ok = await confirm({
+        title: `Change your link to gumdrup.com/${cleaned}?`,
+        description: `Your old link will redirect, and you won't be able to change your link again for ${usernameChangeLimitDays} days.`,
+        confirmLabel: "Change link",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
     setErrorMessage(null);
     setSuccessMessage(null);
     startTransition(async () => {

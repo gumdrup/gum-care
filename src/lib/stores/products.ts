@@ -485,6 +485,82 @@ export async function deactivateStoreProduct(
 /** Active and not rejected: the store's current catalogue. */
 const CURRENT = { active: true, approvalStatus: { $in: ["pending", "approved"] as StoreProductApprovalStatus[] } };
 
+export type PartnerProductStockFilter = "all" | "in_stock" | "out_of_stock" | "no_photo";
+
+export interface PartnerProductsPageResult {
+  products: StoreProductDto[];
+  total: number;
+  totalCurrent: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+  archivedCount: number;
+  liveShopCount: number;
+}
+
+/** Paginated, searchable, filterable view of a store's current catalogue for the store portal. */
+export async function pageCurrentStoreProducts(params: {
+  storeId: string;
+  q?: string | null;
+  categoryId?: string | null;
+  stock?: PartnerProductStockFilter | null;
+  page?: number;
+  limit?: number;
+}): Promise<PartnerProductsPageResult> {
+  const storeId = params.storeId.trim();
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const limit = Math.max(1, Math.min(100, Math.floor(params.limit ?? 25)));
+  const search = params.q?.trim() ?? "";
+  const categoryId = params.categoryId?.trim() ?? "";
+  const stock: PartnerProductStockFilter =
+    params.stock === "in_stock" || params.stock === "out_of_stock" || params.stock === "no_photo"
+      ? params.stock
+      : "all";
+
+  const baseMatch: Record<string, unknown> = { storeId, ...CURRENT };
+  const andClauses: Record<string, unknown>[] = [baseMatch];
+  if (categoryId) andClauses.push({ categoryId });
+  if (stock === "in_stock") andClauses.push({ inStock: { $ne: false } });
+  else if (stock === "out_of_stock") andClauses.push({ inStock: false });
+  else if (stock === "no_photo") {
+    andClauses.push({ $or: [{ photoUrl: "" }, { photoUrl: { $exists: false } }] });
+  }
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), "i");
+    andClauses.push({ $or: [{ name: rx }, { brandName: rx }, { sku: rx }, { description: rx }] });
+  }
+  const filteredMatch = andClauses.length === 1 ? baseMatch : { $and: andClauses };
+
+  const db = await getDb();
+  const { storeProducts } = getCollections(db);
+
+  const [docs, total, totalCurrent, archivedCount, liveShopCount, { storeNames, categoryNames }] =
+    await Promise.all([
+      storeProducts
+        .find(filteredMatch)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray(),
+      storeProducts.countDocuments(filteredMatch),
+      storeProducts.countDocuments(baseMatch),
+      storeProducts.countDocuments({ storeId, $nor: [CURRENT] }),
+      storeProducts.countDocuments({ ...baseMatch, inStock: { $ne: false }, photoUrl: { $gt: "" } }),
+      loadLookupMaps({}),
+    ]);
+
+  return {
+    products: docs.map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+    total,
+    totalCurrent,
+    page,
+    limit,
+    hasMore: page * limit < total,
+    archivedCount,
+    liveShopCount,
+  };
+}
+
 function isCurrent(doc: Pick<StoreProductDocument, "active" | "approvalStatus">): boolean {
   return doc.active && (doc.approvalStatus === "pending" || doc.approvalStatus === "approved");
 }

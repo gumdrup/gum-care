@@ -93,7 +93,8 @@ async function basketAction<T>(task: (userId: string) => Promise<T>, fallback: s
 
 export async function createBasketAction(input: { name: string }) {
   return basketAction(async (userId) => {
-    await createBasket(userId, input);
+    const basket = await createBasket(userId, { ...input, position: "top" });
+    return { basketId: basket._id!.toHexString() };
   }, "Could not add the basket right now.");
 }
 

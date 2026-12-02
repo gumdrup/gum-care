@@ -154,6 +154,20 @@ describe("baskets", () => {
     ]);
   });
 
+  it("places a newly created basket at the top when position is top", async () => {
+    const t = setup(4);
+    await createBasket("u1", { name: "Period care" }, t.deps);
+    await createBasket("u1", { name: "Skincare" }, t.deps);
+    const top = await createBasket("u1", { name: "Haircare", position: "top" }, t.deps);
+    const ordered = [...t.baskets].sort((a, b) => a.priority - b.priority);
+    expect(top.priority).toBe(1);
+    expect(ordered.map((b) => [b.name, b.priority])).toEqual([
+      ["Haircare", 1],
+      ["Period care", 2],
+      ["Skincare", 3],
+    ]);
+  });
+
   it("each basket gets a different store; a store already used by another basket is rejected", async () => {
     const t = setup();
     const one = await createBasket("u1", { name: "Period care" }, t.deps);

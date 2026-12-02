@@ -2006,6 +2006,20 @@
   background-color: var(--color-panel);
 }
 
+.toastSuccess {
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+}
+
+.toastSuccessClose {
+  color: var(--color-success-text);
+}
+
+.basketCardNew {
+  background-color: var(--color-panel);
+  transition: background-color 400ms ease;
+}
+
 @media (min-width: 640px) {
   .storeDirectoryGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { PhoneInput } from "@/components/PhoneInput";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -30,6 +31,7 @@ export function DetailsSectionClient({
   headerImageMaxSizeBytes,
 }: DetailsSectionClientProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [name, setName] = useState(initialProfile.name);
@@ -125,6 +127,13 @@ export function DetailsSectionClient({
   }
 
   async function handleRemoveHeaderImage() {
+    const ok = await confirm({
+      title: "Remove header banner?",
+      description: "This removes your custom banner image from your public page.",
+      confirmLabel: "Remove image",
+      tone: "warning",
+    });
+    if (!ok) return;
     setErrorMessage(null);
     setSuccessMessage(null);
     setImageBusy(true);

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { CountryCode } from "libphonenumber-js";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { PhoneInput } from "@/components/PhoneInput";
 import {
   DEFAULT_PHONE_COUNTRY,
@@ -27,6 +28,7 @@ export function WhatsAppVerifyCard({
   onProfileUpdated,
 }: WhatsAppVerifyCardProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState(!profile.whatsappConfirmed);
   const [waCountry, setWaCountry] = useState<CountryCode>(DEFAULT_PHONE_COUNTRY);
   const [waPhone, setWaPhone] = useState(() =>
@@ -114,7 +116,15 @@ export function WhatsAppVerifyCard({
     });
   }
 
-  function handleConfirmNoWhatsApp() {
+  async function handleConfirmNoWhatsApp() {
+    const ok = await confirm({
+      title: "Use email alerts only?",
+      description:
+        "You won't receive WhatsApp updates for deliveries or Care Pass codes — we'll send them to your email instead.",
+      confirmLabel: "Use email only",
+      tone: "warning",
+    });
+    if (!ok) return;
     setError(null);
     setSuccess(null);
     startTransition(async () => {

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { formatKobo } from "@/lib/money";
 import type { TillSpendDto } from "@/lib/personal-shopper/till-spend";
 import styles from "../my-list.module.css";
@@ -20,6 +21,7 @@ interface TillSpendApprovalProps {
  */
 export function TillSpendApproval({ orderId, storeName, spend, setError, setSuccess }: TillSpendApprovalProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
@@ -145,7 +147,16 @@ export function TillSpendApproval({ orderId, storeName, spend, setError, setSucc
             type="button"
             className={styles.primaryButton}
             disabled={busy}
-            onClick={() => void send({ decision: "approve" })}
+            onClick={() => {
+              void confirm({
+                title: `Approve ${amount} at ${storeName}?`,
+                description: `This takes ${amount} from your Care Credits at ${storeName} and cannot be undone.`,
+                confirmLabel: `Approve ${amount}`,
+                tone: "primary",
+              }).then((ok) => {
+                if (ok) void send({ decision: "approve" });
+              });
+            }}
           >
             {busy ? "Approving…" : `Approve ${amount}`}
           </button>

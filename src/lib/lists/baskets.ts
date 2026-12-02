@@ -181,6 +181,7 @@ export async function listBaskets(recipientId: string, deps: BasketDeps = {}): P
 
 export const createBasketSchema = z.object({
   name: z.string().trim().min(1, "Name your basket.").max(40, "Basket names are at most 40 characters."),
+  position: z.enum(["top", "bottom"]).optional().default("bottom"),
 });
 
 export async function createBasket(recipientId: string, rawInput: unknown, deps: BasketDeps = {}): Promise<BasketDocument> {
@@ -192,11 +193,23 @@ export async function createBasket(recipientId: string, rawInput: unknown, deps:
   }
   const now = clock(deps);
   const taken = new Set(baskets.map((b) => b.slug));
+
+  let priority: number;
+  if (input.position === "top" && baskets.length > 0) {
+    const ordered = [...baskets].sort((a, b) => a.priority - b.priority);
+    await Promise.all(
+      ordered.map((b, i) => repo.updateBasket(recipientId, idOf(b), { priority: i + 2, updatedAt: now })),
+    );
+    priority = 1;
+  } else {
+    priority = baskets.reduce((max, b) => Math.max(max, b.priority), 0) + 1;
+  }
+
   return repo.insertBasket({
     recipientId,
     name: input.name,
     slug: uniqueSlug(slugFromName(input.name) || "basket", taken),
-    priority: baskets.reduce((max, b) => Math.max(max, b.priority), 0) + 1,
+    priority,
     storeId: null,
     storeName: null,
     lockedCycleId: null,

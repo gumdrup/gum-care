@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { RequestStoreBox } from "@/components/RequestStoreBox";
 import type { ResolvedPlace } from "@/lib/location/places";
@@ -22,6 +23,7 @@ export function LocationSectionClient({
   discoveryRadiusKm,
 }: LocationSectionClientProps) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [profile, setProfile] =
     useState<ProfileSummaryForOwner>(initialProfile);
   const [selectedLocation, setSelectedLocation] =
@@ -89,7 +91,7 @@ export function LocationSectionClient({
     }
   }
 
-  function handleSaveCityAddress(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveCityAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -98,6 +100,20 @@ export function LocationSectionClient({
         "Select your location from the suggestions before saving.",
       );
       return;
+    }
+
+    const locationChanged =
+      Boolean(profile.city) &&
+      (selectedLocation.formattedAddress !== profile.location?.formattedAddress ||
+        selectedLocation.city !== profile.city);
+    if (locationChanged) {
+      const ok = await confirm({
+        title: "Update your delivery location?",
+        description: `Save ${selectedLocation.formattedAddress} as your delivery location? Nearby partner stores and delivery estimates will update to match.`,
+        confirmLabel: "Update location",
+        tone: "primary",
+      });
+      if (!ok) return;
     }
 
     startTransition(async () => {

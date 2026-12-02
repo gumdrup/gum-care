@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bodoni_Moda, Onest } from "next/font/google";
+import { ConfirmProvider } from "@/components/ConfirmDialog";
 import { NavigationProgress } from "@/components/NavigationProgress";
 import "./globals.css";
 
@@ -72,8 +73,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body>
-        <NavigationProgress />
-        {children}
+        <ConfirmProvider>
+          <NavigationProgress />
+          {children}
+        </ConfirmProvider>
       </body>
     </html>
   );
