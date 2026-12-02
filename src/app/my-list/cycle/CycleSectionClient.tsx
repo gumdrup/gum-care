@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { formatKobo } from "@/lib/money";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
@@ -38,6 +38,10 @@ export function CycleSectionClient({ initialProfile }: CycleSectionClientProps) 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setProfile(initialProfile);
+  }, [initialProfile]);
 
   const goalKobo = parseNairaToKobo(goalInput);
 

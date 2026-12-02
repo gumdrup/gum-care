@@ -44,7 +44,35 @@ export default async function ShopPage({ params }: { params: Promise<{ slug: str
 
   return (
     <PublicPageShell
-      eyebrow={page.verified ? "Verified partner" : "Partner store"}
+      eyebrow={
+        page.verified ? (
+          <span className={styles.verifiedPartner}>
+            <svg
+              className={styles.verifiedBadge}
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"
+                fill="currentColor"
+              />
+              <path
+                d="m9 12 2 2 4-4"
+                stroke="var(--color-success-bg)"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>Verified partner</span>
+          </span>
+        ) : (
+          "Partner store"
+        )
+      }
       title={page.displayName}
       lead={`${page.area}, ${page.city}`}
       meta={page.acceptsWalkIns ? "Walk-ins welcome: redeem your Care Pass at the counter, or have it delivered." : "Delivery only: orders are shopped and delivered to you."}

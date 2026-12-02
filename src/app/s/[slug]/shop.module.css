@@ -1,3 +1,19 @@
+.verifiedPartner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 8px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-success-bg);
+  color: var(--color-success-text);
+  line-height: 1;
+}
+
+.verifiedBadge {
+  flex-shrink: 0;
+  display: block;
+}
+
 .startBand {
   display: flex;
   flex-wrap: wrap;
@@ -121,6 +137,35 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.giftFormHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.closeButton {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-target);
+  min-height: var(--touch-target);
+  margin: -8px -8px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.closeButton:hover,
+.closeButton:focus-visible {
+  background-color: var(--color-panel);
+  color: var(--color-text);
 }
 
 .input {

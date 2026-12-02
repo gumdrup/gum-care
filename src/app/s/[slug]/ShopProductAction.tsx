@@ -65,6 +65,11 @@ export function ShopProductAction({
     if (name) router.push(`/${encodeURIComponent(name)}`);
   }
 
+  function closeGiftForm() {
+    setAsking(false);
+    setUsername("");
+  }
+
   if (mode === "add") {
     if (result?.status === "added" || result?.status === "already_there") {
       return (
@@ -110,13 +115,41 @@ export function ShopProductAction({
     );
   }
   return (
-    <form className={styles.giftForm} onSubmit={gift}>
-      <label className={styles.note} htmlFor={`gift-${productId}`}>
-        Gifts go through her Gumdrup page. Her username or link:
-      </label>
+    <form
+      className={styles.giftForm}
+      onSubmit={gift}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") closeGiftForm();
+      }}
+    >
+      <div className={styles.giftFormHeader}>
+        <label className={styles.note} htmlFor={`gift-${productId}`}>
+          Gifts go through her Gumdrup page. Her username or link:
+        </label>
+        <button
+          type="button"
+          className={styles.closeButton}
+          aria-label="Close gift form"
+          onClick={closeGiftForm}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6l-12 12" />
+          </svg>
+        </button>
+      </div>
       <input
         id={`gift-${productId}`}
         className={styles.input}
+        autoFocus
         autoComplete="off"
         placeholder="e.g. adaeze"
         aria-label={`Who is ${productName} for?`}

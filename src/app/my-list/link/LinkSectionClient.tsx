@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ProfileSummaryForOwner } from "@/lib/profile/service";
@@ -24,6 +24,13 @@ export function LinkSectionClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setProfile(initialProfile);
+    if (initialProfile.username) {
+      setUsername((prev) => prev || initialProfile.username || "");
+    }
+  }, [initialProfile]);
 
   function handleClaimUsername(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -26,8 +26,8 @@ export const STARTER_CARE_CATEGORIES: ReadonlyArray<
     active: true,
   },
   {
-    slug: "hair-care",
-    name: "Hair care",
+    slug: "haircare",
+    name: "Haircare",
     description: "Shampoos, conditioners, oils, treatments and styling.",
     sortOrder: 2,
     active: true,
@@ -49,7 +49,8 @@ export const STARTER_CARE_CATEGORIES: ReadonlyArray<
   {
     slug: "pain-and-warmth",
     name: "Pain & Warmth",
-    description: "Heat patches, hot water bottles, cramp balms, and soothing relief.",
+    description:
+      "Heat patches, hot water bottles, cramp balms, and soothing relief.",
     sortOrder: 5,
     active: true,
   },
@@ -70,8 +71,32 @@ export const STARTER_CARE_CATEGORIES: ReadonlyArray<
   {
     slug: "comfort-and-wellness",
     name: "Comfort & Wellness",
-    description: "Vitamins, electrolytes, cosy essentials, and everyday wellness.",
+    description:
+      "Vitamins, electrolytes, cosy essentials, and everyday wellness.",
     sortOrder: 8,
+    active: true,
+  },
+  {
+    slug: "hair-accessories",
+    name: "Hair Accessories",
+    description:
+      "Scrunchies, clips, headbands, and everything needed for a good hair day.",
+    sortOrder: 9,
+    active: true,
+  },
+  {
+    slug: "fragrance",
+    name: "Fragrance",
+    description: "Perfumes, body mists, and everything needed for a good day.",
+    sortOrder: 10,
+    active: true,
+  },
+  {
+    slug: "make-up",
+    name: "Make-up",
+    description:
+      "Lipsticks, glosses, eye palettes, concealers, and face essentials.",
+    sortOrder: 11,
     active: true,
   },
 ];
@@ -147,10 +172,7 @@ export function createMongoCareCategoryStore(): CareCategoryStore {
     async listAll() {
       const db = await getDb();
       const { careCategories } = getCollections(db);
-      return careCategories
-        .find({})
-        .sort({ sortOrder: 1, name: 1 })
-        .toArray();
+      return careCategories.find({}).sort({ sortOrder: 1, name: 1 }).toArray();
     },
 
     async findById(id) {
@@ -166,7 +188,9 @@ export function createMongoCareCategoryStore(): CareCategoryStore {
       const { careCategories } = getCollections(db);
       // Adds any starter category that is missing (new ones ship with releases); never
       // touches a category that exists, so Root's edits and deactivations stay.
-      const present = await careCategories.countDocuments({ slug: { $in: items.map((i) => i.slug) } });
+      const present = await careCategories.countDocuments({
+        slug: { $in: items.map((i) => i.slug) },
+      });
       if (present >= items.length) return;
 
       await careCategories.bulkWrite(

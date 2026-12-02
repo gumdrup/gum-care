@@ -44,6 +44,7 @@ export function ActionsSectionClient({
   const router = useRouter();
 
   // The store claimed, dispatched or delivered, or sent a till total: reload the page's data.
+  useEffect(() => setProfile(initialProfile), [initialProfile]);
   useEffect(() => setOverview(initialOverview), [initialOverview]);
   useRealtime(["delivery.updated", "till-spend.updated"], () => router.refresh());
 

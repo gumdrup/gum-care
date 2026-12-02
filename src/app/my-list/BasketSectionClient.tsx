@@ -68,6 +68,11 @@ export function BasketSectionClient({
   const [isPending, startTransition] = useTransition();
   const saveSeqRef = useRef(0);
 
+  // Keep client state synced when server props refresh (e.g. after first-signup onboarding completes).
+  useEffect(() => {
+    setProfile(initialProfile);
+  }, [initialProfile]);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 

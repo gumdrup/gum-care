@@ -149,11 +149,12 @@ export function OwnerWorkspaceShell({
   const pathname = usePathname();
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [publishingDraft, setPublishingDraft] = useState(false);
   const [onboardingNotice, setOnboardingNotice] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
-  const [, startTransition] = useTransition();
+  const [isRefreshing, startRefreshTransition] = useTransition();
   const hydratedDraftRef = useRef(false);
 
   const activeMeta = resolveSectionFromPathname(pathname);
@@ -188,23 +189,37 @@ export function OwnerWorkspaceShell({
       return;
     }
 
-    startTransition(async () => {
-      const res = await completeOnboardingAction(draft);
-      sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
-      if (!res.ok) {
-        setOnboardingNotice({ kind: "error", text: res.error });
-        return;
+    void (async () => {
+      setPublishingDraft(true);
+      try {
+        const res = await completeOnboardingAction(draft);
+        sessionStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
+        if (!res.ok) {
+          setOnboardingNotice({ kind: "error", text: res.error });
+          return;
+        }
+        setOnboardingNotice({
+          kind: "ok",
+          text:
+            res.profile.basketFundingMode === "me"
+              ? "Your Gumdrup basket is saved and ready!"
+              : res.profile.whatsappConfirmed
+                ? "Your Gumdrup list is live and ready to share!"
+                : "Your Gumdrup basket is saved! Verify WhatsApp in Actions when you're ready to share your link.",
+        });
+        startRefreshTransition(() => {
+          router.replace("/my-list");
+          router.refresh();
+        });
+      } catch {
+        setOnboardingNotice({
+          kind: "error",
+          text: "Could not finish saving your basket. Refresh the page to try again.",
+        });
+      } finally {
+        setPublishingDraft(false);
       }
-      setOnboardingNotice({
-        kind: "ok",
-        text:
-          res.profile.basketFundingMode === "me"
-            ? "Your Gumdrup basket is saved and ready!"
-            : "Your Gumdrup list is live and ready to share!",
-      });
-      router.replace("/my-list");
-      router.refresh();
-    });
+    })();
   }, [router]);
 
   return (
@@ -415,7 +430,17 @@ export function OwnerWorkspaceShell({
             </div>
           )}
 
-          {children}
+          {publishingDraft || isRefreshing ? (
+            <section className={styles.card} role="status" aria-live="polite">
+              <h2 className={styles.cardTitle}>Saving your basket…</h2>
+              <p className={styles.hint}>
+                Setting up your location, partner store baskets, and restock
+                schedule.
+              </p>
+            </section>
+          ) : (
+            children
+          )}
         </main>
       </div>
     </div>

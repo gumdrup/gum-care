@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useState,
   useTransition,
   type ChangeEvent,
@@ -42,6 +43,10 @@ export function DetailsSectionClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setProfile(initialProfile);
+  }, [initialProfile]);
 
   const maxMbLabel = (headerImageMaxSizeBytes / (1024 * 1024)).toFixed(1);
 

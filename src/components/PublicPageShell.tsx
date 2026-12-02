@@ -5,7 +5,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import styles from "./public-pages.module.css";
 
 interface PublicPageShellProps {
-  eyebrow: string;
+  eyebrow: ReactNode;
   title: ReactNode;
   lead: string;
   meta?: string;

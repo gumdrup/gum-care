@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { LocationAutocomplete } from "@/components/LocationAutocomplete";
 import { RequestStoreBox } from "@/components/RequestStoreBox";
@@ -52,6 +52,11 @@ export function LocationSectionClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setProfile(initialProfile);
+    setNearbyStores(initialNearbyStores);
+  }, [initialProfile, initialNearbyStores]);
 
   async function handleLocationSelect(place: ResolvedPlace | null) {
     setSelectedLocation(place);
