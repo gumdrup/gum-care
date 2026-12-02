@@ -8,6 +8,7 @@ import {
   pageArchivedPartnerApplications,
 } from "@/lib/inquiries/service";
 import { getSettings } from "@/lib/settings/service";
+import { publishStoreChanged } from "@/lib/realtime/publish";
 import { listGroupedStoreRequests, listPartnerStores, StoreServiceError } from "@/lib/stores/service";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -64,6 +65,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     const actor = await requireActor({ allowedRoles: ["root"] });
     const body: unknown = await request.json().catch(() => null);
     const store = await runStoreAdminAction(body, actor.email);
+    const action =
+      body && typeof body === "object" && "action" in body && typeof (body as { action?: unknown }).action === "string"
+        ? (body as { action: string }).action
+        : undefined;
+    if (store) {
+      await publishStoreChanged(store.id, store.status, action);
+    }
     return NextResponse.json({ store, ...(await loadStoresView()) }, { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not update the store right now.");

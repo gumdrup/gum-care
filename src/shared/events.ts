@@ -10,15 +10,17 @@ import { z } from "zod";
 
 /** Rooms. A socket joins only the rooms listed in the token Next issued for it. */
 export const rooms = {
-  /** Staff of one store: deliveries, alerts, till-spend decisions, import progress. */
+  /** Staff of one store: deliveries, alerts, till-spend decisions, import progress, setup/activation. */
   store: (storeId: string) => `store:${storeId}`,
   /** One signed-in user (her own baskets, till-spend requests). */
   user: (userId: string) => `user:${userId}`,
   /** One basket, public: delivery status for her and the friends who gifted. */
   basket: (basketId: string) => `basket:${basketId}`,
+  /** Gumdrup admin rooms (e.g. `admin:root` for store setup and activation). */
+  admin: (scope: "root") => `admin:${scope}`,
 } as const;
 
-export const ROOM_PATTERN = /^(store|user|basket):[A-Za-z0-9_-]{1,64}$/;
+export const ROOM_PATTERN = /^(store|user|basket|admin):[A-Za-z0-9_-]{1,64}$/;
 
 export const REALTIME_EVENTS = {
   /** A Personal Shopper order changed (new, claimed, dispatched, delivered…). */
@@ -29,6 +31,12 @@ export const REALTIME_EVENTS = {
   "alerts.updated": z.object({ unclaimed: z.number().int().nonnegative() }),
   /** A basket's delivery status changed (public room). */
   "basket.delivery": z.object({ basketId: z.string(), status: z.string() }),
+  /** A partner store's setup, activation, bank, or status changed. */
+  "store.updated": z.object({
+    storeId: z.string(),
+    status: z.string(),
+    reason: z.string().optional(),
+  }),
   /** Catalogue import progress. */
   "import.progress": z.object({
     importId: z.string(),

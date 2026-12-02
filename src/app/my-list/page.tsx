@@ -8,8 +8,9 @@ import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
 import { getSettings } from "@/lib/settings/service";
 import {
+  countApprovedProductsByStores,
   findApprovedStoreProductsByIds,
-  listApprovedProductsForStores,
+  type StoreProductDto,
 } from "@/lib/stores/products";
 import {
   findNearbyPartnerStores,
@@ -193,24 +194,21 @@ export default async function MyListPage({
         .filter((id): id is string => Boolean(id)),
     ]),
   );
-  const approvedStoreProducts =
+
+  // Only load counts for store cards and metadata for items already in her baskets.
+  // Full per-store catalogues load on demand (paginated + searchable) when she opens a store.
+  const [productCountsByStore, selectedStoreProducts] = await Promise.all([
     catalogueStoreIds.length > 0
-      ? await listApprovedProductsForStores(catalogueStoreIds).catch(() => [])
-      : [];
+      ? countApprovedProductsByStores(catalogueStoreIds).catch(
+          () => ({}) as Record<string, number>,
+        )
+      : Promise.resolve({} as Record<string, number>),
+    profile.selectedProductIds.length > 0
+      ? findApprovedStoreProductsByIds(profile.selectedProductIds).catch(() => [])
+      : Promise.resolve([]),
+  ]);
 
-  const nearbyProductIdSet = new Set(approvedStoreProducts.map((p) => p.id));
-  const cityProductIdSet = new Set(rawCityCatalogue.map((p) => p.id));
-  const missingSelectedIds = profile.selectedProductIds.filter(
-    (id) => !nearbyProductIdSet.has(id) && !cityProductIdSet.has(id),
-  );
-  const extraSelectedStoreProducts =
-    missingSelectedIds.length > 0
-      ? await findApprovedStoreProductsByIds(missingSelectedIds).catch(() => [])
-      : [];
-
-  const toOwnerCatalogueItem = (
-    p: (typeof approvedStoreProducts)[number],
-  ): OwnerCatalogueItem => ({
+  const toOwnerCatalogueItem = (p: StoreProductDto): OwnerCatalogueItem => ({
     id: p.id,
     slug: p.id,
     name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
@@ -223,10 +221,14 @@ export default async function MyListPage({
     priceKobo: p.priceKobo,
   });
 
-  const storeCatalogueItems: OwnerCatalogueItem[] =
-    approvedStoreProducts.map(toOwnerCatalogueItem);
   const extraSelectedItems: OwnerCatalogueItem[] =
-    extraSelectedStoreProducts.map(toOwnerCatalogueItem);
+    selectedStoreProducts.map(toOwnerCatalogueItem);
+
+  const nearbyStoresWithCounts: NearbyPartnerStoreDto[] =
+    nearbyResult.stores.map((s) => ({
+      ...s,
+      productCount: productCountsByStore[s.id] ?? 0,
+    }));
 
   const cityCatalogue: OwnerCatalogueItem[] = rawCityCatalogue.map(
     ({ id, slug, name, description, photoUrl, brands }) => ({
@@ -243,9 +245,9 @@ export default async function MyListPage({
     <BasketSectionClient
       initialProfile={profile}
       initialCityCatalogue={cityCatalogue}
-      initialStoreProducts={storeCatalogueItems}
+      initialStoreProducts={[]}
       initialExtraSelectedProducts={extraSelectedItems}
-      initialNearbyStores={nearbyResult.stores}
+      initialNearbyStores={nearbyStoresWithCounts}
       itemsPerListCap={settings.itemsPerList}
       maxBaskets={settings.maxBasketsPerCycle}
     />

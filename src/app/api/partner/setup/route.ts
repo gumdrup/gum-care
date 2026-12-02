@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { isAuthorizationError, toAuthErrorResponse } from "@/lib/auth/guard";
 import { requirePartnerStoreSetupAccess } from "@/lib/partner/auth";
 import { buildSetupView, runSetupAction } from "@/lib/partner/setup-actions";
+import { publishStoreChanged } from "@/lib/realtime/publish";
 import { StoreServiceError } from "@/lib/stores/service";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -45,6 +46,15 @@ export async function POST(request: Request): Promise<NextResponse> {
     const result = await runSetupAction(body, storeId, { email: actor.email, isRoot: actor.role === "root" });
     // Re-read: the action may have changed status, bank or address.
     const { store } = await requirePartnerStoreSetupAccess(storeId);
+    if (
+      result.action === "complete_setup" ||
+      result.action === "request_bank_change" ||
+      result.action === "update_address" ||
+      result.action === "set_walk_ins" ||
+      result.action === "confirm_deliveries"
+    ) {
+      await publishStoreChanged(storeId, store.status, result.action);
+    }
     return NextResponse.json({ result, view: await buildSetupView(store) }, { headers: noStore });
   } catch (error) {
     return errorResponse(error, "Could not save your store details right now.");

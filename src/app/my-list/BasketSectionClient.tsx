@@ -100,6 +100,7 @@ export function BasketSectionClient({
     Record<string, number>
   >({});
   const [modalError, setModalError] = useState<string | null>(null);
+  const [knownItems, setKnownItems] = useState<Record<string, OwnerCatalogueItem>>({});
 
   useEffect(() => {
     if (!addModalOpen) return;
@@ -130,16 +131,10 @@ export function BasketSectionClient({
     const map = new Map<string, OwnerCatalogueItem>();
     for (const item of initialExtraSelectedProducts) map.set(item.id, item);
     for (const item of initialStoreProducts) map.set(item.id, item);
+    for (const item of Object.values(knownItems)) map.set(item.id, item);
     return map;
-  }, [initialExtraSelectedProducts, initialStoreProducts]);
+  }, [initialExtraSelectedProducts, initialStoreProducts, knownItems]);
 
-  const activeStoreProducts = useMemo(
-    () =>
-      initialStoreProducts.filter(
-        (p) => activeBasket && p.storeId === activeBasket.storeId,
-      ),
-    [initialStoreProducts, activeBasket],
-  );
   const activeStores = useMemo(
     () =>
       initialNearbyStores.filter(
@@ -544,6 +539,7 @@ export function BasketSectionClient({
                 (!usedStoreIds.has(st.id) && (!inStoreOnly || st.acceptsWalkIns)),
             );
             const currentStore = basket.storeId ? storesById.get(basket.storeId) : undefined;
+            const storeUnavailable = Boolean(basket.storeId && !basket.storeAvailable);
             const storeDeliveryOnly = currentStore ? !currentStore.acceptsWalkIns : false;
             const isEditing = editing?.basketId === basket.id;
             const closed = basket.status === "closed";
@@ -558,6 +554,12 @@ export function BasketSectionClient({
                     <h2 className={styles.cardTitle}>
                       {index + 1}. {basket.name}
                       {closed ? " (closed)" : ""}
+                      {storeUnavailable && !closed ? (
+                        <>
+                          {" "}
+                          <span className={styles.badgeWarning}>Store unavailable</span>
+                        </>
+                      ) : null}
                     </h2>
                     <p className={styles.hint}>
                       {basket.storeName ?? "No store yet"}
@@ -654,12 +656,23 @@ export function BasketSectionClient({
                   </div>
                 ) : null}
 
+                {storeUnavailable && !closed && (
+                  <div role="alert" className={styles.bannerWarning}>
+                    {basket.hasPaidGifts
+                      ? `${basket.storeName ?? "This store"} is currently paused on Gumdrup. This basket is hidden from your public page for new gifts, while your existing Care Credits and active orders remain safe.`
+                      : `${basket.storeName ?? "This store"} is currently unavailable on Gumdrup, so this basket is hidden from your public page. Switch to another store below or remove this basket to free up the slot.`}
+                  </div>
+                )}
+
                 {!closed && (
                   <div className={styles.rowActions}>
                     <select
                       className={styles.input}
                       aria-label={`Store for ${basket.name}`}
-                      value={storeDrafts[basket.id] ?? basket.storeId ?? ""}
+                      value={
+                        storeDrafts[basket.id] ??
+                        (storeUnavailable ? "" : (basket.storeId ?? ""))
+                      }
                       disabled={isPending || basket.storeLocked}
                       onChange={(e) =>
                         setStoreDrafts((prev) => ({
@@ -668,7 +681,9 @@ export function BasketSectionClient({
                         }))
                       }
                     >
-                      <option value="">Choose a store</option>
+                      <option value="">
+                        {storeUnavailable ? "Choose another store" : "Choose a store"}
+                      </option>
                       {storeChoices.map((st) => {
                         // A basket needs a way to redeem: no delivery-only store without a shopper.
                         const blocked = !st.acceptsWalkIns && !basket.allowShopper && st.id !== basket.storeId;
@@ -709,7 +724,7 @@ export function BasketSectionClient({
                   </div>
                 )}
 
-                {!closed && (
+                {!closed && !storeUnavailable && (
                   <label className={styles.reminderToggle}>
                     <input
                       type="checkbox"
@@ -771,7 +786,7 @@ export function BasketSectionClient({
                       (id) => profile.itemStoreStatuses[id] !== "cannot_source",
                     )}
                     storeStatuses={profile.itemStoreStatuses}
-                    readOnly={closed}
+                    readOnly={closed || storeUnavailable}
                     onRemove={(productId) => {
                       const nextMap = { ...map };
                       const nextQty = { ...qty };
@@ -802,7 +817,7 @@ export function BasketSectionClient({
                 )}
 
                 <div className={styles.rowActions}>
-                  {!closed && (
+                  {!closed && !storeUnavailable && (
                     <button
                       type="button"
                       className={styles.primaryButton}
@@ -911,12 +926,21 @@ export function BasketSectionClient({
 
                 <div className={styles.card}>
                   <StoreBasketBrowser
-                    storeProducts={activeStoreProducts}
+                    key={activeBasket?.storeId ?? "none"}
                     nearbyStores={activeStores}
                     initialStoreId={activeBasket?.storeId ?? null}
+                    initialStoreName={activeBasket?.storeName ?? null}
+                    singleStoreOnly
                     cityName={profile.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}
+                    onItemsLoaded={(loaded) => {
+                      setKnownItems((prev) => {
+                        const next = { ...prev };
+                        for (const item of loaded) next[item.id] = item;
+                        return next;
+                      });
+                    }}
                     lockedPaidIds={profile.lockedPaidProductIds.filter(
                       (id) => profile.itemStoreStatuses[id] !== "cannot_source",
                     )}

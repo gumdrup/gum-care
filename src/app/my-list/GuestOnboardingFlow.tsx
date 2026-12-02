@@ -21,12 +21,11 @@ import {
   analyzeBasketStores,
   splitSelectionIntoBaskets,
 } from "@/lib/stores/basket";
-import type { StoreProductDto } from "@/lib/stores/products";
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import type { OwnerCatalogueItem } from "./BasketItemGrid";
 import { BasketSplitNotice } from "./BasketSplitNotice";
 import { SelectedItemsList } from "./SelectedItemsList";
-import { groupStoreProducts, StoreBasketBrowser } from "./StoreBasketBrowser";
+import { groupNearbyStores, StoreBasketBrowser } from "./StoreBasketBrowser";
 import styles from "./my-list.module.css";
 
 export const ONBOARDING_DRAFT_STORAGE_KEY = "gumdrup-onboarding-draft";
@@ -67,9 +66,10 @@ export function GuestOnboardingFlow({
   const [selectedLocation, setSelectedLocation] =
     useState<ResolvedPlace | null>(null);
   const [nearbyStores, setNearbyStores] = useState<NearbyPartnerStoreDto[]>([]);
-  const [nearbyStoreProducts, setNearbyStoreProducts] = useState<
-    OwnerCatalogueItem[]
-  >([]);
+  const [knownStoreItems, setKnownStoreItems] = useState<
+    Record<string, OwnerCatalogueItem>
+  >({});
+  const [onboardingStoreQuery, setOnboardingStoreQuery] = useState("");
   const [activeRadiusKm, setActiveRadiusKm] = useState(discoveryRadiusKm);
   const [loadingNearby, setLoadingNearby] = useState(false);
 
@@ -118,18 +118,46 @@ export function GuestOnboardingFlow({
     return cataloguesByCitySlug[selectedLocation.citySlug] ?? [];
   }, [cataloguesByCitySlug, selectedLocation]);
 
-  const availableItems =
-    nearbyStoreProducts.length > 0 ? nearbyStoreProducts : fallbackCityItems;
+  const itemById = useMemo(() => {
+    const map = new Map<string, OwnerCatalogueItem>();
+    for (const item of fallbackCityItems) map.set(item.id, item);
+    for (const item of Object.values(knownStoreItems)) map.set(item.id, item);
+    return map;
+  }, [fallbackCityItems, knownStoreItems]);
 
-  const itemById = useMemo(
-    () => new Map(availableItems.map((item) => [item.id, item])),
-    [availableItems],
-  );
+  const itemStoreById = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const item of Object.values(knownStoreItems)) {
+      map.set(item.id, item.storeId ?? null);
+    }
+    return map;
+  }, [knownStoreItems]);
+
+  const savedStoreByProduct = useMemo(() => {
+    const record: Record<string, string | null> = {};
+    for (const item of Object.values(knownStoreItems)) {
+      record[item.id] = item.storeId ?? null;
+    }
+    return record;
+  }, [knownStoreItems]);
 
   const onboardingStoreGroups = useMemo(
-    () => groupStoreProducts(nearbyStoreProducts, nearbyStores, selectedMap),
-    [nearbyStoreProducts, nearbyStores, selectedMap],
+    () => groupNearbyStores(nearbyStores, selectedMap, itemStoreById),
+    [nearbyStores, selectedMap, itemStoreById],
   );
+
+  const filteredOnboardingStores = useMemo(() => {
+    const q = onboardingStoreQuery.trim().toLowerCase();
+    if (!q) return onboardingStoreGroups;
+    return onboardingStoreGroups.filter(
+      (s) =>
+        s.displayName.toLowerCase().includes(q) ||
+        (s.area?.toLowerCase().includes(q) ?? false),
+    );
+  }, [onboardingStoreGroups, onboardingStoreQuery]);
+
+  const hasAvailableItems =
+    onboardingStoreGroups.length > 0 || fallbackCityItems.length > 0;
 
   const selectedCatalogueItems = useMemo<OwnerCatalogueItem[]>(() => {
     const items: OwnerCatalogueItem[] = [];
@@ -204,7 +232,8 @@ export function GuestOnboardingFlow({
     setStatusMessage(null);
     if (!place) {
       setNearbyStores([]);
-      setNearbyStoreProducts([]);
+      setKnownStoreItems({});
+      setOnboardingStoreQuery("");
       return;
     }
 
@@ -215,33 +244,20 @@ export function GuestOnboardingFlow({
       );
       if (!res.ok) {
         setNearbyStores([]);
-        setNearbyStoreProducts([]);
+        setKnownStoreItems({});
         return;
       }
       const data = (await res.json()) as {
         radiusKm?: number;
         stores?: NearbyPartnerStoreDto[];
-        products?: StoreProductDto[];
       };
       setActiveRadiusKm(data.radiusKm ?? discoveryRadiusKm);
       setNearbyStores(data.stores ?? []);
-      setNearbyStoreProducts(
-        (data.products ?? []).map((p) => ({
-          id: p.id,
-          slug: p.id,
-          name: p.brandName ? `${p.name} (${p.brandName})` : p.name,
-          description: p.description,
-          photoUrl: p.photoUrl,
-          brands: [],
-          storeId: p.storeId,
-          storeName: p.storeName,
-          categoryName: p.categoryName,
-          priceKobo: p.priceKobo,
-        })),
-      );
+      setKnownStoreItems({});
+      setOnboardingStoreQuery("");
     } catch {
       setNearbyStores([]);
-      setNearbyStoreProducts([]);
+      setKnownStoreItems({});
     } finally {
       setLoadingNearby(false);
     }
@@ -353,7 +369,7 @@ export function GuestOnboardingFlow({
 
   function handleBucketNext() {
     setErrorMessage(null);
-    if (availableItems.length > 0 && selectedProductIds.length === 0) {
+    if (hasAvailableItems && selectedProductIds.length === 0) {
       setErrorMessage("Pick at least one item for your care basket.");
       return;
     }
@@ -707,7 +723,7 @@ export function GuestOnboardingFlow({
                     : `Pick a beauty store around ${selectedLocation.area} to choose products friends and family can cover for you.`}
               </p>
             </div>
-            {selectedCatalogueItems.length > 0 && availableItems.length > 0 && (
+            {selectedCatalogueItems.length > 0 && hasAvailableItems && (
               <button
                 type="button"
                 className={styles.secondaryButton}
@@ -830,44 +846,72 @@ export function GuestOnboardingFlow({
                 Choose a store to pick items. Each store you pick from becomes
                 its own basket (up to {maxBasketsPerCycle}).
               </p>
+              {onboardingStoreGroups.length > 4 && (
+                <div className={styles.catalogueSearchWrap}>
+                  <input
+                    type="search"
+                    className={styles.catalogueSearchInput}
+                    placeholder="Search stores by name or area…"
+                    aria-label="Search nearby partner stores"
+                    value={onboardingStoreQuery}
+                    onChange={(e) => setOnboardingStoreQuery(e.target.value)}
+                  />
+                  {onboardingStoreQuery && (
+                    <button
+                      type="button"
+                      className={styles.catalogueSearchClear}
+                      aria-label="Clear store search"
+                      onClick={() => setOnboardingStoreQuery("")}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              )}
               <div
                 className={`${styles.storeDirectoryGrid} ${styles.scrollableStoreList}`}
               >
-                {onboardingStoreGroups.map((store) => {
-                  const metaParts = [
-                    store.area,
-                    typeof store.distanceKm === "number"
-                      ? `${store.distanceKm.toFixed(1)} km`
-                      : null,
-                    `${store.items.length} ${store.items.length === 1 ? "item" : "items"}`,
-                  ].filter(Boolean);
+                {filteredOnboardingStores.length === 0 ? (
+                  <p className={styles.hint}>
+                    No nearby stores match &ldquo;{onboardingStoreQuery.trim()}&rdquo;.
+                  </p>
+                ) : (
+                  filteredOnboardingStores.map((store) => {
+                    const metaParts = [
+                      store.area,
+                      typeof store.distanceKm === "number"
+                        ? `${store.distanceKm.toFixed(1)} km`
+                        : null,
+                      `${store.productCount} ${store.productCount === 1 ? "item" : "items"}`,
+                    ].filter(Boolean);
 
-                  return (
-                    <button
-                      key={store.id}
-                      type="button"
-                      className={styles.storeDirCard}
-                      onClick={() => openOnboardingStoreModal(store.id)}
-                    >
-                      <div className={styles.storeDirMain}>
-                        <strong className={styles.storeDirName}>
-                          {store.displayName}
-                        </strong>
-                        <span className={styles.storeDirMeta}>
-                          {metaParts.join(" · ")}
-                        </span>
-                      </div>
-                      <div className={styles.storeDirRight}>
-                        <span
-                          className={styles.storeDirChevron}
-                          aria-hidden="true"
-                        >
-                          →
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
+                    return (
+                      <button
+                        key={store.id}
+                        type="button"
+                        className={styles.storeDirCard}
+                        onClick={() => openOnboardingStoreModal(store.id)}
+                      >
+                        <div className={styles.storeDirMain}>
+                          <strong className={styles.storeDirName}>
+                            {store.displayName}
+                          </strong>
+                          <span className={styles.storeDirMeta}>
+                            {metaParts.join(" · ")}
+                          </span>
+                        </div>
+                        <div className={styles.storeDirRight}>
+                          <span
+                            className={styles.storeDirChevron}
+                            aria-hidden="true"
+                          >
+                            →
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           ) : fallbackCityItems.length > 0 ? (
@@ -932,7 +976,7 @@ export function GuestOnboardingFlow({
                   </h2>
                   <span className={styles.basketModalMeta}>
                     {draftSelectedIds.length} / {itemsPerListCap} selected
-                    {nearbyStoreProducts.length > 0
+                    {onboardingStoreGroups.length > 0
                       ? ` · Partner beauty stores around ${selectedLocation.area}`
                       : ` · ${selectedLocation.city}`}
                   </span>
@@ -959,9 +1003,9 @@ export function GuestOnboardingFlow({
                 <div className={styles.card}>
                   <StoreBasketBrowser
                     key={`${selectedLocation.formattedAddress}-${modalInitialStoreId ?? "all"}`}
-                    storeProducts={nearbyStoreProducts}
                     fallbackCatalogue={fallbackCityItems}
                     nearbyStores={nearbyStores}
+                    savedStoreByProduct={savedStoreByProduct}
                     cityName={selectedLocation.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}
@@ -969,6 +1013,13 @@ export function GuestOnboardingFlow({
                     initialStoreId={modalInitialStoreId}
                     maxStores={maxBasketsPerCycle}
                     toastAboveFooter
+                    onItemsLoaded={(loaded) => {
+                      setKnownStoreItems((prev) => {
+                        const next = { ...prev };
+                        for (const item of loaded) next[item.id] = item;
+                        return next;
+                      });
+                    }}
                     onChange={(nextMap) => {
                       setModalError(null);
                       setDraftSelectedMap(nextMap);

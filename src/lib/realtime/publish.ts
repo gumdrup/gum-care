@@ -45,3 +45,21 @@ export async function publishOrderChanged(orderId: string, options: { tillSpend?
     // Realtime is best effort.
   }
 }
+
+/** A partner store's setup, activation, bank, or status changed (store portal + Control dashboard). */
+export async function publishStoreChanged(
+  storeId: string,
+  status: string,
+  reason?: string,
+): Promise<void> {
+  if (!configured() || !storeId.trim()) return;
+  try {
+    const data = reason ? { storeId, status, reason } : { storeId, status };
+    await Promise.allSettled([
+      publishRealtime(rooms.admin("root"), "store.updated", data),
+      publishRealtime(rooms.store(storeId), "store.updated", data),
+    ]);
+  } catch {
+    // Realtime is best effort.
+  }
+}

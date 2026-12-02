@@ -5,9 +5,8 @@ import { PublicPageShell } from "@/components/PublicPageShell";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
-import { formatKobo } from "@/lib/money";
 import { getShopPage } from "@/lib/stores/shop-page";
-import { ShopProductAction } from "./ShopProductAction";
+import { ShopCatalogueClient } from "./ShopCatalogueClient";
 import styles from "./shop.module.css";
 
 export const dynamic = "force-dynamic";
@@ -88,25 +87,14 @@ export default async function ShopPage({ params }: { params: Promise<{ slug: str
           </Link>
         </section>
       )}
-      <ul className={styles.grid}>
-        {page.products.map((p) => (
-          <li key={p.id} className={styles.card}>
-            <div className={styles.media}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.photoUrl} alt={p.name} className={styles.photo} loading="lazy" />
-            </div>
-            <div className={styles.body}>
-              <span className={styles.category}>{p.categoryName}</span>
-              <h2 className={styles.name}>
-                {p.name}
-                {p.brandName ? <span className={styles.brand}> · {p.brandName}</span> : null}
-              </h2>
-              <strong className={styles.price}>{formatKobo(p.priceKobo)}</strong>
-              <ShopProductAction slug={page.slug} productId={p.id} productName={p.name} mode={hasList ? "add" : "gift"} />
-            </div>
-          </li>
-        ))}
-      </ul>
+      <ShopCatalogueClient
+        slug={page.slug}
+        mode={hasList ? "add" : "gift"}
+        initialProducts={page.products}
+        initialTotal={page.totalProducts}
+        initialHasMore={page.hasMore}
+        categories={page.categories}
+      />
     </PublicPageShell>
   );
 }

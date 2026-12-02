@@ -754,8 +754,7 @@ export function GiftPageClient({
               {data.items.length === 0 ? (
                 <div className={styles.emptyCard}>
                   <p>
-                    She hasn&apos;t added items to her basket yet. Check back
-                    soon.
+                    No items are available to gift right now. Check back soon.
                   </p>
                 </div>
               ) : allGifted ? (

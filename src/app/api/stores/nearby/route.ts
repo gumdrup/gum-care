@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { listActiveCareCategories } from "@/lib/stores/categories";
-import { listApprovedProductsForStores } from "@/lib/stores/products";
+import { countApprovedProductsByStores } from "@/lib/stores/products";
 import { findNearbyPartnerStores, StoreServiceError } from "@/lib/stores/service";
 import { getClientIp, publicLookupLimiter } from "@/lib/rate-limit";
 
@@ -34,10 +34,12 @@ export async function GET(request: Request): Promise<NextResponse> {
       findNearbyPartnerStores({ lat, lng }),
       listActiveCareCategories(),
     ]);
-    const products = await listApprovedProductsForStores(
-      stores.map((s) => s.id),
-    );
-    return NextResponse.json({ radiusKm, stores, categories, products });
+    const counts = await countApprovedProductsByStores(stores.map((s) => s.id));
+    const storesWithCounts = stores.map((s) => ({
+      ...s,
+      productCount: counts[s.id] ?? 0,
+    }));
+    return NextResponse.json({ radiusKm, stores: storesWithCounts, categories });
   } catch (error) {
     if (error instanceof StoreServiceError) {
       return NextResponse.json(

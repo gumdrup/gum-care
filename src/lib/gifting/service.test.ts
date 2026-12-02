@@ -389,6 +389,19 @@ describe("store-bound gift checkout", () => {
       expect(page.data.store).toEqual({ name: "H-Medix", acceptingGifts: true });
     }
   });
+
+  it("hides baskets belonging to a disabled store from the public gift page", async () => {
+    const f = makeFixture();
+    f.store.status = "disabled";
+    f.store.active = false;
+    const page = await getGiftPage("adaeze", null, f.deps);
+    expect(page.kind).toBe("found");
+    if (page.kind === "found") {
+      expect(page.data.baskets).toEqual([]);
+      expect(page.data.items).toEqual([]);
+      expect(page.data.store).toBeNull();
+    }
+  });
 });
 
 describe("a cycle whose basket was already sent to the store", () => {

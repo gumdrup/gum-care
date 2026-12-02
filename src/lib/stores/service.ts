@@ -196,6 +196,8 @@ export interface NearbyPartnerStoreDto {
   effectiveDeliveryRadiusKm?: number;
   /** False for a delivery-only store: show the "Delivery only" label before she picks it. */
   acceptsWalkIns: boolean;
+  /** Number of in-stock approved products currently listed at this store (when pre-counted). */
+  productCount?: number;
 }
 
 export interface GroupedStoreRequestDto {

@@ -28,6 +28,7 @@ import {
   findApprovedStoreProductsByIds,
   type StoreProductDto,
 } from "@/lib/stores/products";
+import { isStoreSelectable } from "@/lib/stores/service";
 import type {
   ActivePackagingOptionDto,
   PackagingServiceDeps,
@@ -576,9 +577,20 @@ export async function getSelfBuyCheckoutView(
     store.listGiftItems(packageId),
   ]);
 
-  // Each basket's catalogue and prices come from its own store only.
-  const baskets = (deps.findBaskets ? await deps.findBaskets(profile.userId) : deps.store ? [] : await listBaskets(profile.userId))
+  // Each basket's catalogue and prices come from its own store only; skip disabled/unavailable stores.
+  const rawBaskets = (deps.findBaskets ? await deps.findBaskets(profile.userId) : deps.store ? [] : await listBaskets(profile.userId))
     .filter((b) => b.status !== "closed" && b.storeId);
+  let selectableStoreIds: Set<string> | null = null;
+  if (!deps.store && rawBaskets.length > 0) {
+    const ids = Array.from(new Set(rawBaskets.map((b) => b.storeId!).filter((id) => ObjectId.isValid(id)))).map(
+      (id) => new ObjectId(id),
+    );
+    const docs = ids.length > 0 ? await getCollections(await getDb()).partnerStores.find({ _id: { $in: ids } }).toArray() : [];
+    selectableStoreIds = new Set(docs.filter((d) => isStoreSelectable(d)).map((d) => d._id!.toHexString()));
+  }
+  const baskets = selectableStoreIds
+    ? rawBaskets.filter((b) => b.storeId && selectableStoreIds!.has(b.storeId))
+    : rawBaskets;
   const storeByBasket = new Map(baskets.map((b) => [b._id!.toHexString(), b.storeId]));
   const missingStoreIds = (wishlist?.items ?? []).map((entry) => entry.productId);
   const storeProducts =

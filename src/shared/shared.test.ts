@@ -77,5 +77,12 @@ describe("parsing", () => {
     expect(parseRealtimeMessage({ room: "store:abc", event: "alerts.updated", data: { unclaimed: 2 } }).ok).toBe(true);
     expect(parseRealtimeMessage({ room: "store:abc", event: "alerts.updated", data: { unclaimed: -1 } }).ok).toBe(false);
     expect(parseRealtimeMessage({ room: "admin", event: "alerts.updated", data: { unclaimed: 1 } }).ok).toBe(false);
+    expect(
+      parseRealtimeMessage({
+        room: rooms.admin("root"),
+        event: "store.updated",
+        data: { storeId: "s1", status: "pending_activation", reason: "complete_setup" },
+      }).ok,
+    ).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { ObjectId } from "mongodb";
 import { z } from "zod";
-import { formatStoreDisplayName } from "@/lib/stores/service";
+import { formatStoreDisplayName, isStoreSelectable } from "@/lib/stores/service";
 import { isBasketLocked, listBaskets } from "@/lib/lists/baskets";
 import { getDb } from "@/lib/db/client";
 import {
@@ -319,6 +319,8 @@ export interface OwnerBasketSummary {
   priority: number;
   storeId: string | null;
   storeName: string | null;
+  /** False when the pinned store is disabled or no longer active/verified on Gumdrup. */
+  storeAvailable: boolean;
   status: BasketDocument["status"];
   /** Store is locked for the cycle gifts currently go to. */
   storeLocked: boolean;
@@ -880,6 +882,10 @@ async function summarizeBaskets(
   const baskets = await resolveBaskets(userId, deps);
   if (baskets.length === 0) return [];
   const currentCycleId = deps.store && !deps.findCurrentCycleId ? null : await (deps.findCurrentCycleId ?? findMongoCurrentCycleId)(userId, (deps.now ?? (() => new Date()))());
+  const storeIds = Array.from(
+    new Set(baskets.map((b) => b.storeId).filter((id): id is string => Boolean(id))),
+  );
+  const availableStoreIds = await resolveAvailableStoreIds(storeIds, deps);
   return baskets.map((b) => ({
     id: b._id!.toHexString(),
     name: b.name,
@@ -887,6 +893,7 @@ async function summarizeBaskets(
     priority: b.priority,
     storeId: b.storeId,
     storeName: b.storeName,
+    storeAvailable: !b.storeId || availableStoreIds === null || availableStoreIds.has(b.storeId),
     status: b.status,
     storeLocked: isBasketLocked(b, currentCycleId),
     slugLocked: Boolean(b.slugLockedAt),
@@ -894,6 +901,17 @@ async function summarizeBaskets(
     itemCount: (wishlist?.items ?? []).filter((i) => i.basketId === b._id!.toHexString()).length,
     allowShopper: b.allowShopper !== false,
   }));
+}
+
+async function resolveAvailableStoreIds(
+  storeIds: string[],
+  deps: ProfileServiceDeps,
+): Promise<Set<string> | null> {
+  if (storeIds.length === 0 || deps.store) return null;
+  const ids = storeIds.filter((id) => ObjectId.isValid(id)).map((id) => new ObjectId(id));
+  if (ids.length === 0) return new Set();
+  const docs = await getCollections(await getDb()).partnerStores.find({ _id: { $in: ids } }).toArray();
+  return new Set(docs.filter((d) => isStoreSelectable(d)).map((d) => d._id!.toHexString()));
 }
 
 async function findMongoCurrentCycleId(userId: string, now: Date): Promise<string | null> {

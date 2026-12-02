@@ -27,9 +27,24 @@ export async function GET(request: Request): Promise<NextResponse> {
   if (actor) {
     sub = actor.userId;
     list.push(rooms.user(actor.userId));
-    // Same lookup as store-app access (staff list or manager). Root support falls back to polling.
-    const stores = await createMongoPartnerStoreRepository().findByStaffEmail(actor.email.trim().toLowerCase());
-    for (const s of stores.slice(0, 20)) if (s._id) list.push(rooms.store(s._id.toHexString()));
+    if (actor.role === "root") {
+      list.push(rooms.admin("root"));
+    }
+    // Include active staff stores and managed stores in setup/pending_activation so activation arrives live.
+    const email = actor.email.trim().toLowerCase();
+    const repo = createMongoPartnerStoreRepository();
+    const [staffStores, managedStores] = await Promise.all([
+      repo.findByStaffEmail(email),
+      repo.findManagedByEmail(email),
+    ]);
+    const seenStoreIds = new Set<string>();
+    for (const s of [...staffStores, ...managedStores]) {
+      const id = s._id?.toHexString();
+      if (!id || seenStoreIds.has(id)) continue;
+      seenStoreIds.add(id);
+      list.push(rooms.store(id));
+      if (seenStoreIds.size >= 20) break;
+    }
   }
 
   const reference = new URL(request.url).searchParams.get("order")?.trim();

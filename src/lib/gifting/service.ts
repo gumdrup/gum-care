@@ -349,10 +349,13 @@ async function loadContext(
   const listedProductIds = baskets.flatMap((b) => b.listedProductIds);
 
   await store.ensureItems(packageIdOf(pkg), listedProductIds, now);
-  if (!options.allowPrivateOwner && !rolledForward && listedProductIds.length > 0) {
+  const selectableProductIds = baskets
+    .filter((b) => Boolean(b.store && isStoreSelectable(b.store)))
+    .flatMap((b) => b.listedProductIds);
+  if (!options.allowPrivateOwner && !rolledForward && selectableProductIds.length > 0) {
     const slots = await store.listItems(packageIdOf(pkg));
     const slotById = new Map(slots.map((slot) => [slot.productId, slot]));
-    if (listedProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
+    if (selectableProductIds.every((id) => slotById.get(id)?.status === "gifted")) {
       const next = resolveTargetSchedule({ profile: readyProfile, settings, now, afterCycleStart: schedule.restockDate });
       const nextCollecting = await firstCollectingPackage(store, readyProfile, settings, next.schedule, now);
       schedule = nextCollecting.schedule;
@@ -623,6 +626,8 @@ async function buildPageData(
 
   const pageBaskets: Array<GiftPageBasket & { deliveryStoreShareKobo: number }> = [];
   for (const b of ctx.baskets) {
+    // Never expose baskets whose store is disabled or unable to take gifts on the public page.
+    if (!b.store || !isStoreSelectable(b.store)) continue;
     const { summary, quote } = await personalShopperFor(ctx, b, deps);
     const totalKobo = listTotalOf(b);
     const fundedKobo = funded.get(b.basketId) ?? 0;
@@ -630,8 +635,8 @@ async function buildPageData(
       id: b.basketId,
       slug: b.basket.slug,
       name: b.basket.name,
-      storeName: b.store ? formatStoreDisplayName(b.store.name, b.store.branchName) : null,
-      acceptingGifts: Boolean(b.store && isStoreSelectable(b.store)),
+      storeName: formatStoreDisplayName(b.store.name, b.store.branchName),
+      acceptingGifts: true,
       items: toItems(b),
       fundedKobo,
       totalKobo,

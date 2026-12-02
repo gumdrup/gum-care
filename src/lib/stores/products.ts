@@ -550,6 +550,149 @@ export async function listApprovedProductsForStores(
   );
 }
 
+export interface StoreCatalogueCategoryOption {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface StoreCataloguePageResult {
+  items: StoreProductDto[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+  categories: StoreCatalogueCategoryOption[];
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Lightweight count of in-stock approved products per storeId (avoids loading full catalogues). */
+export async function countApprovedProductsByStores(
+  storeIds: string[],
+): Promise<Record<string, number>> {
+  const unique = Array.from(new Set(storeIds.map((id) => id.trim()).filter(Boolean)));
+  if (unique.length === 0) return {};
+  const db = await getDb();
+  const rows = await getCollections(db)
+    .storeProducts.aggregate<{ _id: string; count: number }>([
+      {
+        $match: {
+          storeId: { $in: unique },
+          active: true,
+          approvalStatus: { $ne: "rejected" },
+          inStock: { $ne: false },
+        },
+      },
+      { $group: { _id: "$storeId", count: { $sum: 1 } } },
+    ])
+    .toArray();
+  const counts: Record<string, number> = {};
+  for (const row of rows) counts[row._id] = row.count;
+  return counts;
+}
+
+/**
+ * Paginated, searchable, category-filterable catalogue for one store.
+ * Photographed products sort first, then alphabetically by name.
+ */
+export async function listStoreCataloguePage(params: {
+  storeId: string;
+  q?: string | null;
+  categoryId?: string | null;
+  page?: number;
+  limit?: number;
+  requirePhoto?: boolean;
+}): Promise<StoreCataloguePageResult> {
+  const storeId = params.storeId.trim();
+  const page = Math.max(1, Math.floor(params.page ?? 1));
+  const limit = Math.max(1, Math.min(48, Math.floor(params.limit ?? 24)));
+  const search = params.q?.trim() ?? "";
+  const categoryId = params.categoryId?.trim() ?? "";
+
+  const baseMatch: Record<string, unknown> = {
+    storeId,
+    active: true,
+    approvalStatus: { $ne: "rejected" },
+    inStock: { $ne: false },
+    ...(params.requirePhoto ? { photoUrl: { $gt: "" } } : {}),
+  };
+
+  const filteredMatch: Record<string, unknown> = { ...baseMatch };
+  if (categoryId) {
+    filteredMatch.categoryId = categoryId;
+  }
+  if (search) {
+    const rx = new RegExp(escapeRegex(search), "i");
+    filteredMatch.$or = [{ name: rx }, { brandName: rx }, { description: rx }];
+  }
+
+  const db = await getDb();
+  const { partnerStores, storeProducts } = getCollections(db);
+
+  const [storeDoc, activeCategories, docs, total, categoryRows] = await Promise.all([
+    ObjectId.isValid(storeId)
+      ? partnerStores.findOne({ _id: new ObjectId(storeId) }, { projection: { name: 1, branchName: 1 } })
+      : Promise.resolve(null),
+    listActiveCareCategories(),
+    storeProducts
+      .aggregate<StoreProductDocument>([
+        { $match: filteredMatch },
+        {
+          $addFields: {
+            _hasPhoto: {
+              $cond: [{ $gt: [{ $ifNull: ["$photoUrl", ""] }, ""] }, 0, 1],
+            },
+          },
+        },
+        { $sort: { _hasPhoto: 1, name: 1, _id: 1 } },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+        { $project: { _hasPhoto: 0 } },
+      ])
+      .toArray(),
+    storeProducts.countDocuments(filteredMatch),
+    storeProducts
+      .aggregate<{ _id: string; count: number }>([
+        { $match: baseMatch },
+        { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+      ])
+      .toArray(),
+  ]);
+
+  const storeNames = new Map<string, string>();
+  if (storeDoc) {
+    storeNames.set(storeId, formatStoreDisplayName(storeDoc.name, storeDoc.branchName));
+  }
+  const categoryNames = new Map(activeCategories.map((c) => [c.id, c.name]));
+  const categoryCountById = new Map(categoryRows.map((r) => [r._id, r.count]));
+
+  const categories: StoreCatalogueCategoryOption[] = [];
+  const seenCat = new Set<string>();
+  for (const cat of activeCategories) {
+    const count = categoryCountById.get(cat.id) ?? 0;
+    if (count > 0) {
+      seenCat.add(cat.id);
+      categories.push({ id: cat.id, name: cat.name, count });
+    }
+  }
+  for (const row of categoryRows) {
+    if (!row._id || seenCat.has(row._id) || row.count <= 0) continue;
+    categories.push({ id: row._id, name: categoryNames.get(row._id) ?? "Care", count: row.count });
+  }
+
+  return {
+    items: docs.map((doc) => serializeProduct(doc, storeNames, categoryNames)),
+    total,
+    page,
+    limit,
+    hasMore: page * limit < total,
+    categories,
+  };
+}
+
 export async function findApprovedStoreProductsByIds(
   ids: string[],
   deps: StoreProductServiceDeps = {},
