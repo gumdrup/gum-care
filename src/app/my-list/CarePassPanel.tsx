@@ -55,6 +55,9 @@ export function CarePassPanel({
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [revealedEarlyCloseIds, setRevealedEarlyCloseIds] = useState<
+    Record<string, boolean>
+  >({});
   const [bookingShopper, setBookingShopper] = useState<string | null>(null);
   const [shopperError, setShopperError] = useState<{
     basketId: string;
@@ -181,8 +184,65 @@ export function CarePassPanel({
         )
       : 0;
 
+  const inactiveCredits = pass.credits.filter((c) => c.storeInactive);
+  const needsEarlyCloseConfirm = Boolean(
+    activeRequest?.status === "awaiting_pin" &&
+      activeRequest.closesBasketEarly &&
+      !revealedEarlyCloseIds[activeRequest.id],
+  );
+
   return (
     <div className={styles.stack}>
+      {inactiveCredits.length > 0 && (
+        <section
+          className={styles.liveSplitCard}
+          role="alert"
+          aria-live="polite"
+        >
+          <span className={styles.microLabel} style={{ color: "inherit" }}>
+            Store paused
+          </span>
+          <h2 className={styles.promptHeading}>
+            {inactiveCredits.length === 1
+              ? `${inactiveCredits[0]!.storeName} is currently paused on Gumdrup`
+              : "Some partner stores where you hold credit are currently paused"}
+          </h2>
+          <p className={styles.hint} style={{ color: "inherit" }}>
+            Walk-in and delivery redemptions are temporarily unavailable at{" "}
+            {inactiveCredits.map((c) => c.storeName).join(", ")}. Your remaining
+            Care Credits (
+            {inactiveCredits
+              .map((c) => {
+                const parts: string[] = [];
+                if (c.goodsKobo > 0) parts.push(`${formatKobo(c.goodsKobo)} goods`);
+                if (c.deliveryKobo > 0) parts.push(`${formatKobo(c.deliveryKobo)} concierge`);
+                return `${c.storeName}: ${parts.join(" + ")}`;
+              })
+              .join("; ")}
+            ) are safe — reach out to Gumdrup support so we can help you use or
+            transfer them.
+          </p>
+          <div className={styles.supportActions}>
+            <a
+              href={`mailto:hello@gumdrup.com?subject=${encodeURIComponent(
+                `Paused store Care Credits (${inactiveCredits.map((c) => c.storeName).join(", ")})`,
+              )}`}
+              className={styles.shopperBtn}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                textDecoration: "none",
+              }}
+            >
+              Contact Gumdrup Support
+            </a>
+            <Link href="/contact" className={styles.inlineActionLink}>
+              View support options
+            </Link>
+          </div>
+        </section>
+      )}
+
       {activeRequest?.status === "awaiting_pin" && secondsLeft > 0 && (
         <section
           className={styles.livePromptCard}
@@ -204,21 +264,74 @@ export function CarePassPanel({
             </p>
           )}
 
-          <p className={styles.hint}>
-            Read this single-use 4-digit PIN to the cashier only if the store
-            name and amount match your till total:
-          </p>
-
-          <div
-            className={styles.pinDisplay}
-            aria-label={`Your 4-digit PIN is ${activeRequest.pinCode.split("").join(" ")}`}
-          >
-            {activeRequest.pinCode.split("").map((digit, idx) => (
-              <span key={idx} className={styles.pinDigit}>
-                {digit}
+          {activeRequest.willStrandDeliveryCredit && (
+            <div className={styles.warningNotice} role="status">
+              <strong>
+                Heads up: your{" "}
+                {formatKobo(activeRequest.strandedDeliveryCreditKobo)} Personal
+                Shopper concierge credit will roll over
+              </strong>
+              <span>
+                This till spends the rest of your goods credit at{" "}
+                {activeRequest.storeName}. Your prepaid Personal Shopper
+                delivery credit stays safe and rolls over automatically to your
+                next cycle once items at this store are funded.
               </span>
-            ))}
-          </div>
+            </div>
+          )}
+
+          {needsEarlyCloseConfirm ? (
+            <div className={styles.earlyCloseGate}>
+              <div className={styles.warningNotice} role="status">
+                <strong>
+                  Redeeming now closes{" "}
+                  {activeRequest.earlyCloseBasketName ?? "this basket"} early
+                </strong>
+                <span>
+                  {activeRequest.earlyCloseGiftedCount} of{" "}
+                  {activeRequest.earlyCloseListedCount} items funded so far
+                  {activeRequest.earlyCloseCutoffDate
+                    ? ` (gifting cutoff ${activeRequest.earlyCloseCutoffDate})`
+                    : ""}
+                  . Sharing your PIN closes this basket for this restock cycle,
+                  so any further gifts from friends will roll over to your next
+                  cycle.
+                </span>
+              </div>
+              <div className={styles.promptFooter}>
+                <button
+                  type="button"
+                  className={styles.shopperBtn}
+                  onClick={() =>
+                    setRevealedEarlyCloseIds((prev) => ({
+                      ...prev,
+                      [activeRequest.id]: true,
+                    }))
+                  }
+                >
+                  Confirm &amp; reveal PIN
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className={styles.hint}>
+                Read this single-use 4-digit PIN to the cashier only if the
+                store name and amount match your till total:
+              </p>
+
+              <div
+                className={styles.pinDisplay}
+                aria-label={`Your 4-digit PIN is ${activeRequest.pinCode.split("").join(" ")}`}
+              >
+                {activeRequest.pinCode.split("").map((digit, idx) => (
+                  <span key={idx} className={styles.pinDigit}>
+                    {digit}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className={styles.promptFooter}>
             <span className={styles.countdown}>
@@ -320,7 +433,7 @@ export function CarePassPanel({
               </div>
             ) : (
               pass.credits.map((credit) => (
-                <div key={credit.storeId}>
+                <div key={credit.storeId} className={styles.creditItem}>
                   <span className={styles.microLabel}>
                     Credit at {credit.storeName}
                   </span>
@@ -330,13 +443,41 @@ export function CarePassPanel({
                       ? ` + ${formatKobo(credit.deliveryKobo)} concierge credit`
                       : ""}
                   </span>
-                  {credit.deliveryOnly && (
-                    <span className={styles.microLabel}>
+                  {credit.storeInactive && (
+                    <span className={styles.creditNoteWarning}>
+                      Store paused — contact Gumdrup support to use or transfer
+                      these credits.
+                    </span>
+                  )}
+                  {!credit.storeInactive && credit.deliveryInFlight && (
+                    <span className={styles.creditNoteWarning}>
+                      Personal Shopper delivery in progress — walk-in redemption
+                      pauses until you approve the till receipt in{" "}
+                      <Link
+                        href="/my-list/actions"
+                        className={styles.inlineActionLink}
+                      >
+                        Actions
+                      </Link>
+                      .
+                    </span>
+                  )}
+                  {!credit.storeInactive && credit.deliveryOnly && (
+                    <span className={styles.creditNote}>
                       Delivery only: this store delivers and does not serve
                       walk-ins, so use this credit with a Personal Shopper
                       delivery.
                     </span>
                   )}
+                  {!credit.storeInactive &&
+                    credit.goodsKobo <= 0 &&
+                    credit.deliveryKobo > 0 && (
+                      <span className={styles.creditNote}>
+                        Your {formatKobo(credit.deliveryKobo)} concierge credit
+                        stays safe and rolls over automatically to your next
+                        cycle once items at this store are funded.
+                      </span>
+                    )}
                 </div>
               ))
             )}

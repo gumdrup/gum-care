@@ -700,6 +700,15 @@ export interface CarePassRedemptionDocument {
   covered: boolean;
   /** Kept for the existing DTO shape; always false now that credit is store-bound. */
   crossStoreNotice: boolean;
+  /** True when completing this walk-in will close an unfilled collecting basket early. */
+  closesBasketEarly?: boolean;
+  earlyCloseBasketName?: string | null;
+  earlyCloseGiftedCount?: number;
+  earlyCloseListedCount?: number;
+  earlyCloseCutoffDate?: string | null;
+  /** True when completing this walk-in spends her remaining goods credit while she holds delivery credit here. */
+  willStrandDeliveryCredit?: boolean;
+  strandedDeliveryCreditKobo?: number;
   pinHash: string | null;
   pinSalt: string | null;
   /** Cleared immediately once status leaves awaiting_pin. Never returned to partner/cashier APIs. */

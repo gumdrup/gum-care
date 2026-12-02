@@ -8,6 +8,7 @@ import {
   type CarePassRedemptionDocument,
   type PackageDocument,
   type PartnerStoreDocument,
+  type PersonalShopperOrderDocument,
   type RecipientProfileDocument,
   type WishlistDocument,
 } from "@/lib/db/collections";
@@ -22,6 +23,7 @@ import {
 import {
   closeBasketAfterStoreRedemption,
   createMongoBasketClosureStore,
+  previewEarlyBasketClosureForStoreRedemption,
   type BasketClosureStore,
 } from "@/lib/cycle/basket-closure";
 import { getStoreAppUrl } from "@/lib/env";
@@ -58,6 +60,10 @@ export interface CarePassSummaryDto {
     deliveryKobo: number;
     /** The store does not accept walk-ins: this credit is redeemed by delivery only. */
     deliveryOnly: boolean;
+    /** True when the partner store is currently paused/deactivated on Gumdrup. */
+    storeInactive: boolean;
+    /** True when a Personal Shopper delivery at this store is active or awaiting till approval. */
+    deliveryInFlight: boolean;
   }>;
 }
 
@@ -101,6 +107,13 @@ export type RecipientActiveRequestDto =
       pinCode: string;
       expiresAt: string;
       crossStoreNotice: boolean;
+      closesBasketEarly: boolean;
+      earlyCloseBasketName: string | null;
+      earlyCloseGiftedCount: number;
+      earlyCloseListedCount: number;
+      earlyCloseCutoffDate: string | null;
+      willStrandDeliveryCredit: boolean;
+      strandedDeliveryCreditKobo: number;
     }
   | {
       id: string;
@@ -168,6 +181,38 @@ export interface CarePassRepository {
     receiptCode: string;
     now: Date;
   }): Promise<CarePassRedemptionDocument | null>;
+  /**
+   * Returns an active Personal Shopper delivery (or one with an unapproved/escalated till spend)
+   * at `storeId` that must block walk-in redemptions so goods credit cannot be double-spent.
+   */
+  findBlockingPersonalShopperOrder?(
+    ownerUserId: string,
+    storeId: string,
+  ): Promise<PersonalShopperOrderDocument | null>;
+  /** Lists store IDs where the recipient currently has a blocking Personal Shopper delivery. */
+  listBlockingPersonalShopperStoreIds?(ownerUserId: string): Promise<string[]>;
+}
+
+/**
+ * True when a Personal Shopper order is in flight or delivered without an approved/debited till spend.
+ * `awaiting_recipient` does NOT block walk-in (she hasn't sent it to the store yet).
+ */
+export function isBlockingPersonalShopperOrder(
+  order: Pick<PersonalShopperOrderDocument, "status" | "redemptionId" | "tillSpend">,
+): boolean {
+  if (order.status === "awaiting_recipient") return false;
+  if (order.redemptionId) return false;
+  if (order.tillSpend?.status === "approved") return false;
+  return true;
+}
+
+function blockingPersonalShopperMessage(
+  order: Pick<PersonalShopperOrderDocument, "status">,
+): string {
+  if (order.status === "delivered") {
+    return "You have a delivered Personal Shopper order at this store awaiting till-receipt approval. Approve or resolve it in Actions before redeeming in store.";
+  }
+  return "A Personal Shopper delivery is currently in progress at this store. Wait until it is delivered and the till receipt is approved before redeeming in store.";
 }
 
 export interface CarePassDeps {
@@ -328,7 +373,7 @@ export function createMongoCarePassRepository(): CarePassRepository {
       if (!ObjectId.isValid(storeId)) return null;
       const db = await getDb();
       const { partnerStores } = getCollections(db);
-      return partnerStores.findOne({ _id: new ObjectId(storeId), active: true });
+      return partnerStores.findOne({ _id: new ObjectId(storeId) });
     },
 
     async insertRedemption(doc) {
@@ -439,6 +484,37 @@ export function createMongoCarePassRepository(): CarePassRepository {
         { returnDocument: "after" },
       );
     },
+
+    async findBlockingPersonalShopperOrder(ownerUserId, storeId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      const candidates = await personalShopperOrders
+        .find({
+          ownerUserId,
+          storeId,
+          status: { $in: ["open", "claimed", "shopping", "out_for_delivery", "delivered"] },
+          redemptionId: null,
+        })
+        .sort({ updatedAt: -1 })
+        .limit(10)
+        .toArray();
+      return candidates.find(isBlockingPersonalShopperOrder) ?? null;
+    },
+
+    async listBlockingPersonalShopperStoreIds(ownerUserId) {
+      const db = await getDb();
+      const { personalShopperOrders } = getCollections(db);
+      const candidates = await personalShopperOrders
+        .find({
+          ownerUserId,
+          status: { $in: ["open", "claimed", "shopping", "out_for_delivery", "delivered"] },
+          redemptionId: null,
+        })
+        .toArray();
+      return Array.from(
+        new Set(candidates.filter(isBlockingPersonalShopperOrder).map((o) => o.storeId)),
+      );
+    },
   };
 }
 
@@ -479,10 +555,24 @@ export async function getCarePassSummaryForOwner(
   if (activePkg?._id) {
     await rollOverToCycle({ recipientId: userId, activeCycleId: activePkg._id.toHexString() }, deps.creditsDeps);
   }
-  const balances = await listBalancesForRecipient(userId, deps.creditsDeps);
+  const [balances, blockingStoreIds] = await Promise.all([
+    listBalancesForRecipient(userId, deps.creditsDeps),
+    repo.listBlockingPersonalShopperStoreIds
+      ? repo.listBlockingPersonalShopperStoreIds(userId)
+      : Promise.resolve([] as string[]),
+  ]);
+  const blockingSet = new Set(blockingStoreIds);
   const byStore = new Map<string, CarePassSummaryDto["credits"][number]>();
   for (const b of balances) {
-    const entry = byStore.get(b.storeId) ?? { storeId: b.storeId, storeName: "", goodsKobo: 0, deliveryKobo: 0, deliveryOnly: false };
+    const entry = byStore.get(b.storeId) ?? {
+      storeId: b.storeId,
+      storeName: "",
+      goodsKobo: 0,
+      deliveryKobo: 0,
+      deliveryOnly: false,
+      storeInactive: false,
+      deliveryInFlight: blockingSet.has(b.storeId),
+    };
     if (b.kind === "goods") entry.goodsKobo += b.balanceKobo;
     else entry.deliveryKobo += b.balanceKobo;
     byStore.set(b.storeId, entry);
@@ -496,6 +586,7 @@ export async function getCarePassSummaryForOwner(
           ...c,
           storeName: store ? formatStoreDisplayName(store.name, store.branchName) : "Partner store",
           deliveryOnly: Boolean(store) && !storeAcceptsWalkIns(store),
+          storeInactive: Boolean(store && !store.active),
         };
       }),
   );
@@ -587,7 +678,14 @@ export async function initiateRedemptionRequest(
   ]);
 
   if (!store) {
-    throw new CarePassError(404, "STORE_NOT_FOUND", "Partner store is not active.");
+    throw new CarePassError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+  }
+  if (!store.active) {
+    throw new CarePassError(
+      409,
+      "STORE_INACTIVE",
+      "This partner store is currently paused on Gumdrup. Please contact Gumdrup support at hello@gumdrup.com for help with remaining Care Credits.",
+    );
   }
   if (!storeAcceptsWalkIns(store)) {
     throw new CarePassError(
@@ -595,6 +693,19 @@ export async function initiateRedemptionRequest(
       "DELIVERY_ONLY_STORE",
       "This store is delivery only, so it cannot redeem at the counter. Her credit here is used through Personal Shopper deliveries.",
     );
+  }
+
+  // Block walk-in while a Personal Shopper delivery at this store is active or awaiting till approval
+  // so goods credit cannot be double-spent before the delivery's till receipt is settled.
+  if (repo.findBlockingPersonalShopperOrder) {
+    const blockingOrder = await repo.findBlockingPersonalShopperOrder(pass.userId, parsed.storeId);
+    if (blockingOrder) {
+      throw new CarePassError(
+        409,
+        "PERSONAL_SHOPPER_IN_FLIGHT",
+        blockingPersonalShopperMessage(blockingOrder),
+      );
+    }
   }
 
   const [profile, activePkg] = await Promise.all([
@@ -665,6 +776,19 @@ export async function initiateRedemptionRequest(
     };
   }
 
+  const closure = deps.basketClosure ?? (deps.repo ? null : createMongoBasketClosureStore());
+  const [earlyClosePreview, deliveryBalanceKobo] = await Promise.all([
+    closure
+      ? previewEarlyBasketClosureForStoreRedemption({ userId: pass.userId, storeId: parsed.storeId }, closure, now).catch(
+          () => null,
+        )
+      : Promise.resolve(null),
+    getBalanceKobo({ recipientId: pass.userId, storeId: parsed.storeId, kind: "delivery" }, deps.creditsDeps).then((v) =>
+      Math.max(0, v),
+    ),
+  ]);
+  const willStrandDeliveryCredit = availableKobo - redeemKobo <= 0 && deliveryBalanceKobo > 0;
+
   const pin = (deps.randomPin ?? generateFourDigitPin)();
   const pinSalt = crypto.randomBytes(16).toString("hex");
   const doc = await repo.insertRedemption({
@@ -672,6 +796,13 @@ export async function initiateRedemptionRequest(
     requestedAmountKobo: redeemKobo,
     counterShortfallKobo,
     covered: counterShortfallKobo === 0,
+    closesBasketEarly: Boolean(earlyClosePreview),
+    earlyCloseBasketName: earlyClosePreview?.basketName ?? null,
+    earlyCloseGiftedCount: earlyClosePreview?.giftedItemCount ?? 0,
+    earlyCloseListedCount: earlyClosePreview?.listedItemCount ?? 0,
+    earlyCloseCutoffDate: earlyClosePreview?.giftingCutoffDate ?? null,
+    willStrandDeliveryCredit,
+    strandedDeliveryCreditKobo: willStrandDeliveryCredit ? deliveryBalanceKobo : 0,
     pinHash: hashPin(pin, pinSalt),
     pinSalt,
     pinCode: pin,
@@ -723,6 +854,13 @@ export async function getActiveRequestForRecipient(
         pinCode: latest.pinCode,
         expiresAt: latest.expiresAt.toISOString(),
         crossStoreNotice: latest.crossStoreNotice,
+        closesBasketEarly: Boolean(latest.closesBasketEarly),
+        earlyCloseBasketName: latest.earlyCloseBasketName ?? null,
+        earlyCloseGiftedCount: latest.earlyCloseGiftedCount ?? 0,
+        earlyCloseListedCount: latest.earlyCloseListedCount ?? 0,
+        earlyCloseCutoffDate: latest.earlyCloseCutoffDate ?? null,
+        willStrandDeliveryCredit: Boolean(latest.willStrandDeliveryCredit),
+        strandedDeliveryCreditKobo: latest.strandedDeliveryCreditKobo ?? 0,
       };
     }
 
@@ -949,6 +1087,19 @@ export async function verifyRedemptionPin(
       "INVALID_PIN",
       `Incorrect PIN. ${remaining} ${remaining === 1 ? "attempt" : "attempts"} remaining.`,
     );
+  }
+
+  // Live re-check for any Personal Shopper delivery started during the 2-minute PIN window.
+  if (repo.findBlockingPersonalShopperOrder) {
+    const blockingOrder = await repo.findBlockingPersonalShopperOrder(doc.ownerUserId, doc.storeId);
+    if (blockingOrder) {
+      await repo.markExpired(parsed.redemptionId, now);
+      throw new CarePassError(
+        409,
+        "PERSONAL_SHOPPER_IN_FLIGHT",
+        blockingPersonalShopperMessage(blockingOrder),
+      );
+    }
   }
 
   // Live re-check right before completion so a concurrent redemption cannot double-spend.

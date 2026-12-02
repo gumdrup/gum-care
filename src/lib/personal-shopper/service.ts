@@ -968,6 +968,15 @@ export interface RecipientActionsOrderDto {
   deliveryCreditKobo: number;
   /** False when she turned the personal shopper off for this basket: it cannot be sent. */
   shopperAllowed: boolean;
+  /** True when this order's partner store is paused/deactivated on Gumdrup. */
+  storeInactive: boolean;
+  /** Item funding counts for THIS basket specifically. */
+  basketListedItemCount: number;
+  basketGiftedItemCount: number;
+  /** True when this specific basket is ready to deliver without closing early. */
+  cycleReady: boolean;
+  canInitiateDelivery: boolean;
+  canCloseEarlyAndDeliver: boolean;
   status: PersonalShopperOrderStatus;
   storeId: string;
   storeName: string;
@@ -1005,7 +1014,20 @@ export interface RecipientActionsOverviewDto {
   availableCreditsKobo: number;
   /** One Personal Shopper booking per basket this cycle. */
   personalShopperOrders: RecipientActionsOrderDto[];
-  /** Any basket's delivery waits for her and the cycle is ready. */
+  /** Stores where she still holds credit but the store is currently paused on Gumdrup. */
+  inactiveCreditStores: Array<{
+    storeId: string;
+    storeName: string;
+    goodsKobo: number;
+    deliveryKobo: number;
+  }>;
+  /** Active stores where she holds rolled-over delivery credit with ₦0 goods credit (and no awaiting order card). */
+  strandedDeliveryCredits: Array<{
+    storeId: string;
+    storeName: string;
+    deliveryKobo: number;
+  }>;
+  /** Any basket's delivery waits for her and is ready to send. */
   canInitiateDelivery: boolean;
   canCloseEarlyAndDeliver: boolean;
   canWalkInRedeem: boolean;
@@ -1025,11 +1047,16 @@ export interface DispatchQuoteDto {
   balanceDueKobo: number;
 }
 
+function lagosToday(now: Date): string {
+  return new Date(now.getTime() + 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
 export async function getRecipientActionsOverview(
   ownerUserId: string,
   deps: PersonalShopperDeps = {},
 ): Promise<RecipientActionsOverviewDto> {
   const repo = deps.repo ?? createMongoPersonalShopperRepository();
+  const now = (deps.now ?? (() => new Date()))();
   const [profile, wishlist, pkg, baskets] = await Promise.all([
     repo.findProfileByUserId(ownerUserId),
     repo.findWishlistByUserId(ownerUserId),
@@ -1049,28 +1076,77 @@ export async function getRecipientActionsOverview(
   ]);
   const balanceAt = (storeId: string, kind: "goods" | "delivery") =>
     balances.find((b) => b.storeId === storeId && b.kind === kind)?.balanceKobo ?? 0;
-  const availableCreditsKobo = balances.filter((b) => b.kind === "goods").reduce((sum, b) => sum + Math.max(0, b.balanceKobo), 0);
+
+  // Resolve store metadata (including inactive stores) for every order and every non-zero balance.
+  const storeIdsToLoad = Array.from(
+    new Set([
+      ...psOrders.map((o) => o.storeId),
+      ...balances.filter((b) => b.balanceKobo > 0).map((b) => b.storeId),
+    ]),
+  );
+  const loadedStores = await Promise.all(storeIdsToLoad.map((id) => repo.findPartnerStoreById(id)));
+  const storeById = new Map<string, PartnerStoreDocument>();
+  for (let i = 0; i < storeIdsToLoad.length; i += 1) {
+    const s = loadedStores[i];
+    if (s) storeById.set(storeIdsToLoad[i]!, s);
+  }
+
+  const availableCreditsKobo = balances
+    .filter((b) => b.kind === "goods")
+    .reduce((sum, b) => sum + Math.max(0, b.balanceKobo), 0);
 
   const listedItemCount = wishlist?.items.length ?? 0;
+  const giftedProductIds = new Set(giftItems.filter((g) => g.status === "gifted").map((g) => g.productId));
   const giftedItemCount = giftItems.filter((g) => g.status === "gifted").length;
+  const cutoffPassed = Boolean(pkg?.giftingCutoffDate && lagosToday(now) > pkg.giftingCutoffDate);
+  const packageUnlocked = Boolean(
+    pkg && (pkg.fulfilmentStatus === "open" || pkg.status === "locked" || cutoffPassed),
+  );
   const cycleReady = Boolean(
-    pkg &&
-      (pkg.fulfilmentStatus === "open" ||
-        pkg.status === "locked" ||
-        (listedItemCount > 0 && giftedItemCount >= listedItemCount)),
+    pkg && (packageUnlocked || (listedItemCount > 0 && giftedItemCount >= listedItemCount)),
   );
 
   const orderDtos: RecipientActionsOrderDto[] = psOrders
     .filter((o) => o._id)
     .map((psOrder) => {
+      const goodsCreditKobo = balanceAt(psOrder.storeId, "goods");
+      const deliveryCreditKobo = balanceAt(psOrder.storeId, "delivery");
+      const shopperAllowed = !shopperOffBasketIds.has(psOrder.basketId);
+      const store = storeById.get(psOrder.storeId);
+      const storeInactive = Boolean(store && !store.active);
+      const basketItems = (wishlist?.items ?? []).filter((item) => item.basketId === psOrder.basketId);
+      const basketListedItemCount = basketItems.length;
+      const basketGiftedItemCount = basketItems.filter((item) => giftedProductIds.has(item.productId)).length;
+      const basketClosed = Boolean(pkg?.closedBasketIds?.includes(psOrder.basketId));
+      const basketFull = basketListedItemCount > 0 && basketGiftedItemCount >= basketListedItemCount;
+      const orderCycleReady = Boolean(pkg && (packageUnlocked || basketClosed || basketFull));
+      const canInitiate =
+        psOrder.status === "awaiting_recipient" &&
+        shopperAllowed &&
+        !storeInactive &&
+        orderCycleReady &&
+        goodsCreditKobo > 0;
+      const canCloseEarly =
+        psOrder.status === "awaiting_recipient" &&
+        shopperAllowed &&
+        !storeInactive &&
+        !orderCycleReady &&
+        goodsCreditKobo > 0;
+
       return {
         id: psOrder._id!.toHexString(),
         packageId: psOrder.packageId,
         basketId: psOrder.basketId,
         basketName: psOrder.basketName,
-        goodsCreditKobo: balanceAt(psOrder.storeId, "goods"),
-        deliveryCreditKobo: balanceAt(psOrder.storeId, "delivery"),
-        shopperAllowed: !shopperOffBasketIds.has(psOrder.basketId),
+        goodsCreditKobo,
+        deliveryCreditKobo,
+        shopperAllowed,
+        storeInactive,
+        basketListedItemCount,
+        basketGiftedItemCount,
+        cycleReady: orderCycleReady,
+        canInitiateDelivery: canInitiate,
+        canCloseEarlyAndDeliver: canCloseEarly,
         status: psOrder.status,
         storeId: psOrder.storeId,
         storeName: psOrder.storeName,
@@ -1094,16 +1170,55 @@ export async function getRecipientActionsOverview(
       };
     });
 
-  // A switched-off basket keeps its delivery credit but cannot be sent until she turns it back on.
-  const awaiting = orderDtos.filter((o) => o.status === "awaiting_recipient" && o.shopperAllowed);
-  const canInitiateDelivery = awaiting.length > 0 && cycleReady;
-  const canCloseEarlyAndDeliver = awaiting.length > 0 && !cycleReady && availableCreditsKobo > 0;
-  const canWalkInRedeem = availableCreditsKobo > 0;
+  // Summarize credits held at paused stores and rolled-over delivery credits with ₦0 goods credit.
+  const awaitingOrderStoreIds = new Set(
+    orderDtos.filter((o) => o.status === "awaiting_recipient").map((o) => o.storeId),
+  );
+  const creditsByStore = new Map<string, { goodsKobo: number; deliveryKobo: number }>();
+  for (const b of balances) {
+    if (b.balanceKobo <= 0) continue;
+    const entry = creditsByStore.get(b.storeId) ?? { goodsKobo: 0, deliveryKobo: 0 };
+    if (b.kind === "goods") entry.goodsKobo += b.balanceKobo;
+    else entry.deliveryKobo += b.balanceKobo;
+    creditsByStore.set(b.storeId, entry);
+  }
+  const inactiveCreditStores: RecipientActionsOverviewDto["inactiveCreditStores"] = [];
+  const strandedDeliveryCredits: RecipientActionsOverviewDto["strandedDeliveryCredits"] = [];
+  for (const [storeId, totals] of creditsByStore.entries()) {
+    const store = storeById.get(storeId);
+    const storeName = store
+      ? formatStoreDisplayName(store.name, store.branchName)
+      : orderDtos.find((o) => o.storeId === storeId)?.storeName ?? "Partner store";
+    if (store && !store.active) {
+      inactiveCreditStores.push({
+        storeId,
+        storeName,
+        goodsKobo: totals.goodsKobo,
+        deliveryKobo: totals.deliveryKobo,
+      });
+    } else if (totals.goodsKobo <= 0 && totals.deliveryKobo > 0 && !awaitingOrderStoreIds.has(storeId)) {
+      strandedDeliveryCredits.push({
+        storeId,
+        storeName,
+        deliveryKobo: totals.deliveryKobo,
+      });
+    }
+  }
+
+  const readyToSend = orderDtos.filter((o) => o.canInitiateDelivery);
+  const canInitiateDelivery = readyToSend.length > 0;
+  const canCloseEarlyAndDeliver = orderDtos.some((o) => o.canCloseEarlyAndDeliver);
+  const activeGoodsCreditsKobo = Array.from(creditsByStore.entries()).reduce((sum, [storeId, totals]) => {
+    const store = storeById.get(storeId);
+    if (store && !store.active) return sum;
+    return sum + totals.goodsKobo;
+  }, 0);
+  const canWalkInRedeem = activeGoodsCreditsKobo > 0;
 
   let pendingActionCount = 0;
   if (profile && !whatsappConfirmed) pendingActionCount += 1;
-  if (canInitiateDelivery) pendingActionCount += awaiting.length;
-  else if (cycleReady && availableCreditsKobo > 0 && orderDtos.length === 0) pendingActionCount += 1;
+  if (canInitiateDelivery) pendingActionCount += readyToSend.length;
+  else if (cycleReady && activeGoodsCreditsKobo > 0 && orderDtos.length === 0) pendingActionCount += 1;
   pendingActionCount += orderDtos.filter((o) => o.tillSpend?.status === "pending").length;
 
   return {
@@ -1117,6 +1232,8 @@ export async function getRecipientActionsOverview(
     giftedItemCount,
     availableCreditsKobo,
     personalShopperOrders: orderDtos,
+    inactiveCreditStores,
+    strandedDeliveryCredits,
     canInitiateDelivery,
     canCloseEarlyAndDeliver,
     canWalkInRedeem,
@@ -1166,6 +1283,13 @@ async function resolveDispatch(
   }
   const [store, baskets] = await Promise.all([repo.findPartnerStoreById(order.storeId), repo.listBaskets(ownerUserId)]);
   if (!store) throw new PersonalShopperError(404, "STORE_NOT_FOUND", "Partner store was not found.");
+  if (!store.active) {
+    throw new PersonalShopperError(
+      409,
+      "STORE_INACTIVE",
+      "This partner store is currently paused on Gumdrup. Please contact Gumdrup support at hello@gumdrup.com for help with your remaining Care Credits.",
+    );
+  }
   const basket = baskets.find((b) => b._id?.toHexString() === order.basketId);
   if (basket && basket.allowShopper === false) {
     throw new PersonalShopperError(
@@ -1323,12 +1447,20 @@ export async function initiatePersonalShopperDispatch(
 ): Promise<DispatchResult> {
   const input = dispatchInputSchema.parse(rawInput);
   const overview = await getRecipientActionsOverview(ownerUserId, deps);
-  if (!overview.cycleReady && !input.closeCycleEarly) {
-    throw new PersonalShopperError(409, "CYCLE_NOT_READY", "Your cycle is still open for gifting. Choose 'Close cycle early' if you want delivery now.");
-  }
   const thisOrder = overview.personalShopperOrders.find((o) => o.id === input.orderId);
+  if (thisOrder?.storeInactive) {
+    throw new PersonalShopperError(
+      409,
+      "STORE_INACTIVE",
+      "This partner store is currently paused on Gumdrup. Please contact Gumdrup support at hello@gumdrup.com for help with your remaining Care Credits.",
+    );
+  }
+  const orderReady = thisOrder ? thisOrder.cycleReady : overview.cycleReady;
+  if (!orderReady && !input.closeCycleEarly) {
+    throw new PersonalShopperError(409, "CYCLE_NOT_READY", "This basket is still open for gifting. Choose 'Close this basket early' if you want delivery now.");
+  }
   if (!thisOrder || thisOrder.goodsCreditKobo <= 0) {
-    throw new PersonalShopperError(409, "NO_CREDITS", "Wait until at least one gift is paid for before sending a delivery.");
+    throw new PersonalShopperError(409, "NO_CREDITS", "Wait until at least one gift at this store is paid for before sending a delivery.");
   }
   const resolved = await resolveDispatch(ownerUserId, input, deps);
   if (!resolved.quote.inRange) {

@@ -29,7 +29,12 @@ type ActionsOrder = RecipientActionsOverviewDto["personalShopperOrders"][number]
 
 /** She sees the simple steps (Paid -> Dispatched -> Delivered); before she sends it, it's her move. */
 function statusLabel(order: ActionsOrder): string {
-  if (order.status === "awaiting_recipient") return "Ready for you to send";
+  if (order.status === "awaiting_recipient") {
+    if (order.storeInactive) return "Store paused";
+    if (!order.shopperAllowed) return "Shopper turned off";
+    if (order.goodsCreditKobo <= 0) return "Credit rolled over";
+    return "Ready for you to send";
+  }
   return order.simpleStatus === "delivered" ? "Delivered" : order.simpleStatus === "dispatched" ? "Dispatched" : "Paid";
 }
 
@@ -91,6 +96,49 @@ export function ActionsSectionClient({
         />
       )}
 
+      {/* 1b. Paused store notice for any credits held at an inactive store */}
+      {overview.inactiveCreditStores.length > 0 && (
+        <section className={styles.card} role="alert" aria-labelledby="actions-paused-stores-title">
+          <div className={styles.listHeader}>
+            <div>
+              <h2 id="actions-paused-stores-title" className={styles.cardTitle}>
+                {overview.inactiveCreditStores.length === 1
+                  ? `${overview.inactiveCreditStores[0]!.storeName} is currently paused`
+                  : "Some partner stores where you hold credit are paused"}
+              </h2>
+              <p className={styles.hint}>
+                Walk-in and Personal Shopper redemptions are temporarily unavailable at{" "}
+                {overview.inactiveCreditStores.map((s) => s.storeName).join(", ")}. Your remaining
+                Care Credits (
+                {overview.inactiveCreditStores
+                  .map((s) => {
+                    const parts: string[] = [];
+                    if (s.goodsKobo > 0) parts.push(`${formatKobo(s.goodsKobo)} goods`);
+                    if (s.deliveryKobo > 0) parts.push(`${formatKobo(s.deliveryKobo)} concierge`);
+                    return `${s.storeName}: ${parts.join(" + ")}`;
+                  })
+                  .join("; ")}
+                ) are safe — contact Gumdrup support and we&apos;ll help you use or transfer them.
+              </p>
+            </div>
+            <span className={styles.badgeWarning}>Store paused</span>
+          </div>
+          <div className={styles.rowActions}>
+            <a
+              href={`mailto:hello@gumdrup.com?subject=${encodeURIComponent(
+                `Paused store Care Credits (${overview.inactiveCreditStores.map((s) => s.storeName).join(", ")})`,
+              )}`}
+              className={styles.primaryButton}
+            >
+              Contact Gumdrup Support
+            </a>
+            <Link href="/contact" className={styles.secondaryButton}>
+              Support options
+            </Link>
+          </div>
+        </section>
+      )}
+
       {/* 2. One Personal Shopper delivery per basket */}
       {overview.personalShopperOrders.map((psOrder) => (
         <DeliveryOrderCard
@@ -110,8 +158,36 @@ export function ActionsSectionClient({
         />
       ))}
 
+      {/* 2b. Rolled-over Personal Shopper concierge credits without an active order card */}
+      {overview.strandedDeliveryCredits.length > 0 && (
+        <section className={styles.card} aria-labelledby="actions-rolled-delivery-title">
+          <div className={styles.listHeader}>
+            <div>
+              <h2 id="actions-rolled-delivery-title" className={styles.cardTitle}>
+                Rolled-over Personal Shopper concierge credit
+              </h2>
+              <p className={styles.hint}>
+                {overview.strandedDeliveryCredits
+                  .map((s) => `${formatKobo(s.deliveryKobo)} at ${s.storeName}`)
+                  .join(" · ")}{" "}
+                — your prepaid delivery credit stays safe and rolls over automatically for your next
+                restock cycle once items at{" "}
+                {overview.strandedDeliveryCredits.length === 1 ? "that store" : "those stores"} are
+                funded.
+              </p>
+            </div>
+            <span className={styles.badgeSuccess}>Rolled over</span>
+          </div>
+          <div className={styles.rowActions}>
+            <Link href="/my-list" className={styles.secondaryButton}>
+              View My Basket
+            </Link>
+          </div>
+        </section>
+      )}
+
       {/* 3. Walk-in in-store redemption card */}
-      {overview.availableCreditsKobo > 0 && (
+      {overview.canWalkInRedeem && (
         <section className={styles.card} aria-labelledby="actions-walkin-title">
           <div className={styles.listHeader}>
             <div>
@@ -120,8 +196,19 @@ export function ActionsSectionClient({
               </h2>
               <p className={styles.hint}>
                 You have{" "}
-                <strong>{formatKobo(overview.availableCreditsKobo)}</strong> of
-                credit ready to redeem at your store.
+                <strong>
+                  {formatKobo(
+                    Math.max(
+                      0,
+                      overview.availableCreditsKobo -
+                        overview.inactiveCreditStores.reduce(
+                          (sum, s) => sum + s.goodsKobo,
+                          0,
+                        ),
+                    ),
+                  )}
+                </strong>{" "}
+                of credit ready to redeem at your store.
               </p>
             </div>
             {overview.cycleReady && (
@@ -139,7 +226,9 @@ export function ActionsSectionClient({
       {/* 4. All caught up state */}
       {profile.whatsappConfirmed &&
         overview.personalShopperOrders.length === 0 &&
-        overview.availableCreditsKobo <= 0 && (
+        overview.inactiveCreditStores.length === 0 &&
+        overview.strandedDeliveryCredits.length === 0 &&
+        !overview.canWalkInRedeem && (
           <section className={styles.card}>
             <h2 className={styles.cardTitle}>You&apos;re all caught up</h2>
             <p className={styles.hint}>
@@ -239,7 +328,7 @@ function DeliveryOrderCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: psOrder.id,
-          closeCycleEarly: !overview.cycleReady && closeEarlyConfirmed,
+          closeCycleEarly: !psOrder.cycleReady && closeEarlyConfirmed,
           customLocation:
             sendingCustom && customPlace
               ? {
@@ -274,7 +363,8 @@ function DeliveryOrderCard({
   }
 
   const readyToTapDispatch =
-    overview.cycleReady || (overview.canCloseEarlyAndDeliver && closeEarlyConfirmed);
+    psOrder.canInitiateDelivery ||
+    (psOrder.canCloseEarlyAndDeliver && closeEarlyConfirmed);
   const customOutOfRange = Boolean(useDifferentLocation && quote && !quote.inRange);
 
   return (
@@ -306,6 +396,74 @@ function DeliveryOrderCard({
           </div>
 
           {psOrder.status === "awaiting_recipient" ? (
+            psOrder.storeInactive ? (
+              <div className={styles.form}>
+                <div role="alert" className={styles.bannerWarning}>
+                  {psOrder.storeName} is currently paused on Gumdrup, so Personal
+                  Shopper delivery is temporarily unavailable. Your Care Credits
+                  are safe — contact Gumdrup support so we can help.
+                </div>
+                <div className={styles.rowActions}>
+                  <a
+                    href={`mailto:hello@gumdrup.com?subject=${encodeURIComponent(
+                      `Paused store delivery (${psOrder.storeName})`,
+                    )}`}
+                    className={styles.primaryButton}
+                  >
+                    Contact Gumdrup Support
+                  </a>
+                </div>
+              </div>
+            ) : !psOrder.shopperAllowed ? (
+              <div className={styles.form}>
+                <div role="status" className={styles.multiStoreNotice}>
+                  <strong>Personal Shopper is turned off for {psOrder.basketName}</strong>
+                  <span>
+                    Your{" "}
+                    {psOrder.deliveryCreditKobo > 0
+                      ? `${formatKobo(psOrder.deliveryCreditKobo)} concierge credit`
+                      : "concierge credit"}{" "}
+                    stays safe and rolls over automatically. Turn Personal Shopper
+                    back on in My Basket whenever you want doorstep delivery, or
+                    redeem your goods credit in store with your Care Pass.
+                  </span>
+                </div>
+                <div className={styles.rowActions}>
+                  <Link href="/my-list" className={styles.secondaryButton}>
+                    Manage in My Basket
+                  </Link>
+                  {psOrder.goodsCreditKobo > 0 && (
+                    <Link href="/my-list/care-pass" className={styles.primaryButton}>
+                      Open Care Pass
+                    </Link>
+                  )}
+                </div>
+              </div>
+            ) : psOrder.goodsCreditKobo <= 0 ? (
+              <div className={styles.form}>
+                <div role="status" className={styles.multiStoreNotice}>
+                  <strong>
+                    Your{" "}
+                    {psOrder.deliveryCreditKobo > 0
+                      ? `${formatKobo(psOrder.deliveryCreditKobo)} concierge credit`
+                      : "delivery credit"}{" "}
+                    rolls over safely
+                  </strong>
+                  <span>
+                    You currently have ₦0 goods credit at {psOrder.storeName} (for
+                    example, if you already redeemed this cycle&apos;s gifts in
+                    store or no gifts have landed yet). Your prepaid Personal
+                    Shopper credit is never lost — it rolls over automatically and
+                    unlocks as soon as items at {psOrder.storeName} are funded.
+                  </span>
+                </div>
+                <div className={styles.rowActions}>
+                  <Link href="/my-list/link" className={styles.secondaryButton}>
+                    Share My Link
+                  </Link>
+                </div>
+              </div>
+            ) : (
             <div className={styles.form}>
               <p className={styles.hint}>
                 We haven&apos;t sent this to {psOrder.storeName} yet so you can
@@ -388,9 +546,9 @@ function DeliveryOrderCard({
                 </div>
               )}
 
-              {!overview.cycleReady && (
+              {!psOrder.cycleReady && (
                 <div className={styles.reminderBox}>
-                  {overview.availableCreditsKobo > 0 ? (
+                  {psOrder.canCloseEarlyAndDeliver ? (
                     <label className={styles.reminderToggle}>
                       <input
                         type="checkbox"
@@ -403,8 +561,8 @@ function DeliveryOrderCard({
                           Close this basket early &amp; deliver what&apos;s funded
                         </strong>
                         <span className={styles.reminderSub}>
-                          {overview.giftedItemCount} of {overview.listedItemCount}{" "}
-                          items funded so far
+                          {psOrder.basketGiftedItemCount} of {psOrder.basketListedItemCount}{" "}
+                          items funded in this basket so far
                           {overview.giftingCutoffDate
                             ? ` (cutoff ${overview.giftingCutoffDate})`
                             : ""}
@@ -415,7 +573,7 @@ function DeliveryOrderCard({
                     </label>
                   ) : (
                     <p className={styles.hint}>
-                      Delivery unlocks once at least one item in your basket is
+                      Delivery unlocks once at least one item at {psOrder.storeName} is
                       funded.
                     </p>
                   )}
@@ -439,6 +597,7 @@ function DeliveryOrderCard({
                 </button>
               </div>
             </div>
+            )
           ) : (
             <div className={styles.form}>
               {psOrder.tillSpend && (

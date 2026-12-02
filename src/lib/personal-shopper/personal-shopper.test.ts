@@ -546,4 +546,190 @@ describe("Personal Shopper partner workflow", () => {
     expect(simpleDeliveryStatus("out_for_delivery")).toBe("dispatched");
     expect(simpleDeliveryStatus("delivered")).toBe("delivered");
   });
+
+  it("computes cycleReady per basket and canCloseEarlyAndDeliver per store, and unlocks past giftingCutoffDate", async () => {
+    const f = fixture();
+    const storeB = buildActiveStore({ ...STORE, _id: new ObjectId(), name: "HealthPlus", branchName: "Maitama" });
+    const storeBId = storeB._id!.toHexString();
+    const basketAId = new ObjectId();
+    const basketBId = new ObjectId();
+
+    // Reconfigure package as still collecting before cutoff, with two baskets:
+    // Basket A (Store A): 1/1 item funded (100% full) + goods credit at Store A.
+    // Basket B (Store B): 0/1 items funded + ₦0 goods credit at Store B.
+    const pkg = (await f.repo.findActivePackageByUserId("user-zara"))!;
+    // Mutate the underlying db collections via fixture repo helper: create a dedicated multi-basket fixture.
+    expect(pkg).toBeTruthy();
+
+    // Add Store B and both baskets via a clean MemoryGiftDb setup.
+    const { db } = createMemoryGiftStore();
+    db.stores.push(f.store, storeB);
+    const pId = new ObjectId();
+    const now = new Date("2026-11-20T10:00:00.000Z");
+    db.profiles.push((await f.repo.findProfileByUserId("user-zara"))!);
+    db.packages.push({
+      _id: pId,
+      userId: "user-zara",
+      cycleStartDate: "2026-11-29",
+      shipDate: "2026-11-27",
+      giftingCutoffDate: "2026-11-27",
+      city: "Abuja",
+      citySlug: "abuja",
+      zone: "Gwarinpa",
+      status: "open",
+      fulfilmentStatus: "collecting",
+      totalValueKobo: 500_000,
+      createdAt: now,
+      updatedAt: now,
+    });
+    db.baskets.push(
+      buildBasket({
+        _id: basketAId,
+        recipientId: "user-zara",
+        name: "Skincare",
+        priority: 1,
+        storeId: f.storeId,
+        storeName: "H-Medix (Wuse II)",
+        allowShopper: true,
+      }),
+      buildBasket({
+        _id: basketBId,
+        recipientId: "user-zara",
+        name: "Haircare",
+        priority: 2,
+        storeId: storeBId,
+        storeName: "HealthPlus (Maitama)",
+        allowShopper: true,
+      }),
+    );
+    db.wishlists.set("user-zara", {
+      userId: "user-zara",
+      items: [
+        { basketId: basketAId.toHexString(), productId: "p-a1", storeId: f.storeId, storeName: "H-Medix (Wuse II)", addedAt: now },
+        { basketId: basketBId.toHexString(), productId: "p-b1", storeId: storeBId, storeName: "HealthPlus (Maitama)", addedAt: now },
+      ],
+      updatedAt: now,
+    });
+    db.giftItems.push({
+      packageId: pId.toHexString(),
+      productId: "p-a1",
+      status: "gifted",
+      amountKobo: 400_000,
+      orderId: "ord-a",
+      createdAt: now,
+      updatedAt: now,
+    } as never);
+
+    const { createMemoryPersonalShopperRepository } = await import("./in-memory");
+    const repo = createMemoryPersonalShopperRepository(db);
+    const ledger = createInMemoryStoreCreditStore();
+    let clockNow = now;
+    const creditsDeps = { store: ledger, now: () => clockNow };
+    const deps = { ...f.deps, repo, creditsDeps, now: () => clockNow };
+
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: f.storeId, cycleId: pId.toHexString(), kind: "goods", amountKobo: 400_000, orderId: "ord-a" },
+      creditsDeps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: f.storeId, cycleId: pId.toHexString(), kind: "delivery", amountKobo: 375_000, orderId: "ord-a" },
+      creditsDeps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: storeBId, cycleId: pId.toHexString(), kind: "delivery", amountKobo: 375_000, orderId: "ord-b" },
+      creditsDeps,
+    );
+
+    const orderA = (
+      await createPersonalShopperOrderOnSettlement(
+        {
+          packageId: pId.toHexString(),
+          basketId: basketAId.toHexString(),
+          basketName: "Skincare",
+          cycleStartDate: "2026-11-29",
+          ownerUserId: "user-zara",
+          storeId: f.storeId,
+          paidOrderReference: "ref-a",
+          payerType: "giver",
+          conciergeFeeKobo: 100_000,
+          storeConciergeShareKobo: 75_000,
+          quotedDeliveryCostKobo: 300_000,
+        },
+        deps,
+      )
+    ).order!;
+    await createPersonalShopperOrderOnSettlement(
+      {
+        packageId: pId.toHexString(),
+        basketId: basketBId.toHexString(),
+        basketName: "Haircare",
+        cycleStartDate: "2026-11-29",
+        ownerUserId: "user-zara",
+        storeId: storeBId,
+        paidOrderReference: "ref-b",
+        payerType: "owner",
+        conciergeFeeKobo: 100_000,
+        storeConciergeShareKobo: 75_000,
+        quotedDeliveryCostKobo: 300_000,
+      },
+      deps,
+    );
+
+    const overview = await getRecipientActionsOverview("user-zara", deps);
+    const dtoA = overview.personalShopperOrders.find((o) => o.basketId === basketAId.toHexString())!;
+    const dtoB = overview.personalShopperOrders.find((o) => o.basketId === basketBId.toHexString())!;
+
+    // Basket A is 100% full -> ready immediately without closing early!
+    expect(dtoA).toMatchObject({
+      cycleReady: true,
+      canInitiateDelivery: true,
+      canCloseEarlyAndDeliver: false,
+      basketGiftedItemCount: 1,
+      basketListedItemCount: 1,
+    });
+    // Basket B has ₦0 goods credit at Store B -> cannot close early even though Store A has credit!
+    expect(dtoB).toMatchObject({
+      cycleReady: false,
+      canInitiateDelivery: false,
+      canCloseEarlyAndDeliver: false,
+      goodsCreditKobo: 0,
+      deliveryCreditKobo: 375_000,
+    });
+
+    // Dispatching Basket A succeeds without closeCycleEarly even while Basket B is unfilled.
+    const dispatched = await initiatePersonalShopperDispatch(
+      "user-zara",
+      { orderId: orderA._id!.toHexString() },
+      deps,
+    );
+    expect(dispatched.status).toBe("dispatched");
+
+    // Advance past giftingCutoffDate (2026-11-27) WITHOUT cron updating fulfilmentStatus -> cycleReady flips true!
+    clockNow = new Date("2026-11-28T10:00:00.000Z");
+    const afterCutoff = await getRecipientActionsOverview("user-zara", deps);
+    expect(afterCutoff.cycleReady).toBe(true);
+    expect(afterCutoff.personalShopperOrders.find((o) => o.basketId === basketBId.toHexString())?.cycleReady).toBe(true);
+
+    // Pausing Store B flags storeInactive, surfaces inactiveCreditStores, and blocks dispatch with STORE_INACTIVE.
+    storeB.active = false;
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: storeBId, cycleId: pId.toHexString(), kind: "goods", amountKobo: 200_000, orderId: "ord-b-goods" },
+      creditsDeps,
+    );
+    const withPaused = await getRecipientActionsOverview("user-zara", deps);
+    const pausedB = withPaused.personalShopperOrders.find((o) => o.basketId === basketBId.toHexString())!;
+    expect(pausedB.storeInactive).toBe(true);
+    expect(pausedB.canInitiateDelivery).toBe(false);
+    expect(withPaused.inactiveCreditStores).toEqual([
+      {
+        storeId: storeBId,
+        storeName: "HealthPlus (Maitama)",
+        goodsKobo: 200_000,
+        deliveryKobo: 375_000,
+      },
+    ]);
+    await expect(
+      initiatePersonalShopperDispatch("user-zara", { orderId: pausedB.id }, deps),
+    ).rejects.toMatchObject({ status: 409, code: "STORE_INACTIVE" });
+  });
 });

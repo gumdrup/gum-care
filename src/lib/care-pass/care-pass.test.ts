@@ -1,18 +1,23 @@
 import { ObjectId } from "mongodb";
 import { beforeAll, describe, expect, it } from "vitest";
 import type {
+  BasketDocument,
   CarePassDocument,
   CarePassRedemptionDocument,
+  GiftItemDocument,
   PackageDocument,
+  PersonalShopperOrderDocument,
   RecipientProfileDocument,
   WishlistDocument,
 } from "@/lib/db/collections";
+import { createMemoryBasketClosureStore } from "@/lib/cycle/basket-closure";
 import {
   createInMemoryStoreCreditStore,
   getBalanceKobo,
   recordPaymentCredit,
 } from "@/lib/credits/ledger";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
+import { buildBasket } from "@/lib/lists/test-fixtures";
 import { generateQrMatrix } from "./qr";
 import {
   buildCarePassQrUrl,
@@ -22,6 +27,7 @@ import {
   getCarePassSummaryForOwner,
   getOrCreateCarePass,
   initiateRedemptionRequest,
+  isBlockingPersonalShopperOrder,
   lookupPassForCashier,
   signCarePassQrPayload,
   verifyRedemptionPin,
@@ -97,6 +103,7 @@ function createCarePassFixture() {
 
   const passes: CarePassDocument[] = [];
   const redemptions: CarePassRedemptionDocument[] = [];
+  const psOrders: PersonalShopperOrderDocument[] = [];
   const creditsStore = createInMemoryStoreCreditStore();
 
   const repo: CarePassRepository = {
@@ -121,7 +128,26 @@ function createCarePassFixture() {
       return packages.find((p) => p.userId === userId) ?? null;
     },
     async findPartnerStoreById(storeId) {
-      return stores.find((s) => s._id?.toHexString() === storeId && s.active) ?? null;
+      return stores.find((s) => s._id?.toHexString() === storeId) ?? null;
+    },
+    async findBlockingPersonalShopperOrder(ownerUserId, storeId) {
+      return (
+        psOrders.find(
+          (o) =>
+            o.ownerUserId === ownerUserId &&
+            o.storeId === storeId &&
+            isBlockingPersonalShopperOrder(o),
+        ) ?? null
+      );
+    },
+    async listBlockingPersonalShopperStoreIds(ownerUserId) {
+      return Array.from(
+        new Set(
+          psOrders
+            .filter((o) => o.ownerUserId === ownerUserId && isBlockingPersonalShopperOrder(o))
+            .map((o) => o.storeId),
+        ),
+      );
     },
     async insertRedemption(doc) {
       const inserted = { ...doc, _id: new ObjectId() };
@@ -209,6 +235,8 @@ function createCarePassFixture() {
     storeBId: storeBId.toHexString(),
     repo,
     stores,
+    packages,
+    psOrders,
     creditsStore,
     redemptions,
     now: () => currentNow,
@@ -433,5 +461,212 @@ describe("walk-ins", () => {
     await verifyRedemptionPin({ redemptionId: req.redemptionId, storeId: f.storeAId, pin: "1234" }, { repo: f.repo, creditsDeps, now: f.now });
     expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "goods" }, creditsDeps)).toBe(100_000);
     expect(await getBalanceKobo({ recipientId: "user-ada", storeId: f.storeAId, kind: "delivery" }, creditsDeps)).toBe(375_000);
+  });
+});
+
+describe("redemption safeguards", () => {
+  function samplePsOrder(overrides: Partial<PersonalShopperOrderDocument> = {}): PersonalShopperOrderDocument {
+    const now = new Date("2026-11-20T10:00:00.000Z");
+    return {
+      _id: new ObjectId(),
+      packageId: "pkg-1",
+      basketId: "basket-1",
+      basketName: "Skincare",
+      cycleStartDate: "2026-11-29",
+      ownerUserId: "user-ada",
+      recipientName: "Ada Okonkwo",
+      recipientPhone: "+2348031234567",
+      deliveryAddress: "10 Aminu Kano",
+      deliveryArea: "Wuse II",
+      deliveryCity: "Abuja",
+      storeId: "store-a",
+      storeName: "H-Medix (Wuse II)",
+      distanceKm: 3,
+      paidOrderReference: "ref-1",
+      payerType: "giver",
+      feePaidKobo: 375_000,
+      conciergeFeeKobo: 100_000,
+      storeConciergeShareKobo: 75_000,
+      quotedDeliveryCostKobo: 300_000,
+      dispatchDeliveryCostKobo: 300_000,
+      deliveryCreditSpentKobo: 375_000,
+      status: "open",
+      claimedByEmail: null,
+      claimedAt: null,
+      shoppingStartedAt: null,
+      redemptionId: null,
+      tillAmountKobo: null,
+      tillReceiptPhotoUrl: null,
+      outForDeliveryAt: null,
+      deliveredAt: null,
+      alertSentAt: null,
+      alertChannels: [],
+      escalatedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      ...overrides,
+    };
+  }
+
+  it("blocks walk-in at initiation and PIN verification while a Personal Shopper delivery is in flight or unapproved", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 500_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+
+    // awaiting_recipient does NOT block walk-in.
+    const order = samplePsOrder({ storeId: f.storeAId, status: "awaiting_recipient" });
+    f.psOrders.push(order);
+    const allowedReq = await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+      "cashier@hmedix.example",
+      { repo: f.repo, creditsDeps, now: f.now, randomPin: () => "2468" },
+    );
+    expect(allowedReq.status).toBe("awaiting_pin");
+
+    // If she dispatches the Personal Shopper while the 2-min PIN is open, PIN verification blocks & expires it.
+    order.status = "open";
+    await expect(
+      verifyRedemptionPin(
+        { redemptionId: allowedReq.redemptionId, storeId: f.storeAId, pin: "2468" },
+        { repo: f.repo, creditsDeps, now: f.now },
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "PERSONAL_SHOPPER_IN_FLIGHT" });
+
+    // New walk-in initiation is also blocked while delivered with pending or declined till spend.
+    order.status = "delivered";
+    order.tillSpend = {
+      amountKobo: 200_000,
+      receiptPhotoUrl: "https://example.com/r.jpg",
+      status: "pending",
+      submittedByEmail: "staff@hmedix.example",
+      submittedAt: f.now(),
+      notifiedChannels: [],
+      decidedAt: null,
+      declineReason: null,
+      redemptionId: null,
+      receiptCode: null,
+      escalatedAt: f.now(),
+    };
+    await expect(
+      initiateRedemptionRequest(
+        { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+        "cashier@hmedix.example",
+        { repo: f.repo, creditsDeps, now: f.now },
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "PERSONAL_SHOPPER_IN_FLIGHT" });
+
+    const summaryDuring = await getCarePassSummaryForOwner("user-ada", { repo: f.repo, creditsDeps, now: f.now });
+    expect(summaryDuring.credits[0]?.deliveryInFlight).toBe(true);
+
+    // Once she approves the till spend, walk-in at that store unblocks.
+    order.tillSpend.status = "approved";
+    order.redemptionId = "red-123";
+    const afterApproval = await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+      "cashier@hmedix.example",
+      { repo: f.repo, creditsDeps, now: f.now, randomPin: () => "1357" },
+    );
+    expect(afterApproval.status).toBe("awaiting_pin");
+  });
+
+  it("flags early basket closure and stranded delivery credit on the recipient's active PIN request", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 300_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "delivery", amountKobo: 375_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+
+    const basketId = new ObjectId();
+    const baskets: BasketDocument[] = [
+      buildBasket({
+        _id: basketId,
+        recipientId: "user-ada",
+        name: "Glow Essentials",
+        priority: 1,
+        storeId: f.storeAId,
+        storeName: "H-Medix (Wuse II)",
+      }),
+    ];
+    const wishlist: WishlistDocument = {
+      userId: "user-ada",
+      items: [
+        { basketId: basketId.toHexString(), productId: "prod-1", storeId: f.storeAId, storeName: "H-Medix (Wuse II)", addedAt: f.now() },
+        { basketId: basketId.toHexString(), productId: "prod-2", storeId: f.storeAId, storeName: "H-Medix (Wuse II)", addedAt: f.now() },
+      ],
+      updatedAt: f.now(),
+    };
+    const giftItems: GiftItemDocument[] = [
+      {
+        packageId: f.pkgId,
+        productId: "prod-1",
+        status: "gifted",
+        orderId: "ord-1",
+        holdToken: null,
+        holdExpiresAt: null,
+        giftedAt: f.now(),
+        updatedAt: f.now(),
+      },
+    ];
+    const basketClosure = createMemoryBasketClosureStore({
+      packages: f.packages,
+      baskets,
+      wishlists: new Map([["user-ada", wishlist]]),
+      giftItems,
+    });
+
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+    // Spending the full ₦3,000 goods credit while only 1 of 2 items is funded and ₦3,750 delivery credit exists.
+    await initiateRedemptionRequest(
+      { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 300_000 },
+      "cashier@hmedix.example",
+      { repo: f.repo, basketClosure, creditsDeps, now: f.now, randomPin: () => "9012" },
+    );
+    const active = await getActiveRequestForRecipient("user-ada", { repo: f.repo, now: f.now });
+    expect(active).toMatchObject({
+      status: "awaiting_pin",
+      closesBasketEarly: true,
+      earlyCloseBasketName: "Glow Essentials",
+      earlyCloseGiftedCount: 1,
+      earlyCloseListedCount: 2,
+      earlyCloseCutoffDate: "2026-11-27",
+      willStrandDeliveryCredit: true,
+      strandedDeliveryCreditKobo: 375_000,
+    });
+  });
+
+  it("returns STORE_INACTIVE on walk-in for a paused store and surfaces storeInactive on Care Pass summary", async () => {
+    const f = createCarePassFixture();
+    const creditsDeps = { store: f.creditsStore, now: f.now };
+    await recordPaymentCredit(
+      { recipientId: "user-ada", storeId: f.storeAId, cycleId: f.pkgId, kind: "goods", amountKobo: 250_000, orderId: "ord-1" },
+      creditsDeps,
+    );
+    f.stores[0]!.active = false;
+    const pass = await getOrCreateCarePass("user-ada", { repo: f.repo, now: f.now });
+
+    await expect(
+      initiateRedemptionRequest(
+        { rawCodeOrQr: pass.code, storeId: f.storeAId, amountKobo: 100_000 },
+        "cashier@hmedix.example",
+        { repo: f.repo, creditsDeps, now: f.now },
+      ),
+    ).rejects.toMatchObject({ status: 409, code: "STORE_INACTIVE" });
+
+    const summary = await getCarePassSummaryForOwner("user-ada", { repo: f.repo, creditsDeps, now: f.now });
+    expect(summary.credits[0]).toMatchObject({
+      storeId: f.storeAId,
+      storeName: "H-Medix (Wuse II)",
+      storeInactive: true,
+      goodsKobo: 250_000,
+    });
   });
 });

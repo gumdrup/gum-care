@@ -141,6 +141,60 @@
   line-height: 1.5;
 }
 
+.warningNotice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 4px;
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: 0.88rem;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.earlyCloseGate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: 4px;
+  background-color: var(--color-surface);
+}
+
+.creditItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.creditNote {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+.creditNoteWarning {
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-warning-text);
+  font-weight: 600;
+}
+
+.inlineActionLink {
+  color: var(--color-accent-link);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.supportActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
 .promptHeading {
   margin: 0;
   font-family: var(--font-heading);

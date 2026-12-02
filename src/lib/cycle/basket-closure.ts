@@ -64,6 +64,53 @@ export async function closeBasket(
   return { closed: true, cycleLocked: allClosed };
 }
 
+export interface EarlyBasketClosurePreview {
+  basketId: string;
+  basketName: string;
+  giftedItemCount: number;
+  listedItemCount: number;
+  giftingCutoffDate: string;
+}
+
+/**
+ * Preview whether a walk-in redemption at `storeId` right now would close an unfilled
+ * collecting basket early (before all its items are funded and before gifting cutoff).
+ * Returns null if the cycle isn't collecting, the basket has no gifts yet (rolled-over
+ * credit only), or the basket is already full or closed.
+ */
+export async function previewEarlyBasketClosureForStoreRedemption(
+  params: { userId: string; storeId: string },
+  store: BasketClosureStore,
+  now: Date,
+): Promise<EarlyBasketClosurePreview | null> {
+  const pkg = await store.findCurrentCollectingPackage(params.userId, lagosToday(now));
+  if (!pkg?._id) return null;
+  const packageId = pkg._id.toHexString();
+  const [baskets, wishlist, items] = await Promise.all([
+    store.listBaskets(params.userId),
+    store.findWishlist(params.userId),
+    store.listGiftItems(packageId),
+  ]);
+  const gifted = new Set(items.filter((i) => i.status === "gifted").map((i) => i.productId));
+  for (const basket of basketsInPlay(baskets, wishlist)) {
+    if (basket.storeId !== params.storeId) continue;
+    const basketId = basket._id!.toHexString();
+    if (isBasketClosed(pkg, basketId)) continue;
+    const basketItems = (wishlist?.items ?? []).filter((i) => i.basketId === basketId);
+    const giftedCount = basketItems.filter((i) => gifted.has(i.productId)).length;
+    if (giftedCount > 0 && giftedCount < basketItems.length) {
+      return {
+        basketId,
+        basketName: basket.name,
+        giftedItemCount: giftedCount,
+        listedItemCount: basketItems.length,
+        giftingCutoffDate: pkg.giftingCutoffDate,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * After she shops in store: closes her basket at that store for the current cycle, but
  * only if this cycle's gifts for it have started (spending older rolled-over credit
