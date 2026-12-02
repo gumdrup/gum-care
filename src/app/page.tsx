@@ -4,12 +4,13 @@ import Link from "next/link";
 import { PublicFooter } from "@/components/PublicPageShell";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import { getDb } from "@/lib/db/client";
+import { getCollections } from "@/lib/db/collections";
 import { getControlAppUrl, getStoreAppUrl } from "@/lib/env";
 
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import { getSettings } from "@/lib/settings/service";
-import { listPartnerStores } from "@/lib/stores/service";
-import { listApprovedProductsForStores } from "@/lib/stores/products";
+import { getLandingShowcaseData } from "@/lib/stores/products";
 import { LandingFaq, type FaqItem } from "./LandingFaq";
 import styles from "./page.module.css";
 
@@ -136,46 +137,37 @@ function TinyHeart({ className }: { className?: string }) {
 }
 
 export default async function HomePage() {
-  const [actor, allPartnerStores, settings] = await Promise.all([
+  const [actor, showcase, settings] = await Promise.all([
     getAuthenticatedActor().catch(() => null),
-    listPartnerStores().catch(() => []),
+    getLandingShowcaseData(4).catch(() => ({
+      partnerCities: [] as string[],
+      showcaseItems: [] as Array<{ id: string; name: string; description: string; photoUrl: string }>,
+    })),
     getSettings().catch(() => DEFAULT_SETTINGS),
   ]);
-  const partnerStores = allPartnerStores.filter((s) => s.active);
+  const { partnerCities } = showcase;
   const landingFaqs = buildLandingFaqs(settings);
-
-  const approvedStoreProducts =
-    partnerStores.length > 0
-      ? await listApprovedProductsForStores(
-          partnerStores.map((s) => s.id),
-        ).catch(() => [])
-      : [];
-
-  const partnerCities = Array.from(
-    new Set(partnerStores.map((s) => s.city.trim()).filter(Boolean)),
-  );
 
   const isAdmin = actor?.role === "root" || actor?.role === "location_admin";
   const actorEmailNorm = actor?.email.trim().toLowerCase() ?? "";
-  const isPartnerStaff = Boolean(
-    actor &&
-    (actor.role === "root" ||
-      partnerStores.some(
-        (store) =>
-          store.managerEmail.toLowerCase() === actorEmailNorm ||
-          store.staffEmails.some(
-            (email) => email.toLowerCase() === actorEmailNorm,
-          ),
-      )),
-  );
+  let isPartnerStaff = Boolean(actor && actor.role === "root");
+  if (actor && !isPartnerStaff && actorEmailNorm) {
+    isPartnerStaff = await getDb()
+      .then((db) =>
+        getCollections(db).partnerStores.findOne(
+          {
+            active: true,
+            $or: [{ staffEmails: actorEmailNorm }, { managerEmail: actorEmailNorm }],
+          },
+          { projection: { _id: 1 } },
+        ),
+      )
+      .then(Boolean)
+      .catch(() => false);
+  }
   const showcaseItems =
-    approvedStoreProducts.length > 0
-      ? approvedStoreProducts.slice(0, 4).map((item) => ({
-          id: item.id,
-          name: item.brandName ? `${item.name} (${item.brandName})` : item.name,
-          description: item.description,
-          photoUrl: item.photoUrl,
-        }))
+    showcase.showcaseItems.length > 0
+      ? showcase.showcaseItems
       : FALLBACK_PACK_ITEMS;
 
   async function handleSignOut() {

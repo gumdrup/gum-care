@@ -769,6 +769,64 @@ export async function listStoreCataloguePage(params: {
   };
 }
 
+export interface LandingShowcaseItem {
+  id: string;
+  name: string;
+  description: string;
+  photoUrl: string;
+}
+
+/**
+ * Lightweight data for the public landing page: active city names and at most `limit`
+ * photographed in-stock showcase products (never scans or loads full store catalogues).
+ */
+export async function getLandingShowcaseData(limit = 4): Promise<{
+  partnerCities: string[];
+  showcaseItems: LandingShowcaseItem[];
+}> {
+  const db = await getDb();
+  const { partnerStores, storeProducts } = getCollections(db);
+  const activeStores = await partnerStores
+    .find({ active: true }, { projection: { _id: 1, city: 1 } })
+    .toArray();
+
+  const partnerCities = Array.from(
+    new Set(activeStores.map((s) => s.city.trim()).filter(Boolean)),
+  );
+  const activeStoreIds = activeStores
+    .map((s) => s._id?.toHexString())
+    .filter((id): id is string => Boolean(id));
+
+  if (activeStoreIds.length === 0) {
+    return { partnerCities, showcaseItems: [] };
+  }
+
+  const docs = await storeProducts
+    .find(
+      {
+        storeId: { $in: activeStoreIds },
+        active: true,
+        approvalStatus: { $ne: "rejected" },
+        inStock: { $ne: false },
+        photoUrl: { $gt: "" },
+      },
+      { projection: { name: 1, brandName: 1, description: 1, photoUrl: 1 } },
+    )
+    .sort({ createdAt: -1 })
+    .limit(Math.max(1, Math.min(12, Math.floor(limit))))
+    .toArray();
+
+  return {
+    partnerCities,
+    showcaseItems: docs.map((d) => ({
+      id: d._id!.toHexString(),
+      name: d.brandName ? `${d.name} (${d.brandName})` : d.name,
+      description: d.description ?? "",
+      photoUrl: d.photoUrl,
+    })),
+  };
+}
+
 export async function findApprovedStoreProductsByIds(
   ids: string[],
   deps: StoreProductServiceDeps = {},
