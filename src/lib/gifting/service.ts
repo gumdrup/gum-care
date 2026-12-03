@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { calculateRestockSchedule, type CycleSchedule } from "@/lib/cycle/calculator";
 import { formatProductWithBrand } from "@/lib/catalogue/brands";
-import { createMongoStoreCreditStore, recordPaymentCredit, type StoreCreditDeps } from "@/lib/credits/ledger";
+import { createMongoStoreCreditStore, getBalanceKobo, recordPaymentCredit, type StoreCreditDeps } from "@/lib/credits/ledger";
+import { effectiveAccountStatus, isGiftingPaused } from "@/lib/lifecycle/dormancy";
 import type {
   BasketDocument,
   FeeBearer,
@@ -213,6 +214,7 @@ interface GiftContext {
 type ContextResult =
   | { kind: "ok"; ctx: GiftContext }
   | { kind: "redirect"; targetUsername: string }
+  | { kind: "paused"; displayName: string; closed: boolean }
   | { kind: "not_found" };
 
 async function loadStoreProducts(ids: string[], deps: GiftingDeps): Promise<StoreProductDto[]> {
@@ -286,6 +288,13 @@ async function loadContext(
 
   const ready = options.allowPrivateOwner ? isReadyForOwner(profile) : isReadyPublic(profile);
   if (!ready) return { kind: "not_found" };
+  if (!options.allowPrivateOwner && isGiftingPaused(profile)) {
+    return {
+      kind: "paused",
+      displayName: profile.name,
+      closed: effectiveAccountStatus(profile) === "closed",
+    };
+  }
   const readyProfile = profile as ReadyProfile;
 
   const now = clock(deps);
@@ -504,9 +513,17 @@ async function personalShopperFor(ctx: GiftContext, b: BasketContext, deps: Gift
     coveredBy && (!deps.store || deps.personalShopperDeps)
       ? await (deps.personalShopperDeps?.repo ?? createMongoPersonalShopperRepository()).findByPackageAndBasket(ctx.packageId, b.basketId)
       : null;
-  const deliveryDistanceKm = existingOrder || coveredBy
-    ? null
-    : await storeDeliveryDistanceKm(b.store, ctx.profile.location, deps.personalShopperDeps);
+  const storeId = b.store?._id ? b.store._id.toHexString() : null;
+  const [deliveryDistanceKm, existingDeliveryCreditKobo] = await Promise.all([
+    existingOrder || coveredBy
+      ? Promise.resolve(null)
+      : storeDeliveryDistanceKm(b.store, ctx.profile.location, deps.personalShopperDeps),
+    !existingOrder && !coveredBy && storeId && (!deps.store || deps.creditsDeps)
+      ? getBalanceKobo({ recipientId: ctx.profile.userId, storeId, kind: "delivery" }, deps.creditsDeps).then((v) =>
+          Math.max(0, v),
+        )
+      : Promise.resolve(0),
+  ]);
   return buildPersonalShopperSummary({
     deliveryDistanceKm,
     settings: ctx.settings,
@@ -515,6 +532,7 @@ async function personalShopperFor(ctx: GiftContext, b: BasketContext, deps: Gift
     listTotalKobo: listTotalOf(b),
     existingOrder,
     personalShopperCoveredByOrderId: coveredBy,
+    existingDeliveryCreditKobo,
     allowShopper: b.basket.allowShopper !== false,
   });
 }
@@ -709,6 +727,7 @@ async function buildPageData(
 export type GiftPageResult =
   | { kind: "found"; data: GiftPageData }
   | { kind: "redirect"; targetUsername: string }
+  | { kind: "paused"; displayName: string; closed: boolean }
   | { kind: "not_found" };
 
 export async function getGiftPage(
@@ -729,7 +748,7 @@ export async function getGiftShareMeta(
 ): Promise<{ displayName: string; headerImageUrl: string | null } | null> {
   const store = storeOf(deps);
   const profile = await store.findProfileByUsername(normalizeUsername(username));
-  if (!profile || !isReadyPublic(profile)) return null;
+  if (!profile || !isReadyPublic(profile) || isGiftingPaused(profile)) return null;
   return {
     displayName: profile.name,
     headerImageUrl: profile.headerImage?.moderationStatus === "approved" ? profile.headerImage.url : null,
@@ -742,6 +761,15 @@ async function requireContext(
   options: { allowPrivateOwner?: boolean; ownerUserId?: string } = {},
 ): Promise<GiftContext> {
   const result = await loadContext(username, deps, options);
+  if (result.kind === "paused") {
+    throw new GiftingError(
+      409,
+      result.closed ? "ACCOUNT_CLOSED" : "ACCOUNT_PAUSED",
+      result.closed
+        ? "This basket is no longer active."
+        : "This basket is currently paused and not accepting new gifts right now.",
+    );
+  }
   if (result.kind !== "ok") throw new GiftingError(404, "LIST_NOT_FOUND", "That list could not be found.");
   return result.ctx;
 }

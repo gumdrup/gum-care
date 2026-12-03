@@ -12,6 +12,7 @@ import {
   type WishlistDocument,
 } from "@/lib/db/collections";
 import { lagosDate, resolveTargetSchedule } from "@/lib/gifting/service";
+import { isGiftingPaused } from "@/lib/lifecycle/dormancy";
 import {
   effectiveBasketFundingMode,
   isProfileReadyForDelivery,
@@ -297,6 +298,10 @@ export async function processDueReminders(
 
   for (const profile of profiles) {
     if (!isProfileReadyForDelivery(profile)) {
+      continue;
+    }
+    // Never send giver or self-buy reminders while the recipient's account is dormant-paused, frozen, or closed.
+    if (isGiftingPaused(profile)) {
       continue;
     }
 

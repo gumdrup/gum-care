@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
 import { normalizeEmail, verifyEmailSignInCode } from "@/lib/auth/email-code";
+import { verifyWhatsAppSignInCode } from "@/lib/auth/whatsapp-code";
 import {
   isExistingAccountOrAdmin,
   ONBOARDING_COOKIE_NAME,
@@ -96,6 +97,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         };
       },
     }),
+    Credentials({
+      id: "whatsapp-code",
+      name: "WhatsApp recovery code",
+      credentials: {
+        identifier: { label: "WhatsApp number or username", type: "text" },
+        code: { label: "6-digit code", type: "text" },
+      },
+      async authorize(credentials) {
+        const rawIdentifier =
+          typeof credentials?.identifier === "string" ? credentials.identifier : "";
+        const rawCode =
+          typeof credentials?.code === "string" ? credentials.code : "";
+
+        const verification = await verifyWhatsAppSignInCode(rawIdentifier, rawCode);
+        if (!verification.ok) {
+          return null;
+        }
+
+        return verification.user;
+      },
+    }),
   ],
   callbacks: {
     // Allow returning to the store and control apps (*.gumdrup.com) after sign-in.
@@ -143,7 +165,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return true;
       }
 
-      if (account?.provider === "email-code") {
+      if (account?.provider === "email-code" || account?.provider === "whatsapp-code") {
         return Boolean(user.id && user.email);
       }
 
@@ -156,7 +178,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.email = user.email ?? token.email;
         token.name = user.name ?? token.name ?? null;
         token.authProvider =
-          account.provider === "google" ? "google" : "email-code";
+          account.provider === "google"
+            ? "google"
+            : account.provider === "whatsapp-code"
+              ? "whatsapp-code"
+              : "email-code";
       }
       return token;
     },

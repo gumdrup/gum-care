@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { InstallAppButton } from "@/components/InstallAppButton";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import type { AccountLifecycleStatus } from "@/lib/db/collections";
 import type { OnboardingDraftPayload } from "@/lib/profile/action-handlers";
 import { completeOnboardingAction } from "./actions";
 import { ONBOARDING_DRAFT_STORAGE_KEY } from "./GuestOnboardingFlow";
@@ -131,6 +132,8 @@ interface OwnerWorkspaceShellProps {
   readyForSelfBuy?: boolean;
   basketCountLabel?: string;
   pendingActionsCount?: number;
+  accountStatus?: AccountLifecycleStatus;
+  dormancyNudged?: boolean;
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }
@@ -143,6 +146,8 @@ export function OwnerWorkspaceShell({
   readyForSelfBuy = true,
   basketCountLabel,
   pendingActionsCount = 0,
+  accountStatus = "active",
+  dormancyNudged = false,
   signOutAction,
   children,
 }: OwnerWorkspaceShellProps) {
@@ -150,12 +155,51 @@ export function OwnerWorkspaceShell({
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [publishingDraft, setPublishingDraft] = useState(false);
+  const [lifecycleStatus, setLifecycleStatus] = useState<AccountLifecycleStatus>(accountStatus);
+  const [hasDormancyNudge, setHasDormancyNudge] = useState(dormancyNudged);
+  const [resumingAccount, setResumingAccount] = useState(false);
   const [onboardingNotice, setOnboardingNotice] = useState<{
     kind: "ok" | "error";
     text: string;
   } | null>(null);
   const [isRefreshing, startRefreshTransition] = useTransition();
   const hydratedDraftRef = useRef(false);
+
+  useEffect(() => setLifecycleStatus(accountStatus), [accountStatus]);
+  useEffect(() => setHasDormancyNudge(dormancyNudged), [dormancyNudged]);
+
+  async function handleResumeOrKeepOpen() {
+    setResumingAccount(true);
+    setOnboardingNotice(null);
+    try {
+      const res = await fetch("/api/me/account/resume", { method: "POST" });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setOnboardingNotice({
+          kind: "error",
+          text: data.error ?? "Could not update your basket status right now.",
+        });
+        return;
+      }
+      const wasPaused = lifecycleStatus === "paused_dormant";
+      setLifecycleStatus("active");
+      setHasDormancyNudge(false);
+      setOnboardingNotice({
+        kind: "ok",
+        text: wasPaused
+          ? "Your basket is open again! Friends can gift your restock and your Care Credits are ready."
+          : "Confirmed — your basket stays open for friends.",
+      });
+      router.refresh();
+    } catch {
+      setOnboardingNotice({
+        kind: "error",
+        text: "Network error updating your basket status. Please try again.",
+      });
+    } finally {
+      setResumingAccount(false);
+    }
+  }
 
   const activeMeta = resolveSectionFromPathname(pathname);
 
@@ -415,6 +459,82 @@ export function OwnerWorkspaceShell({
             <h1 className={styles.pageTitle}>{activeMeta.title}</h1>
             <p className={styles.pageSubtitle}>{activeMeta.subtitle}</p>
           </header>
+
+          {lifecycleStatus === "paused_dormant" && (
+            <section
+              className={styles.card}
+              role="alert"
+              style={{ marginBottom: "16px" }}
+            >
+              <h2 className={styles.cardTitle}>Your gifting link is paused</h2>
+              <p className={styles.hint}>
+                We paused friend reminders and new gifts while your unused Care
+                Credits waited. Your credits are safe — tap below whenever
+                you&apos;re ready to reopen your basket.
+              </p>
+              <div className={styles.rowActions}>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={resumingAccount}
+                  onClick={handleResumeOrKeepOpen}
+                >
+                  {resumingAccount ? "Resuming…" : "Resume my basket"}
+                </button>
+                <Link href="/my-list/care-pass" className={styles.secondaryButton}>
+                  Open Care Pass
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {lifecycleStatus === "active" && hasDormancyNudge && (
+            <section
+              className={styles.card}
+              role="status"
+              style={{ marginBottom: "16px" }}
+            >
+              <h2 className={styles.cardTitle}>Still using your Gumdrup basket?</h2>
+              <p className={styles.hint}>
+                You have unredeemed Care Credits from earlier cycles. Redeem with
+                your Care Pass or confirm below so your gifting link stays open
+                for friends.
+              </p>
+              <div className={styles.rowActions}>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  disabled={resumingAccount}
+                  onClick={handleResumeOrKeepOpen}
+                >
+                  {resumingAccount ? "Confirming…" : "Keep my basket open"}
+                </button>
+                <Link href="/my-list/care-pass" className={styles.secondaryButton}>
+                  View Care Credits
+                </Link>
+              </div>
+            </section>
+          )}
+
+          {(lifecycleStatus === "frozen" || lifecycleStatus === "closed") && (
+            <section
+              className={styles.card}
+              role="alert"
+              style={{ marginBottom: "16px" }}
+            >
+              <h2 className={styles.cardTitle}>
+                {lifecycleStatus === "closed"
+                  ? "This account is closed"
+                  : "Your gifting link is paused by support"}
+              </h2>
+              <p className={styles.hint}>
+                New gifts and friend reminders are currently disabled on this
+                account. Please contact{" "}
+                <a href="mailto:hello@gumdrup.com">hello@gumdrup.com</a> if you
+                need help with your account or remaining Care Credits.
+              </p>
+            </section>
+          )}
 
           {onboardingNotice && (
             <div

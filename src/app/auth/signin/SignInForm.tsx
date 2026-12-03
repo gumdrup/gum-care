@@ -26,8 +26,9 @@ function mapAuthError(code?: string): string | null {
 
 export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
   const router = useRouter();
-  const [step, setStep] = useState<"email" | "code">("email");
+  const [step, setStep] = useState<"email" | "code" | "whatsapp" | "whatsapp-code">("email");
   const [email, setEmail] = useState("");
+  const [waIdentifier, setWaIdentifier] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"google" | "request" | "verify" | null>(
     null,
@@ -119,6 +120,83 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
     }
   }
 
+  async function handleRequestWhatsAppCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusy("request");
+
+    try {
+      const response = await fetch("/api/auth/whatsapp-code/request", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ identifier: waIdentifier }),
+      });
+
+      const data = (await response.json()) as {
+        ok?: boolean;
+        message?: string;
+        devCode?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !data.ok) {
+        setErrorMessage(
+          data.error ?? "Unable to send a WhatsApp sign-in code right now.",
+        );
+        return;
+      }
+
+      setCode("");
+      setStep("whatsapp-code");
+      setStatusMessage(
+        data.devCode
+          ? `${data.message ?? "Code ready."} (Dev code: ${data.devCode})`
+          : (data.message ??
+            "If that WhatsApp number or username matches a verified account, we sent a 6-digit code on WhatsApp."),
+      );
+    } catch {
+      setErrorMessage("Network error while sending WhatsApp code. Please try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleVerifyWhatsAppCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setBusy("verify");
+
+    try {
+      const result = await signIn("whatsapp-code", {
+        identifier: waIdentifier.trim(),
+        code: code.trim(),
+        redirect: false,
+      });
+
+      if (!result || result.error) {
+        setErrorMessage(
+          "That 6-digit WhatsApp code is incorrect or expired. Double-check it or request a new code.",
+        );
+        return;
+      }
+
+      if (callbackUrl.startsWith("/")) {
+        router.push(callbackUrl);
+        router.refresh();
+      } else {
+        window.location.assign(callbackUrl);
+      }
+    } catch {
+      setErrorMessage(
+        "Could not verify your WhatsApp code right now. Please try again.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className={styles.stack}>
       {errorMessage && (
@@ -185,6 +263,129 @@ export function SignInForm({ callbackUrl, initialError }: SignInFormProps) {
           >
             {busy === "request" ? "Sending code..." : "Send 6-digit code"}
           </button>
+
+          <div className={styles.inlineActions}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              disabled={busy !== null}
+              onClick={() => {
+                setStep("whatsapp");
+                setErrorMessage(null);
+                setStatusMessage(null);
+              }}
+            >
+              Lost access to your email? Sign in with WhatsApp
+            </button>
+          </div>
+        </form>
+      ) : step === "whatsapp" ? (
+        <form className={styles.form} onSubmit={handleRequestWhatsAppCode} noValidate>
+          <div className={styles.field}>
+            <label htmlFor="signin-wa-identifier" className={styles.label}>
+              Verified WhatsApp number or Gumdrup username
+            </label>
+            <input
+              id="signin-wa-identifier"
+              name="identifier"
+              type="text"
+              required
+              placeholder="e.g. 0803 123 4567 or @ada"
+              value={waIdentifier}
+              onChange={(event) => setWaIdentifier(event.target.value)}
+              className={styles.input}
+              disabled={busy !== null}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className={
+              waIdentifier.trim().length < 3
+                ? styles.secondaryButton
+                : styles.primaryButton
+            }
+            disabled={busy !== null || waIdentifier.trim().length < 3}
+          >
+            {busy === "request" ? "Sending WhatsApp code..." : "Send WhatsApp code"}
+          </button>
+
+          <div className={styles.inlineActions}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              disabled={busy !== null}
+              onClick={() => {
+                setStep("email");
+                setErrorMessage(null);
+                setStatusMessage(null);
+              }}
+            >
+              Back to email sign-in
+            </button>
+          </div>
+        </form>
+      ) : step === "whatsapp-code" ? (
+        <form className={styles.form} onSubmit={handleVerifyWhatsAppCode} noValidate>
+          <div className={styles.field}>
+            <label htmlFor="signin-wa-code" className={styles.label}>
+              6-digit WhatsApp code
+            </label>
+            <input
+              id="signin-wa-code"
+              name="code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\d{6}"
+              maxLength={6}
+              required
+              placeholder="123456"
+              value={code}
+              onChange={(event) =>
+                setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              className={styles.codeInput}
+              disabled={busy !== null}
+            />
+          </div>
+
+          <button
+            type="submit"
+            className={styles.primaryButton}
+            disabled={busy !== null || code.length !== 6}
+          >
+            {busy === "verify" ? "Checking code..." : "Sign in with WhatsApp"}
+          </button>
+
+          <div className={styles.inlineActions}>
+            <button
+              type="button"
+              className={styles.linkButton}
+              disabled={busy !== null}
+              onClick={() => {
+                setStep("whatsapp");
+                setCode("");
+                setErrorMessage(null);
+                setStatusMessage(null);
+              }}
+            >
+              Change number or username
+            </button>
+            <button
+              type="button"
+              className={styles.linkButton}
+              disabled={busy !== null}
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setErrorMessage(null);
+                setStatusMessage(null);
+              }}
+            >
+              Use email instead
+            </button>
+          </div>
         </form>
       ) : (
         <form className={styles.form} onSubmit={handleVerifyCode} noValidate>

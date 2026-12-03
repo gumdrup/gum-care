@@ -446,6 +446,7 @@ function summaryFromQuote(
   store: PartnerStoreDocument | null,
   existing: PersonalShopperOrderDocument | null,
   coveredByOrderId: string | null,
+  existingDeliveryCreditKobo = 0,
 ): PersonalShopperSummaryDto {
   const storeId = store?._id ? store._id.toHexString() : null;
   const storeName = store ? formatStoreDisplayName(store.name, store.branchName) : null;
@@ -493,6 +494,23 @@ function summaryFromQuote(
       storeName,
     };
   }
+  // Reuse unused rolled-over delivery credit at this store so friends aren't charged again
+  // when her existing delivery credit already covers the store's concierge share + trip cost.
+  const requiredStoreCreditKobo = quote.conciergeStoreShareKobo + quote.deliveryCostKobo;
+  if (quote.eligible && requiredStoreCreditKobo > 0 && existingDeliveryCreditKobo >= requiredStoreCreditKobo) {
+    return {
+      eligible: false,
+      reason: "already_covered",
+      alreadyCovered: true,
+      orderId: null,
+      orderStatus: "awaiting_recipient",
+      conciergeFeeKobo: quote.conciergeFeeKobo,
+      deliveryFeeKobo: quote.deliveryCostKobo,
+      feeKobo: quote.conciergeFeeKobo + quote.deliveryCostKobo,
+      storeId,
+      storeName,
+    };
+  }
   return {
     eligible: quote.eligible,
     reason: quote.reason,
@@ -515,13 +533,21 @@ export function buildPersonalShopperSummary(params: {
   listTotalKobo: number;
   existingOrder?: PersonalShopperOrderDocument | null;
   personalShopperCoveredByOrderId?: string | null;
+  /** Existing unused delivery credit at this store (prevents double-charging across cycles). */
+  existingDeliveryCreditKobo?: number;
   allowShopper?: boolean;
   deliveryDistanceKm?: number | null;
 }): { summary: PersonalShopperSummaryDto; quote: DeliveryQuote } {
   const quote = quoteListDelivery(params);
   return {
     quote,
-    summary: summaryFromQuote(quote, params.store, params.existingOrder ?? null, params.personalShopperCoveredByOrderId ?? null),
+    summary: summaryFromQuote(
+      quote,
+      params.store,
+      params.existingOrder ?? null,
+      params.personalShopperCoveredByOrderId ?? null,
+      params.existingDeliveryCreditKobo ?? 0,
+    ),
   };
 }
 
@@ -551,10 +577,15 @@ export async function getRecipientPersonalShopperSummaries(
     if (basket.status === "closed" || !basket.storeId) continue;
     const basketId = basket._id!.toHexString();
     const items = (wishlist?.items ?? []).filter((i) => i.basketId === basketId);
-    const [existingOrder, store, listTotalKobo] = await Promise.all([
+    const [existingOrder, store, listTotalKobo, existingDeliveryCreditKobo] = await Promise.all([
       packageId ? repo.findByPackageAndBasket(packageId, basketId) : Promise.resolve(null),
       repo.findPartnerStoreById(basket.storeId),
       listTotalForItems(items, repo),
+      !deps.repo || deps.creditsDeps
+        ? getBalanceKobo({ recipientId: ownerUserId, storeId: basket.storeId, kind: "delivery" }, deps.creditsDeps).then((v) =>
+            Math.max(0, v),
+          )
+        : Promise.resolve(0),
     ]);
     const deliveryDistanceKm = existingOrder ? null : await storeDeliveryDistanceKm(store, profile?.location, deps);
     const { summary } = buildPersonalShopperSummary({
@@ -565,6 +596,7 @@ export async function getRecipientPersonalShopperSummaries(
       listTotalKobo,
       existingOrder,
       personalShopperCoveredByOrderId: pkg?.personalShopperCoverage?.[basketId] ?? null,
+      existingDeliveryCreditKobo,
       allowShopper: basket.allowShopper !== false,
     });
     result.push({ ...summary, basketId, basketName: basket.name });
@@ -1077,10 +1109,11 @@ export async function getRecipientActionsOverview(
   const balanceAt = (storeId: string, kind: "goods" | "delivery") =>
     balances.find((b) => b.storeId === storeId && b.kind === kind)?.balanceKobo ?? 0;
 
-  // Resolve store metadata (including inactive stores) for every order and every non-zero balance.
+  // Resolve store metadata (including inactive stores) for every order, basket, and non-zero balance.
   const storeIdsToLoad = Array.from(
     new Set([
       ...psOrders.map((o) => o.storeId),
+      ...baskets.filter((b) => b.status !== "closed" && b.storeId).map((b) => b.storeId!),
       ...balances.filter((b) => b.balanceKobo > 0).map((b) => b.storeId),
     ]),
   );
@@ -1089,6 +1122,68 @@ export async function getRecipientActionsOverview(
   for (let i = 0; i < storeIdsToLoad.length; i += 1) {
     const s = loadedStores[i];
     if (s) storeById.set(storeIdsToLoad[i]!, s);
+  }
+
+  // If she holds unused rolled-over delivery credit + goods credit at a basket's active store
+  // and has no Personal Shopper order for this cycle yet, materialize an awaiting_recipient order
+  // so she can dispatch her rolled-over delivery without anyone paying for Personal Shopper again.
+  if (pkg && packageId && profile?.location) {
+    const existingBasketIds = new Set(psOrders.map((o) => o.basketId));
+    const candidates = baskets.filter((b) => {
+      if (!b._id || b.status === "closed" || b.allowShopper === false || !b.storeId) return false;
+      const bId = b._id.toHexString();
+      if (existingBasketIds.has(bId)) return false;
+      const s = storeById.get(b.storeId);
+      if (!s || !s.active) return false;
+      return balanceAt(b.storeId, "goods") > 0 && balanceAt(b.storeId, "delivery") > 0;
+    });
+    if (candidates.length > 0) {
+      const settings = await getSettings(deps.settingsDeps);
+      for (const basket of candidates) {
+        const basketId = basket._id!.toHexString();
+        const store = storeById.get(basket.storeId!)!;
+        const items = (wishlist?.items ?? []).filter((i) => i.basketId === basketId);
+        const [listTotalKobo, deliveryDistanceKm] = await Promise.all([
+          listTotalForItems(items, repo),
+          storeDeliveryDistanceKm(store, profile.location, deps),
+        ]);
+        const quote = quoteListDelivery({
+          settings,
+          store,
+          recipientLocation: profile.location,
+          listTotalKobo,
+          allowShopper: true,
+          deliveryDistanceKm,
+        });
+        const requiredStoreCreditKobo = quote.conciergeStoreShareKobo + quote.deliveryCostKobo;
+        if (
+          quote.eligible &&
+          requiredStoreCreditKobo > 0 &&
+          balanceAt(basket.storeId!, "delivery") >= requiredStoreCreditKobo
+        ) {
+          const created = await createPersonalShopperOrderOnSettlement(
+            {
+              packageId,
+              basketId,
+              basketName: basket.name,
+              cycleStartDate: pkg.cycleStartDate,
+              ownerUserId,
+              storeId: basket.storeId!,
+              paidOrderReference: `rollover:${packageId}:${basketId}`,
+              payerType: "owner",
+              conciergeFeeKobo: quote.conciergeFeeKobo,
+              storeConciergeShareKobo: quote.conciergeStoreShareKobo,
+              quotedDeliveryCostKobo: quote.deliveryCostKobo,
+            },
+            deps,
+          );
+          if (created.order) {
+            psOrders.push(created.order);
+            existingBasketIds.add(basketId);
+          }
+        }
+      }
+    }
   }
 
   const availableCreditsKobo = balances
@@ -1431,6 +1526,12 @@ async function finishDispatch(
       // Never fail dispatch on transient alert errors.
     }
   }
+  if (!deps.repo) {
+    void import("@/lib/lifecycle/dormancy").then(({ touchRecipientActivity }) =>
+      touchRecipientActivity(updated.ownerUserId, now),
+    );
+  }
+
   return updated;
 }
 

@@ -49,6 +49,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     users,
     adminAssignments,
     emailLoginCodes,
+    whatsappLoginCodes,
     settings,
     settingsAuditLogs,
     cities,
@@ -105,6 +106,14 @@ async function createAllIndexes(db: Db): Promise<void> {
     emailLoginCodes.createIndex(
       { emailNormalized: 1, consumedAt: 1, createdAt: -1 },
       { name: "email_login_codes_lookup" },
+    ),
+    whatsappLoginCodes.createIndex(
+      { expiresAt: 1 },
+      { expireAfterSeconds: 0, name: "whatsapp_login_codes_ttl" },
+    ),
+    whatsappLoginCodes.createIndex(
+      { userId: 1, consumedAt: 1, createdAt: -1 },
+      { name: "whatsapp_login_codes_lookup" },
     ),
     settings.createIndex(
       { key: 1 },

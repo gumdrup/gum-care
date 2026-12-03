@@ -25,7 +25,7 @@ export default async function TermsPage() {
         </>
       }
       lead="Plain-language terms for using Gumdrup to build monthly baskets, gift Care Credits, redeem with Care Pass, or use Personal Shopper delivery."
-      meta="Last updated: December 1, 2026 · Operated by Heracules Design & Tech Ltd"
+      meta="Last updated: December 3, 2026 · Operated by Heracules Design & Tech Ltd"
     >
       <article className={styles.proseCard}>
         <section className={styles.proseSection}>
@@ -102,9 +102,37 @@ export default async function TermsPage() {
               exchanged for money.
             </li>
             <li>
-              <strong>Automatic rollover:</strong> Unused Care Credits never
-              vanish at the end of a restock window—they roll over automatically
-              into the recipient&apos;s next restock at the same Partner Store.
+              <strong>Automatic rollover &amp; dormancy protection:</strong>{" "}
+              Unused Care Credits do not expire at the end of a restock window—they
+              roll over automatically into the recipient&apos;s next restock at
+              the same Partner Store. To protect friends from contributing to an
+              inactive basket, if a recipient has unredeemed Care Credits across
+              two or more consecutive funded cycles and has been inactive for at
+              least 60 days, Gumdrup sends advance notice and then automatically
+              pauses her public gifting link and friend reminders. Her credits
+              remain intact, and she can resume her basket in one tap whenever
+              she returns.
+            </li>
+            <li>
+              <strong>Account recovery, next-of-kin &amp; long-term dormancy:</strong>{" "}
+              If a recipient loses access to her login email, she can sign in
+              using her verified WhatsApp number or contact Gumdrup support at{" "}
+              <a href="mailto:hello@gumdrup.com" className={styles.inlineLink}>
+                hello@gumdrup.com
+              </a>{" "}
+              to transfer her account email after identity verification. In the
+              event of a recipient&apos;s passing or permanent incapacity, a
+              verified next-of-kin or estate representative may contact{" "}
+              <a href="mailto:hello@gumdrup.com" className={styles.inlineLink}>
+                hello@gumdrup.com
+              </a>{" "}
+              to immediately close the account (stopping all reminders and new
+              gifts) and arrange for remaining store-bound Care Credits to be
+              claimed or transferred. If a paused account remains completely
+              unreachable for 24 consecutive months after multiple outreach
+              attempts, Gumdrup and the holding Partner Store reserve the right
+              to resolve unclaimed balances in accordance with applicable
+              Nigerian law and Partner Store settlement terms.
             </li>
             <li>
               <strong>In-store redemption &amp; Personal Shopper:</strong> At

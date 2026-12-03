@@ -1153,6 +1153,12 @@ export async function verifyRedemptionPin(
     }
   }
 
+  if (!deps.repo) {
+    void import("@/lib/lifecycle/dormancy").then(({ touchRecipientActivity }) =>
+      touchRecipientActivity(completed.ownerUserId, now),
+    );
+  }
+
   return {
     redemptionId: parsed.redemptionId,
     receiptCode,

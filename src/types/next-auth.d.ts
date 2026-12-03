@@ -1,7 +1,7 @@
 import "next-auth";
 import "next-auth/jwt";
 
-export type AppAuthProvider = "google" | "email-code";
+export type AppAuthProvider = "google" | "email-code" | "whatsapp-code";
 
 declare module "next-auth" {
   interface Session {

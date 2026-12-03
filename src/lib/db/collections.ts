@@ -4,6 +4,7 @@ export const COLLECTION_NAMES = {
   users: "users",
   adminAssignments: "admin_assignments",
   emailLoginCodes: "email_login_codes",
+  whatsappLoginCodes: "whatsapp_login_codes",
   settings: "settings",
   settingsAuditLogs: "settings_audit_logs",
   cities: "cities",
@@ -46,7 +47,7 @@ export interface UserDocument {
   email: string;
   emailNormalized: string;
   name?: string | null;
-  lastAuthProvider: "google" | "email-code";
+  lastAuthProvider: "google" | "email-code" | "whatsapp-code";
   /** Updated on sign-in and throttled on authenticated requests for 24h activity metrics. */
   lastActiveAt?: Date;
   createdAt: Date;
@@ -72,6 +73,18 @@ export interface EmailLoginCodeDocument {
   _id?: ObjectId;
   email: string;
   emailNormalized: string;
+  codeHash: string;
+  attempts: number;
+  maxAttempts: number;
+  expiresAt: Date;
+  consumedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface WhatsAppLoginCodeDocument {
+  _id?: ObjectId;
+  userId: string;
+  phoneE164: string;
   codeHash: string;
   attempts: number;
   maxAttempts: number;
@@ -131,6 +144,14 @@ export type HeaderImageModerationStatus = "approved" | "pending" | "rejected";
 export type BasketFundingMode = "me" | "friends_family" | "both";
 /** Restock every 1 or 2 months. Stored 3s from before the limit are read as 2. */
 export type RestockIntervalCycles = 1 | 2;
+/**
+ * Recipient account lifecycle status:
+ * - active: normal operation
+ * - paused_dormant: auto-paused after consecutive unredeemed funded cycles + inactivity (self-resumable)
+ * - frozen: paused by Gumdrup admin (e.g. account recovery / dispute)
+ * - closed: permanently closed / memorialized by Gumdrup admin
+ */
+export type AccountLifecycleStatus = "active" | "paused_dormant" | "frozen" | "closed";
 
 export interface WhatsAppVerificationChallenge {
   pendingPhone: string;
@@ -196,6 +217,15 @@ export interface RecipientProfileDocument {
     consentedAt: Date;
     cancelledAt: Date | null;
   } | null;
+  /** Account lifecycle state. Missing = "active". */
+  accountStatus?: AccountLifecycleStatus;
+  accountStatusReason?: string | null;
+  accountStatusChangedAt?: Date | null;
+  accountStatusChangedBy?: string | null;
+  /** Timestamp of the most recent dormancy heads-up nudge sent before auto-pause. */
+  dormancyNudgedAt?: Date | null;
+  /** Last time she explicitly confirmed activity, resumed her basket, redeemed, or dispatched delivery. */
+  lastConfirmedActiveAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -653,7 +683,7 @@ export interface StoreCreditEntryDocument {
 export interface AuditLogDocument {
   _id?: ObjectId;
   action: string;
-  entityType: "store" | "credit" | "order" | "basket" | "store_product";
+  entityType: "store" | "credit" | "order" | "basket" | "store_product" | "recipient";
   entityId: string;
   actorEmail: string;
   note: string | null;
@@ -1129,6 +1159,7 @@ export function getCollections(db: Db): {
   users: Collection<UserDocument>;
   adminAssignments: Collection<AdminAssignmentDocument>;
   emailLoginCodes: Collection<EmailLoginCodeDocument>;
+  whatsappLoginCodes: Collection<WhatsAppLoginCodeDocument>;
   settings: Collection<SettingDocument>;
   settingsAuditLogs: Collection<SettingsAuditLogDocument>;
   cities: Collection<CityDocument>;
@@ -1171,6 +1202,9 @@ export function getCollections(db: Db): {
     ),
     emailLoginCodes: db.collection<EmailLoginCodeDocument>(
       COLLECTION_NAMES.emailLoginCodes,
+    ),
+    whatsappLoginCodes: db.collection<WhatsAppLoginCodeDocument>(
+      COLLECTION_NAMES.whatsappLoginCodes,
     ),
     settings: db.collection<SettingDocument>(COLLECTION_NAMES.settings),
     settingsAuditLogs: db.collection<SettingsAuditLogDocument>(

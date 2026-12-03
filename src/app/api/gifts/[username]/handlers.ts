@@ -50,5 +50,18 @@ export async function handleGetGiftPage(
     );
   }
 
+  if (result.kind === "paused") {
+    return NextResponse.json(
+      {
+        paused: true,
+        closed: result.closed,
+        error: result.closed
+          ? "This basket is no longer active."
+          : "This basket is currently paused and not accepting new gifts right now.",
+      },
+      { status: 409, headers: NOINDEX_HEADERS },
+    );
+  }
+
   return NextResponse.json(result.data, { status: 200, headers: NOINDEX_HEADERS });
 }

@@ -25,7 +25,7 @@ export default async function RefundPolicyPage() {
         </>
       }
       lead="Clear, fair rules on Care Credits, automatic rollover, and when refunds are issued back to your payment method."
-      meta="Last updated: December 1, 2026 · Heracules Design & Tech Ltd"
+      meta="Last updated: December 3, 2026 · Heracules Design & Tech Ltd"
     >
       <article className={styles.proseCard}>
         <section className={styles.proseSection}>
@@ -36,14 +36,32 @@ export default async function RefundPolicyPage() {
             <p className={styles.prose}>
               <strong>Care Credits are non-refundable once credited</strong>,
               because 100% of every funded item subtotal becomes store-bound
-              Care Credits at her chosen Partner Store and{" "}
-              <strong>never expires</strong> — any unused balance automatically
-              rolls over into her next restock at that store.
+              Care Credits at her chosen Partner Store with{" "}
+              <strong>no monthly expiry</strong> — any unused balance
+              automatically rolls over into her next restock at that store while
+              her account is active.
             </p>
             <p className={styles.proseMuted}>
               If a particular product is out of stock or cannot be sourced at
               her Partner Store, she can swap it in her basket or spend those
               same Care Credits on anything else that store carries.
+            </p>
+            <p className={styles.proseMuted}>
+              <strong>Dormancy protection &amp; next-of-kin claims:</strong> If
+              a recipient has unredeemed credits across two or more consecutive
+              funded cycles and is inactive for 60+ days, we notify her and
+              automatically pause new gifting and friend reminders until she
+              returns. In the event of a recipient&apos;s passing or permanent
+              incapacity, a verified next-of-kin or estate representative can
+              email{" "}
+              <a href="mailto:hello@gumdrup.com" className={styles.inlineLink}>
+                hello@gumdrup.com
+              </a>{" "}
+              to close the account immediately and claim or transfer remaining
+              store-bound Care Credits. Accounts that remain paused and
+              unreachable for 24 consecutive months after multiple outreach
+              attempts are resolved under applicable Nigerian law and Partner
+              Store settlement terms.
             </p>
           </div>
         </section>
@@ -87,7 +105,7 @@ export default async function RefundPolicyPage() {
           </h2>
           <p className={styles.prose}>
             Approved refunds are processed back to your original payment method
-            through our payment partner (Flutterwave) within{" "}
+            through our payment partner (Paystack) within{" "}
             <strong>5–7 business days</strong>. Bank processing times may vary
             slightly depending on your card issuer or Nigerian bank.
           </p>

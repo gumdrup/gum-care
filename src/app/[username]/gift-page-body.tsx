@@ -55,6 +55,28 @@ export async function GiftPageBody({
     notFound();
   }
 
+  if (result.kind === "paused") {
+    return (
+      <main className={styles.page}>
+        <section className={styles.limitBox} role="status">
+          <h1 className={styles.limitHeading}>
+            {result.closed
+              ? "This basket is no longer active"
+              : "This basket is currently paused"}
+          </h1>
+          <p className={styles.limitCopy}>
+            {result.closed
+              ? "This Gumdrup basket is no longer accepting gifts."
+              : "No new gifts are being accepted on this basket right now. Please check back later."}
+          </p>
+          <Link href="/" className={styles.backHomeLink}>
+            Back to Gumdrup
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
   // An unknown basket link falls back to her main page, never a 404.
   if (basketSlug && !result.data.basketLinked) {
     redirect(`/${result.data.username}`);

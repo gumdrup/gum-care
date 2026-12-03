@@ -27,6 +27,8 @@ async function loadOwnerShellSummary(userId: string) {
           address: 1,
           waitlistedCity: 1,
           restockDate: 1,
+          accountStatus: 1,
+          dormancyNudgedAt: 1,
         },
       },
     ),
@@ -41,6 +43,8 @@ async function loadOwnerShellSummary(userId: string) {
     readyForSelfBuy: profile ? isProfileReadyForDelivery(profile) : false,
     basketCountLabel: `${itemCount}/${settings.itemsPerList}`,
     pendingActionsCount: actionsOverview?.pendingActionCount ?? 0,
+    accountStatus: profile?.accountStatus ?? "active",
+    dormancyNudged: Boolean(profile?.dormancyNudgedAt),
   };
 }
 
@@ -71,6 +75,8 @@ export default async function MyListLayout({
       readyForSelfBuy={shell.readyForSelfBuy}
       basketCountLabel={shell.basketCountLabel}
       pendingActionsCount={shell.pendingActionsCount}
+      accountStatus={shell.accountStatus}
+      dormancyNudged={shell.dormancyNudged}
       signOutAction={handleSignOut}
     >
       {children}

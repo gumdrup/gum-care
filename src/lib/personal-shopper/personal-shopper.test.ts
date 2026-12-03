@@ -732,4 +732,37 @@ describe("Personal Shopper partner workflow", () => {
       initiatePersonalShopperDispatch("user-zara", { orderId: pausedB.id }, deps),
     ).rejects.toMatchObject({ status: 409, code: "STORE_INACTIVE" });
   });
+
+  it("reuses unused rolled-over delivery credit so Personal Shopper is alreadyCovered and materializes on Actions", async () => {
+    const f = fixture();
+    // Seed goods + rolled-over delivery credit at Store A with NO Personal Shopper order created for this cycle.
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: f.storeId, cycleId: f.pkgId, kind: "goods", amountKobo: 450_000, orderId: "ord-g" },
+      f.deps.creditsDeps,
+    );
+    await recordPaymentCredit(
+      { recipientId: "user-zara", storeId: f.storeId, cycleId: "older-cycle", kind: "delivery", amountKobo: 500_000, orderId: "ord-d-old" },
+      f.deps.creditsDeps,
+    );
+
+    const { buildPersonalShopperSummary } = await import("./service");
+    const { summary } = buildPersonalShopperSummary({
+      settings: LEGACY_FEE_SETTINGS,
+      store: f.store,
+      recipientLocation: { lat: 9.1125, lng: STORE.lng },
+      listTotalKobo: 450_000,
+      existingDeliveryCreditKobo: 500_000,
+    });
+    expect(summary.alreadyCovered).toBe(true);
+    expect(summary.eligible).toBe(false);
+
+    // Loading Actions auto-materializes an awaiting_recipient order backed by her rolled-over delivery credit.
+    const overview = await getRecipientActionsOverview("user-zara", f.deps);
+    expect(overview.personalShopperOrders).toHaveLength(1);
+    expect(overview.personalShopperOrders[0]).toMatchObject({
+      status: "awaiting_recipient",
+      canInitiateDelivery: true,
+      deliveryCreditKobo: 500_000,
+    });
+  });
 });
