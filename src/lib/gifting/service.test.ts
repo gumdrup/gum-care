@@ -675,7 +675,7 @@ describe("delivery in the same checkout", () => {
       vatKobo: 8_325,
     });
     expect(order.storeShareKobo).toBe(1_200_000 + 75_000 + 300_000);
-    expect(f.provider.payments[0]!.split.storeShareKobo).toBe(order.storeShareKobo);
+    expect(f.provider.payments[0]!.split?.storeShareKobo).toBe(order.storeShareKobo);
     expect(f.provider.payments[0]!.amountKobo).toBe(1_200_000 + 100_000 + 300_000 + 94_325);
   });
 

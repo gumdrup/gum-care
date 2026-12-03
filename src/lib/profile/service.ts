@@ -1214,7 +1214,29 @@ export async function saveCityAndAddress(
   }
 
   const cityName = parsed.city ?? "";
-  const openCity = await findOpenCity(cityName, deps.cityDeps);
+  let openCity: Awaited<ReturnType<typeof findOpenCity>> = await findOpenCity(cityName, deps.cityDeps);
+
+  if (!openCity && !deps.cityDeps) {
+    // If an active nationwide store is live, let her proceed without trapping her in a city waitlist.
+    const { hasActiveNationwideStore } = await import("@/lib/stores/service");
+    if (await hasActiveNationwideStore().catch(() => false)) {
+      const slug = cityName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      if (slug) {
+        openCity = {
+          slug,
+          name: cityName,
+          countryCode: "NG",
+          countryName: "Nigeria",
+          isOpen: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+      }
+    }
+  }
 
   if (!openCity) {
     await joinCityWaitlist(

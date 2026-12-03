@@ -3,6 +3,7 @@ import { updatePartnerApplicationStatus } from "@/lib/inquiries/service";
 import {
   activateStore,
   approveBankChange,
+  createInternalStore,
   inviteStore,
   rejectBankChange,
   resolveStoreRequest,
@@ -24,6 +25,7 @@ const optionalNote = z.string().trim().max(500).optional();
 
 export const storeAdminActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("invite"), name: z.string(), email: z.string() }),
+  z.object({ action: z.literal("create_internal"), input: z.record(z.unknown()) }),
   z.object({ action: z.literal("update_config"), config: z.record(z.unknown()) }),
   z.object({ action: z.literal("update_address"), storeId, address: z.record(z.unknown()) }),
   z.object({ action: z.literal("activate"), storeId, overrideNote: optionalNote }),
@@ -59,6 +61,8 @@ export async function runStoreAdminAction(
   switch (input.action) {
     case "invite":
       return inviteStore({ name: input.name, email: input.email }, actorEmail);
+    case "create_internal":
+      return createInternalStore(input.input, actorEmail);
     case "update_config":
       return updateStoreConfig(input.config);
     case "update_address":

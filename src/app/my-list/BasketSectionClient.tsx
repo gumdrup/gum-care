@@ -1032,6 +1032,7 @@ export function BasketSectionClient({
                     initialStoreId={activeBasket?.storeId ?? null}
                     initialStoreName={activeBasket?.storeName ?? null}
                     singleStoreOnly
+                    allowProductRequests
                     cityName={profile.city}
                     selectedMap={draftSelectedMap}
                     quantityMap={draftQuantityMap}

@@ -53,14 +53,16 @@ export class StoreServiceError extends Error {
 // ---------------------------------------------------------------------------
 
 /**
- * A store can be picked for a list, and can take payment, only when it is active with a
- * verified subaccount on the payment provider currently in use.
+ * A store can be picked for a list, and can take payment, when it is active AND either:
+ * - it is a Gumdrup internal store (`isInternal: true` — settles straight into Gumdrup's main account), OR
+ * - it has a verified subaccount on the payment provider currently in use.
  */
 export function isStoreSelectable(
-  doc: Pick<PartnerStoreDocument, "status" | "subaccountStatus" | "subaccountCode">,
+  doc: Pick<PartnerStoreDocument, "status" | "subaccountStatus" | "subaccountCode" | "isInternal">,
 ): boolean {
+  if (doc.status !== "active") return false;
+  if (doc.isInternal && !doc.subaccountCode) return true;
   return (
-    doc.status === "active" &&
     doc.subaccountStatus === "verified" &&
     subaccountMatchesProvider(doc.subaccountCode, getPaymentProviderName())
   );
@@ -167,6 +169,12 @@ export interface PartnerStoreAdminDto {
   offersDelivery: boolean;
   maxDeliveryRadiusKm: number | null;
   effectiveDeliveryRadiusKm: number;
+  /** True for a Gumdrup-operated internal store (no Paystack subaccount needed). */
+  isInternal: boolean;
+  /** True when this store delivers nationwide across all cities. */
+  nationwide: boolean;
+  /** Flat delivery fee (integer kobo) outside this store's local radius. */
+  interstateDeliveryFeeKobo: number | null;
   /** The store's walk-in switch. Off = delivery only. */
   acceptsWalkIns: boolean;
   /** When the store confirmed it handles deliveries (required before activation). */
@@ -196,6 +204,12 @@ export interface NearbyPartnerStoreDto {
   effectiveDeliveryRadiusKm?: number;
   /** False for a delivery-only store: show the "Delivery only" label before she picks it. */
   acceptsWalkIns: boolean;
+  /** True for a Gumdrup-operated internal store. */
+  isInternal?: boolean;
+  /** True when this store delivers nationwide regardless of city or distance. */
+  nationwide?: boolean;
+  /** Flat inter-state delivery fee in kobo when outside the store's local radius. */
+  interstateDeliveryFeeKobo?: number | null;
   /** Number of in-stock approved products currently listed at this store (when pre-counted). */
   productCount?: number;
 }
@@ -281,6 +295,12 @@ function serializeStoreAdmin(
     offersDelivery: true,
     maxDeliveryRadiusKm,
     effectiveDeliveryRadiusKm: maxDeliveryRadiusKm ?? defaultDeliveryRadiusKm,
+    isInternal: Boolean(doc.isInternal),
+    nationwide: Boolean(doc.nationwide),
+    interstateDeliveryFeeKobo:
+      typeof doc.interstateDeliveryFeeKobo === "number" && doc.interstateDeliveryFeeKobo > 0
+        ? doc.interstateDeliveryFeeKobo
+        : null,
     acceptsWalkIns: storeAcceptsWalkIns(doc),
     deliveryConfirmedAt: doc.deliveryConfirmedAt ? doc.deliveryConfirmedAt.toISOString() : null,
     active: doc.active,
@@ -599,6 +619,110 @@ export async function inviteStore(
   return toAdminDto(created, deps);
 }
 
+export const createInternalStoreSchema = z.object({
+  name: z.string().trim().min(2, "Enter the internal store name.").max(120),
+  branchName: z.string().trim().max(80).default(""),
+  managerEmail: z.string().trim().toLowerCase().email("Enter a valid manager email."),
+  staffEmails: z.array(z.string().trim().toLowerCase().email("Invalid staff email.")).max(50).default([]),
+  phone: z.string().trim().max(30).default(""),
+  whatsappPhone: z.string().trim().max(30).default(""),
+  city: z.string().trim().min(2, "Enter the hub city (e.g. Abuja or Lagos).").max(80),
+  area: z.string().trim().max(100).default(""),
+  formattedAddress: z.string().trim().max(240).default(""),
+  lat: z.number().finite().min(-90).max(90).nullable().optional(),
+  lng: z.number().finite().min(-180).max(180).nullable().optional(),
+  acceptsWalkIns: z.boolean().default(false),
+  nationwide: z.boolean().default(true),
+  maxDeliveryRadiusKm: z.number().finite().min(1).max(50).nullable().optional(),
+  interstateDeliveryFeeKobo: z.number().int().min(10_000, "Inter-state delivery fee must be at least ₦100.").max(50_000_000).nullable().optional(),
+});
+
+/**
+ * Root creates a Gumdrup-operated internal store that is immediately active without
+ * Paystack subaccount onboarding (100% settles straight into Gumdrup's main account)
+ * and optionally delivers nationwide across every city.
+ */
+export async function createInternalStore(
+  rawInput: unknown,
+  actorEmail: string,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = createInternalStoreSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const now = clock(deps);
+
+  const citySlug = parsed.city
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const staffEmails = Array.from(new Set([parsed.managerEmail, ...parsed.staffEmails]));
+  const location =
+    typeof parsed.lat === "number" && typeof parsed.lng === "number"
+      ? { type: "Point" as const, coordinates: [parsed.lng, parsed.lat] as [number, number] }
+      : null;
+
+  const created = await repo.insert({
+    slug: slugifyStore(parsed.name, parsed.branchName),
+    placeId: null,
+    name: parsed.name,
+    branchName: parsed.branchName,
+    city: parsed.city,
+    citySlug,
+    area: parsed.area,
+    countryCode: "NG",
+    formattedAddress: parsed.formattedAddress || [parsed.area, parsed.city].filter(Boolean).join(", "),
+    location,
+    phone: parsed.phone,
+    whatsappPhone: parsed.whatsappPhone || parsed.phone,
+    managerEmail: parsed.managerEmail,
+    staffEmails,
+    bankDetailsEncrypted: "",
+    bankCode: "",
+    bankName: "Gumdrup Main Settlement",
+    bankLast4: "",
+    offersDelivery: true,
+    maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
+    isInternal: true,
+    nationwide: parsed.nationwide,
+    interstateDeliveryFeeKobo: parsed.interstateDeliveryFeeKobo ?? 450_000,
+    acceptsWalkIns: parsed.acceptsWalkIns,
+    deliveryConfirmedAt: now,
+    status: "active",
+    active: true,
+    subaccountCode: null,
+    subaccountStatus: "pending",
+    subaccountFailureReason: null,
+    resolvedAccountName: null,
+    nameMatchOverride: null,
+    pendingBankChange: null,
+    bankChangedAt: null,
+    invitedByEmail: actorEmail.trim().toLowerCase(),
+    invitedAt: now,
+    setupCompletedAt: now,
+    activatedAt: now,
+    setupReminders: { firstSentAt: null, secondSentAt: null },
+    setupStalledAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  await writeAuditLog(auditOf(deps), {
+    action: "store.internal_created",
+    entityType: "store",
+    entityId: storeIdOf(created),
+    actorEmail,
+    details: {
+      name: parsed.name,
+      city: parsed.city,
+      nationwide: parsed.nationwide,
+      interstateDeliveryFeeKobo: created.interstateDeliveryFeeKobo,
+    },
+    createdAt: now,
+  });
+
+  return toAdminDto(created, deps);
+}
+
 export const updateStoreConfigSchema = z.object({
   id: z.string().trim().min(1),
   branchName: z.string().trim().max(80, "Branch name is too long.").default(""),
@@ -612,6 +736,14 @@ export const updateStoreConfigSchema = z.object({
     .finite("Delivery radius must be a number.")
     .min(1, "Delivery radius must be at least 1 km.")
     .max(50, "Delivery radius cannot exceed 50 km.")
+    .nullable()
+    .optional(),
+  nationwide: z.boolean().optional(),
+  interstateDeliveryFeeKobo: z
+    .number()
+    .int("Inter-state delivery fee must be whole kobo.")
+    .min(10_000, "Inter-state delivery fee must be at least ₦100.")
+    .max(50_000_000)
     .nullable()
     .optional(),
 });
@@ -629,6 +761,10 @@ export async function updateStoreConfig(
     branchName: parsed.branchName,
     staffEmails,
     maxDeliveryRadiusKm: parsed.maxDeliveryRadiusKm ?? null,
+    ...(parsed.nationwide !== undefined ? { nationwide: parsed.nationwide } : {}),
+    ...(parsed.interstateDeliveryFeeKobo !== undefined
+      ? { interstateDeliveryFeeKobo: parsed.interstateDeliveryFeeKobo }
+      : {}),
     updatedAt: clock(deps),
   });
   if (!updated) throw new StoreServiceError(404, "STORE_NOT_FOUND", "Partner store was not found.");
@@ -648,7 +784,7 @@ export async function setStoreDisabled(
   let status: PartnerStoreStatus;
   if (disabled) {
     status = "disabled";
-  } else if (existing.subaccountStatus === "verified" && existing.subaccountCode) {
+  } else if (existing.isInternal || (existing.subaccountStatus === "verified" && existing.subaccountCode)) {
     status = "active";
   } else {
     status = existing.setupCompletedAt ? "pending_activation" : "invited";
@@ -1470,14 +1606,23 @@ export async function findNearbyPartnerStores(
   const radiusKm = override ?? settings.storeDiscoveryRadiusKm;
   const deliveryOnlyRadiusKm = override ?? settings.deliveryOnlyDiscoveryRadiusKm ?? settings.storeDiscoveryRadiusKm;
 
-  const nearby: NearbyPartnerStoreDto[] = [];
+  const localNearby: NearbyPartnerStoreDto[] = [];
+  const nationwideOutside: NearbyPartnerStoreDto[] = [];
   for (const store of allStores) {
-    if (!isStoreSelectable(store) || !store.location) continue;
+    if (!isStoreSelectable(store)) continue;
+    const nationwide = Boolean(store.nationwide);
+    if (!store.location && !nationwide) continue;
     const walkIns = storeAcceptsWalkIns(store);
-    const [storeLng, storeLat] = store.location.coordinates;
-    const distanceKm = haversineDistanceKm(params.lat, params.lng, storeLat, storeLng);
-    if (distanceKm > (walkIns ? radiusKm : deliveryOnlyRadiusKm)) continue;
-    nearby.push({
+    const storeLng = store.location ? store.location.coordinates[0] : null;
+    const storeLat = store.location ? store.location.coordinates[1] : null;
+    const distanceKm =
+      storeLat !== null && storeLng !== null
+        ? haversineDistanceKm(params.lat, params.lng, storeLat, storeLng)
+        : 0;
+    const withinRadius = store.location !== null && distanceKm <= (walkIns ? radiusKm : deliveryOnlyRadiusKm);
+    if (!withinRadius && !nationwide) continue;
+
+    const dto: NearbyPartnerStoreDto = {
       id: storeIdOf(store),
       slug: store.slug,
       name: store.name,
@@ -1492,15 +1637,36 @@ export async function findNearbyPartnerStores(
       lng: walkIns ? storeLng : null,
       distanceKm,
       acceptsWalkIns: walkIns,
+      isInternal: Boolean(store.isInternal),
+      nationwide,
+      interstateDeliveryFeeKobo:
+        typeof store.interstateDeliveryFeeKobo === "number" && store.interstateDeliveryFeeKobo > 0
+          ? store.interstateDeliveryFeeKobo
+          : null,
       offersDelivery: true,
       effectiveDeliveryRadiusKm:
         typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
           ? store.maxDeliveryRadiusKm
           : settings.storeDiscoveryRadiusKm,
-    });
+    };
+
+    if (withinRadius) {
+      localNearby.push(dto);
+    } else {
+      nationwideOutside.push(dto);
+    }
   }
-  nearby.sort((a, b) => a.distanceKm - b.distanceKm || a.displayName.localeCompare(b.displayName));
-  return { radiusKm, stores: nearby };
+  localNearby.sort((a, b) => a.distanceKm - b.distanceKm || a.displayName.localeCompare(b.displayName));
+  nationwideOutside.sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return { radiusKm, stores: [...localNearby, ...nationwideOutside] };
+}
+
+/** True when at least one selectable nationwide store is live (so no city needs to be waitlisted). */
+export async function hasActiveNationwideStore(
+  deps: PartnerStoreServiceDeps = {},
+): Promise<boolean> {
+  const allStores = await repoOf(deps).listAll();
+  return allStores.some((s) => Boolean(s.nationwide) && isStoreSelectable(s));
 }
 
 // ---------------------------------------------------------------------------

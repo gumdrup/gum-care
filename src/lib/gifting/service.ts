@@ -774,11 +774,11 @@ async function requireContext(
   return result.ctx;
 }
 
-function requireSelectableStore(b: BasketContext | undefined): PartnerStoreDocument & { subaccountCode: string } {
-  if (!b?.store || !isStoreSelectable(b.store) || !b.store.subaccountCode) {
+function requireSelectableStore(b: BasketContext | undefined): PartnerStoreDocument {
+  if (!b?.store || !isStoreSelectable(b.store) || (!b.store.isInternal && !b.store.subaccountCode)) {
     throw new GiftingError(409, "STORE_UNAVAILABLE", "This basket's store is not taking gifts right now. Please try again later.");
   }
-  return b.store as PartnerStoreDocument & { subaccountCode: string };
+  return b.store;
 }
 
 /**
@@ -928,25 +928,30 @@ async function startSplitPayment(params: {
   const { order, provider } = params;
   const store = storeOf(params.deps);
 
-  // Rule 1: the provider takes its fee (and stamp duty) out of Gumdrup's remainder before
-  // the split. If the remainder cannot cover it, the split would silently not happen and
-  // the store would not be paid. Block instead, and never quietly raise the price.
-  const guard = checkSplitPayment({ totalKobo: order.totalKobo, storeShareKobo: order.storeShareKobo }, order.snapshot);
-  if (!guard.ok) {
-    if (order.kind === "gift") await store.releaseAllHolds(order.packageId, order.holdToken);
-    logGuard(params.deps, "split_guard_blocked", { reference: order.reference, ...guard });
-    await alertRoot(params.deps, "Payment blocked by split safety check", [
-      `A ${order.kind} payment at ${order.storeName} was blocked before it started.`,
-      `Total ${formatKobo(guard.totalKobo)}, store share ${formatKobo(guard.storeShareKobo)}, Gumdrup remainder ${formatKobo(guard.gumdrupRemainderKobo)}.`,
-      `Estimated provider fees ${formatKobo(guard.estimatedFeesKobo)}; required with margin ${formatKobo(guard.requiredKobo)}.`,
-      "This means the fee settings or the service charge are misconfigured. Check Settings in the control app.",
-      `Reference: ${order.reference}`,
-    ]);
-    throw new GiftingError(
-      503,
-      "PAYMENT_GUARD",
-      "We can't take this payment right now. Our team has been told and is fixing it. Please try again later.",
-    );
+  const hasSplitSubaccount = Boolean(order.splitSnapshot.subaccountCode);
+
+  // Rule 1 (split partner stores only): the provider takes its fee (and stamp duty) out of
+  // Gumdrup's remainder before the split. If the remainder cannot cover it, the split would
+  // silently not happen and the store would not be paid. Block instead, and never quietly raise
+  // the price. Internal stores with no subaccount settle 100% into Gumdrup's main account.
+  if (hasSplitSubaccount) {
+    const guard = checkSplitPayment({ totalKobo: order.totalKobo, storeShareKobo: order.storeShareKobo }, order.snapshot);
+    if (!guard.ok) {
+      if (order.kind === "gift") await store.releaseAllHolds(order.packageId, order.holdToken);
+      logGuard(params.deps, "split_guard_blocked", { reference: order.reference, ...guard });
+      await alertRoot(params.deps, "Payment blocked by split safety check", [
+        `A ${order.kind} payment at ${order.storeName} was blocked before it started.`,
+        `Total ${formatKobo(guard.totalKobo)}, store share ${formatKobo(guard.storeShareKobo)}, Gumdrup remainder ${formatKobo(guard.gumdrupRemainderKobo)}.`,
+        `Estimated provider fees ${formatKobo(guard.estimatedFeesKobo)}; required with margin ${formatKobo(guard.requiredKobo)}.`,
+        "This means the fee settings or the service charge are misconfigured. Check Settings in the control app.",
+        `Reference: ${order.reference}`,
+      ]);
+      throw new GiftingError(
+        503,
+        "PAYMENT_GUARD",
+        "We can't take this payment right now. Our team has been told and is fixing it. Please try again later.",
+      );
+    }
   }
 
   await store.insertOrder(order);
@@ -955,7 +960,9 @@ async function startSplitPayment(params: {
       reference: order.reference,
       amountKobo: order.totalKobo,
       email: params.email,
-      split: { subaccountCode: order.splitSnapshot.subaccountCode, storeShareKobo: order.splitSnapshot.storeShareKobo },
+      split: order.splitSnapshot.subaccountCode
+        ? { subaccountCode: order.splitSnapshot.subaccountCode, storeShareKobo: order.splitSnapshot.storeShareKobo }
+        : null,
       feeBearer: order.splitSnapshot.feeBearer,
       description: params.description,
       returnUrl: params.returnUrl,
@@ -986,7 +993,7 @@ function buildOrder(params: {
   kind: OrderKind;
   ctx: { packageId: string; ownerUserId: string; settings: AppSettings };
   basket: { basketId: string; name: string };
-  store: PartnerStoreDocument & { subaccountCode: string };
+  store: PartnerStoreDocument;
   payerType: OrderPayerType;
   holdToken: string;
   giver: OrderDocument["giver"];
@@ -1026,7 +1033,7 @@ function buildOrder(params: {
     ),
     providerVatKobo: null,
     splitSnapshot: {
-      subaccountCode: params.store.subaccountCode,
+      subaccountCode: params.store.isInternal ? null : (params.store.subaccountCode ?? null),
       storeShareKobo: params.breakdown.storeShareKobo,
       feeBearer,
     },

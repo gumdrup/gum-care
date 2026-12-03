@@ -230,7 +230,7 @@ export function createFlutterwavePaymentProvider(
 
     async initializePayment(request: InitializePaymentRequest): Promise<InitializePaymentResult> {
       assertValidSplitPayment(request);
-      const data = await callOk<{ link?: string }>("POST", "/payments", {
+      const payload: Record<string, unknown> = {
         tx_ref: request.reference,
         amount: koboToFlutterwaveAmount(request.amountKobo),
         currency: "NGN",
@@ -238,14 +238,17 @@ export function createFlutterwavePaymentProvider(
         customer: { email: request.email },
         customizations: { title: "Gumdrup", description: request.description },
         meta: request.metadata,
-        subaccounts: [
+      };
+      if (request.split) {
+        payload.subaccounts = [
           {
             id: request.split.subaccountCode,
             transaction_charge_type: "flat_subaccount",
             transaction_charge: koboToFlutterwaveAmount(request.split.storeShareKobo),
           },
-        ],
-      });
+        ];
+      }
+      const data = await callOk<{ link?: string }>("POST", "/payments", payload);
       if (!data.link) throw new ProviderRequestError("Flutterwave did not return a checkout link.");
       return {
         providerSessionId: request.reference,

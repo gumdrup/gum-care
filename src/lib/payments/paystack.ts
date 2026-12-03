@@ -184,19 +184,22 @@ export function createPaystackPaymentProvider(options: PaystackOptions = {}): Pa
 
     async initializePayment(request: InitializePaymentRequest): Promise<InitializePaymentResult> {
       assertValidSplitPayment(request);
-      const res = await callOk<{ authorization_url?: string; reference?: string }>("POST", "/transaction/initialize", {
+      const body: Record<string, unknown> = {
         reference: request.reference,
         amount: request.amountKobo,
         currency: "NGN",
         email: request.email,
         callback_url: request.returnUrl,
         metadata: { ...request.metadata, description: request.description },
-        subaccount: request.split.subaccountCode,
+      };
+      if (request.split) {
+        body.subaccount = request.split.subaccountCode;
         // Gumdrup's flat share; the store's subaccount gets the rest, i.e. storeShareKobo.
-        transaction_charge: request.amountKobo - request.split.storeShareKobo,
+        body.transaction_charge = request.amountKobo - request.split.storeShareKobo;
         // Paystack's fee comes out of Gumdrup's share, never the store's.
-        bearer: "account",
-      });
+        body.bearer = "account";
+      }
+      const res = await callOk<{ authorization_url?: string; reference?: string }>("POST", "/transaction/initialize", body);
       if (!res.data.authorization_url) throw new ProviderRequestError("Paystack did not return a checkout link.");
       return {
         providerSessionId: res.data.reference ?? request.reference,

@@ -6,6 +6,7 @@ import type { StoreCatalogueCategoryOption, StoreProductDto } from "@/lib/stores
 import type { NearbyPartnerStoreDto } from "@/lib/stores/service";
 import { BasketItemGrid, type OwnerCatalogueItem } from "./BasketItemGrid";
 import { BasketSplitNotice } from "./BasketSplitNotice";
+import { ProductRequestBox } from "./ProductRequestBox";
 import styles from "./my-list.module.css";
 
 export interface StoreGroup {
@@ -52,10 +53,14 @@ export function groupNearbyStores(
     groups.push({
       id: store.id,
       displayName: store.displayName,
-      // A delivery-only store's address is never shown; label it before she picks it.
-      area: store.acceptsWalkIns === false ? "Delivery only" : store.area,
-      city: store.city,
-      distanceKm: store.distanceKm,
+      // A nationwide store is reachable everywhere; a delivery-only store's address is never shown.
+      area: store.nationwide
+        ? "Delivers nationwide"
+        : store.acceptsWalkIns === false
+          ? "Delivery only"
+          : store.area,
+      city: store.nationwide ? "" : store.city,
+      distanceKm: store.nationwide ? undefined : store.distanceKm,
       productCount: count,
       pickedCount: pickedByStore.get(store.id) ?? 0,
     });
@@ -94,6 +99,8 @@ interface StoreBasketBrowserProps {
    * up to this many. Omit where the browser shows a single basket's store.
    */
   maxStores?: number;
+  /** When true (signed-in recipient), show the "Request a product" box inside a store catalogue. */
+  allowProductRequests?: boolean;
 }
 
 interface StoreProductsApiResponse {
@@ -135,6 +142,7 @@ export function StoreBasketBrowser({
   singleStoreOnly = false,
   toastAboveFooter = false,
   maxStores,
+  allowProductRequests = false,
 }: StoreBasketBrowserProps) {
   const [activeStoreId, setActiveStoreId] = useState<string | null>(initialStoreId);
   const [slideDir, setSlideDir] = useState<"forward" | "back" | null>(null);
@@ -676,6 +684,13 @@ export function StoreBasketBrowser({
                   </div>
                 )}
               </>
+            )}
+
+            {allowProductRequests && activeStoreId && (
+              <ProductRequestBox
+                storeId={activeStoreId}
+                storeName={activeStoreGroup.displayName}
+              />
             )}
           </div>
         ) : (

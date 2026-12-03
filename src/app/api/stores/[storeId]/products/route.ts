@@ -32,7 +32,7 @@ export async function GET(
   const { partnerStores } = getCollections(await getDb());
   const store = await partnerStores.findOne(
     { _id: new ObjectId(storeId), status: "active" },
-    { projection: { name: 1, branchName: 1, area: 1, city: 1, acceptsWalkIns: 1 } },
+    { projection: { name: 1, branchName: 1, area: 1, city: 1, acceptsWalkIns: 1, isInternal: 1, nationwide: 1 } },
   );
   if (!store) {
     return NextResponse.json({ error: "Store not found." }, { status: 404, headers: noStore });
@@ -60,6 +60,8 @@ export async function GET(
         area: store.area,
         city: store.city,
         acceptsWalkIns: storeAcceptsWalkIns(store),
+        isInternal: Boolean(store.isInternal),
+        nationwide: Boolean(store.nationwide),
       },
       ...result,
     },

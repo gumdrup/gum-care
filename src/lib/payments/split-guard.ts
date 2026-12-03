@@ -79,11 +79,12 @@ export function checkSplitPayment(
   };
 }
 
-/** Rule 2: did the store's subaccount really receive its share? Anything unconfirmed is "no". */
+/** Rule 2: did the store's subaccount really receive its share? Internal no-subaccount stores settle straight to Gumdrup's main account. */
 export function isSplitConfirmed(
   split: PaymentSplitResult | undefined,
-  expected: { subaccountCode: string; storeShareKobo: number },
+  expected: { subaccountCode: string | null; storeShareKobo: number },
 ): boolean {
+  if (expected.subaccountCode === null) return true;
   if (!split || split.status !== "applied") return false;
   if (split.subaccountCode !== expected.subaccountCode) return false;
   return typeof split.storeAmountKobo === "number" && split.storeAmountKobo >= expected.storeShareKobo;

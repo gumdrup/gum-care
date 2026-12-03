@@ -401,11 +401,22 @@ export interface DeliveryQuote {
   deliveryCostKobo: number;
 }
 
+/** Default flat inter-state delivery fee (₦4,500) if a nationwide store has none configured. */
+export const DEFAULT_INTERSTATE_DELIVERY_FEE_KOBO = 450_000;
+
+function effectiveInterstateFeeKobo(store: PartnerStoreDocument): number {
+  return typeof store.interstateDeliveryFeeKobo === "number" &&
+    Number.isFinite(store.interstateDeliveryFeeKobo) &&
+    store.interstateDeliveryFeeKobo > 0
+    ? store.interstateDeliveryFeeKobo
+    : DEFAULT_INTERSTATE_DELIVERY_FEE_KOBO;
+}
+
 /** The up-front quote shown on her list and charged in checkout. */
 export function quoteListDelivery(params: {
   settings: AppSettings;
   store: PartnerStoreDocument | null;
-  recipientLocation: { lat: number; lng: number } | null | undefined;
+  recipientLocation: { lat: number; lng: number; city?: string | null } | null | undefined;
   listTotalKobo: number;
   /** Her personal shopper switch for this basket (missing = on). */
   allowShopper?: boolean;
@@ -425,19 +436,33 @@ export function quoteListDelivery(params: {
   // Every store handles deliveries; only her switch can turn delivery off for a basket.
   if (params.allowShopper === false) return none("shopper_off");
   if (!params.recipientLocation) return none("no_location");
-  const straightKm = storeDistanceKm(store, params.recipientLocation);
-  if (straightKm === null) return none("no_location");
-  if (straightKm > effectiveRadiusKm(store, settings)) return none("out_of_delivery_range", straightKm);
-  const distanceKm = params.deliveryDistanceKm ?? straightKm;
 
+  const nationwide = Boolean(store.nationwide);
+  const straightKm = storeDistanceKm(store, params.recipientLocation);
+  if (straightKm === null && !nationwide) return none("no_location");
+
+  const maxRadiusKm = effectiveRadiusKm(store, settings);
+  const withinLocalRadius = straightKm !== null && straightKm <= maxRadiusKm;
+
+  if (!withinLocalRadius && !nationwide) {
+    return none("out_of_delivery_range", straightKm);
+  }
+
+  const distanceKm = withinLocalRadius
+    ? (params.deliveryDistanceKm ?? straightKm ?? 0)
+    : (straightKm ?? 0);
   const concierge = computeConciergeFee(params.listTotalKobo, conciergeRuleFromSettings(settings));
+  const deliveryCostKobo = withinLocalRadius
+    ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings))
+    : effectiveInterstateFeeKobo(store);
+
   return {
     eligible: true,
     reason: "eligible",
     distanceKm,
     conciergeFeeKobo: concierge.conciergeFeeKobo,
     conciergeStoreShareKobo: concierge.storeShareKobo,
-    deliveryCostKobo: computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)),
+    deliveryCostKobo,
   };
 }
 
@@ -1398,14 +1423,25 @@ async function resolveDispatch(
   if (!point) {
     throw new PersonalShopperError(400, "NO_ADDRESS", "Add your delivery address before sending this to the store.");
   }
+  const nationwide = Boolean(store.nationwide);
   const straightKm = storeDistanceKm(store, point);
-  if (straightKm === null) throw new PersonalShopperError(400, "NO_ADDRESS", "We could not place that address.");
+  if (straightKm === null && !nationwide) {
+    throw new PersonalShopperError(400, "NO_ADDRESS", "We could not place that address.");
+  }
   const maxDeliveryRadiusKm = effectiveRadiusKm(store, settings);
-  const inRange = straightKm <= maxDeliveryRadiusKm;
-  const distanceKm = inRange ? ((await storeDeliveryDistanceKm(store, point, deps)) ?? straightKm) : straightKm;
+  const withinLocalRadius = straightKm !== null && straightKm <= maxDeliveryRadiusKm;
+  const inRange = withinLocalRadius || nationwide;
+  const distanceKm = withinLocalRadius
+    ? ((await storeDeliveryDistanceKm(store, point, deps)) ?? straightKm ?? 0)
+    : (straightKm ?? 0);
 
-  // Concierge fee was locked at payment. Only the trip is recomputed, from the real distance.
-  const deliveryCostKobo = inRange ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings)) : 0;
+  // Concierge fee was locked at payment. Inside local radius, trip is recomputed from real distance;
+  // outside local radius for a nationwide store, the flat inter-state delivery fee applies.
+  const deliveryCostKobo = !inRange
+    ? 0
+    : withinLocalRadius
+      ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings))
+      : effectiveInterstateFeeKobo(store);
   const dueKobo = deliveryCreditDueKobo(order, deliveryCostKobo);
   const deliveryCreditKobo = await getBalanceKobo(
     { recipientId: ownerUserId, storeId: order.storeId, kind: "delivery" },

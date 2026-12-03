@@ -19,6 +19,7 @@ export const COLLECTION_NAMES = {
   storeProducts: "store_products",
   storeProductStatuses: "store_product_statuses",
   storeRequests: "store_requests",
+  productRequests: "product_requests",
   wishlists: "wishlists",
   baskets: "baskets",
   packages: "packages",
@@ -384,6 +385,19 @@ export interface PartnerStoreDocument {
   /** Optional per-store max delivery radius in km; falls back to settings.storeDiscoveryRadiusKm. */
   maxDeliveryRadiusKm?: number | null;
   /**
+   * True for a Gumdrup-operated internal store: no Paystack subaccount is required
+   * (100% of checkout settles directly into Gumdrup's main Paystack account).
+   */
+  isInternal?: boolean;
+  /**
+   * True when this store delivers nationwide regardless of distance or city,
+   * appearing for every user across all cities (using `interstateDeliveryFeeKobo`
+   * outside its local radius).
+   */
+  nationwide?: boolean;
+  /** Flat delivery fee (integer kobo) charged when drop-off is outside this store's local radius. */
+  interstateDeliveryFeeKobo?: number | null;
+  /**
    * The store's choice: does it serve walk-in customers at the counter? Missing = true.
    * A store that does not is "delivery only": no counter redemption, address never shown.
    */
@@ -494,6 +508,31 @@ export interface StoreProductStatusDocument {
 }
 
 export type StoreRequestStatus = "open" | "onboarded" | "dismissed";
+
+export type ProductRequestStatus = "open" | "added" | "declined";
+
+export interface ProductRequestDocument {
+  _id?: ObjectId;
+  storeId: string;
+  storeName: string;
+  requesterUserId: string;
+  requesterName: string;
+  requesterEmail: string;
+  productName: string;
+  brandName?: string | null;
+  notes?: string | null;
+  referenceUrl?: string | null;
+  photoUrl?: string | null;
+  status: ProductRequestStatus;
+  /** Set when an admin sources and adds this product to the store's catalogue. */
+  addedProductId?: string | null;
+  adminNote?: string | null;
+  resolvedByEmail?: string | null;
+  resolvedAt?: Date | null;
+  notifiedAt?: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 export interface StoreRequestDocument {
   _id?: ObjectId;
@@ -891,7 +930,8 @@ export type FeeBearer = "gumdrup" | "giver";
 
 /** Exactly what the provider was told: one flat split to one subaccount. */
 export interface OrderSplitSnapshot {
-  subaccountCode: string;
+  /** Null for a Gumdrup internal store whose checkout settles directly into Gumdrup's main Paystack account. */
+  subaccountCode: string | null;
   storeShareKobo: number;
   feeBearer: FeeBearer;
 }
@@ -1174,6 +1214,7 @@ export function getCollections(db: Db): {
   storeProducts: Collection<StoreProductDocument>;
   storeProductStatuses: Collection<StoreProductStatusDocument>;
   storeRequests: Collection<StoreRequestDocument>;
+  productRequests: Collection<ProductRequestDocument>;
   wishlists: Collection<WishlistDocument>;
   baskets: Collection<BasketDocument>;
   packages: Collection<PackageDocument>;
@@ -1243,6 +1284,9 @@ export function getCollections(db: Db): {
     ),
     storeRequests: db.collection<StoreRequestDocument>(
       COLLECTION_NAMES.storeRequests,
+    ),
+    productRequests: db.collection<ProductRequestDocument>(
+      COLLECTION_NAMES.productRequests,
     ),
     wishlists: db.collection<WishlistDocument>(COLLECTION_NAMES.wishlists),
     baskets: db.collection<BasketDocument>(COLLECTION_NAMES.baskets),

@@ -127,7 +127,7 @@ describe("Phase 6 load test: checkout, holds, and webhook concurrency", () => {
     expect(checkouts).toHaveLength(4);
     // Every payment was initialised as a split to the store's subaccount.
     expect(provider.payments).toHaveLength(4);
-    expect(provider.payments.every((p) => p.split.subaccountCode === "RS_LOAD")).toBe(true);
+    expect(provider.payments.every((p) => p.split?.subaccountCode === "RS_LOAD")).toBe(true);
 
     const webhookTasks = checkouts.flatMap((c) => {
       const order = db.orders.find((o) => o.reference === c.reference)!;

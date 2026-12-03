@@ -107,7 +107,7 @@ export function createFakePaymentProvider(
 
     async initializePayment(request): Promise<InitializePaymentResult> {
       assertValidSplitPayment(request);
-      payments.push({ ...request, split: { ...request.split } });
+      payments.push({ ...request, split: request.split ? { ...request.split } : null });
       const base = (options.baseUrl ?? new URL(request.returnUrl).origin).replace(/\/+$/, "");
       return {
         providerSessionId: `fake_session_${request.reference}`,

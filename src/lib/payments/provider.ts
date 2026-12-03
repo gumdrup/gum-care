@@ -16,7 +16,8 @@ export interface InitializePaymentRequest {
   amountKobo: number;
   /** Required by the payment provider; the receipt goes here. */
   email: string;
-  split: PaymentSplit;
+  /** Null only for Gumdrup's own internal store (100% settles directly into Gumdrup's main account). */
+  split: PaymentSplit | null;
   feeBearer: FeeBearer;
   description: string;
   /** Where the provider sends the payer after paying. */
@@ -39,7 +40,7 @@ export type PaymentEventType = "payment.succeeded" | "payment.failed";
  */
 export interface PaymentSplitResult {
   status: "applied" | "not_applied" | "unknown";
-  subaccountCode?: string;
+  subaccountCode?: string | null;
   /** Amount the store's subaccount received (integer kobo), when reported. */
   storeAmountKobo?: number;
 }
@@ -126,6 +127,10 @@ export function assertValidSplitPayment(request: InitializePaymentRequest): void
   const { amountKobo, split } = request;
   if (!Number.isInteger(amountKobo) || amountKobo <= 0) {
     throw new RangeError("Payment amount must be a positive integer number of kobo.");
+  }
+  if (split === null) {
+    // Internal store settling directly into Gumdrup's main provider account (no subaccount split).
+    return;
   }
   if (!split || !split.subaccountCode.trim()) {
     throw new RangeError("Every payment must carry a store subaccount split.");

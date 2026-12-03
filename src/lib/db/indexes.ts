@@ -64,6 +64,7 @@ async function createAllIndexes(db: Db): Promise<void> {
     storeProducts,
     storeProductStatuses,
     storeRequests,
+    productRequests,
     wishlists,
     baskets,
     packages,
@@ -226,6 +227,18 @@ async function createAllIndexes(db: Db): Promise<void> {
     storeRequests.createIndex(
       { placeId: 1, status: 1 },
       { name: "store_requests_place_status" },
+    ),
+    productRequests.createIndex(
+      { status: 1, createdAt: -1 },
+      { name: "product_requests_status_created" },
+    ),
+    productRequests.createIndex(
+      { requesterUserId: 1, createdAt: -1 },
+      { name: "product_requests_requester_created" },
+    ),
+    productRequests.createIndex(
+      { storeId: 1, status: 1, createdAt: -1 },
+      { name: "product_requests_store_status_created" },
     ),
     wishlists.createIndex(
       { userId: 1 },
