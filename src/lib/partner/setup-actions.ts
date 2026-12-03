@@ -5,6 +5,7 @@ import {
   completeStoreSetup,
   confirmStoreDeliveries,
   previewBankAccount,
+  setStoreInterstateDeliveryFee,
   setStoreWalkIns,
   storeAcceptsWalkIns,
   requestBankChange,
@@ -26,9 +27,10 @@ export const setupActionSchema = z.discriminatedUnion("action", [
   // WhatsApp for delivery alerts: confirmed with a 6-digit code, like a user's.
   z.object({ action: z.literal("send_whatsapp_code"), whatsappPhone: z.string() }),
   z.object({ action: z.literal("verify_whatsapp_code"), code: z.string() }),
-  // Store options: the walk-in switch, and the delivery confirmation every store gives.
+  // Store options: the walk-in switch, delivery confirmation, and (when nationwide is enabled by Gumdrup) flat inter-state fee.
   z.object({ action: z.literal("set_walk_ins"), acceptsWalkIns: z.boolean() }),
   z.object({ action: z.literal("confirm_deliveries") }),
+  z.object({ action: z.literal("set_interstate_fee"), interstateDeliveryFeeKobo: z.number().int() }),
 ]);
 
 export type SetupAction = z.infer<typeof setupActionSchema>;
@@ -58,6 +60,10 @@ export interface SetupView {
   acceptsWalkIns: boolean;
   /** "We can handle deliveries", confirmed. */
   deliveryConfirmed: boolean;
+  /** True when Gumdrup has enabled nationwide inter-state delivery for this store. */
+  nationwide: boolean;
+  /** Store's configured flat inter-state delivery fee in kobo (when nationwide is enabled). */
+  interstateDeliveryFeeKobo: number | null;
 }
 
 export async function buildSetupView(store: PartnerStoreDocument): Promise<SetupView> {
@@ -90,6 +96,11 @@ export async function buildSetupView(store: PartnerStoreDocument): Promise<Setup
       : null,
     acceptsWalkIns: storeAcceptsWalkIns(store),
     deliveryConfirmed: Boolean(store.deliveryConfirmedAt),
+    nationwide: Boolean(store.nationwide),
+    interstateDeliveryFeeKobo:
+      typeof store.interstateDeliveryFeeKobo === "number" && store.interstateDeliveryFeeKobo > 0
+        ? store.interstateDeliveryFeeKobo
+        : null,
   };
 }
 
@@ -104,7 +115,13 @@ export type SetupActionResult =
     }
   | { action: "verify_whatsapp_code"; whatsappPhone: string; message: string }
   | {
-      action: "complete_setup" | "request_bank_change" | "update_address" | "set_walk_ins" | "confirm_deliveries";
+      action:
+        | "complete_setup"
+        | "request_bank_change"
+        | "update_address"
+        | "set_walk_ins"
+        | "confirm_deliveries"
+        | "set_interstate_fee";
       message: string;
     };
 
@@ -151,5 +168,12 @@ export async function runSetupAction(
     case "confirm_deliveries":
       await confirmStoreDeliveries(storeId, actor.email);
       return { action: input.action, message: "Thanks. Deliveries confirmed." };
+    case "set_interstate_fee":
+      await setStoreInterstateDeliveryFee(
+        storeId,
+        { interstateDeliveryFeeKobo: input.interstateDeliveryFeeKobo },
+        { email: actor.email, asRoot: actor.isRoot },
+      );
+      return { action: input.action, message: "Flat inter-state delivery rate updated." };
   }
 }

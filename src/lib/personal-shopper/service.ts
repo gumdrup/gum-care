@@ -94,6 +94,8 @@ export interface PersonalShopperSummaryDto {
   deliveryFeeKobo: number;
   /** conciergeFeeKobo + deliveryFeeKobo. */
   feeKobo: number;
+  /** True for out-of-radius nationwide delivery: flat delivery only, no Personal Shopper concierge. */
+  deliveryOnlyMode?: boolean;
   storeId: string | null;
   storeName: string | null;
 }
@@ -399,6 +401,8 @@ export interface DeliveryQuote {
   conciergeFeeKobo: number;
   conciergeStoreShareKobo: number;
   deliveryCostKobo: number;
+  /** True when nationwide inter-state delivery applies (delivery only — no Personal Shopper concierge). */
+  deliveryOnlyMode?: boolean;
 }
 
 /** Default flat inter-state delivery fee (₦4,500) if a nationwide store has none configured. */
@@ -451,10 +455,20 @@ export function quoteListDelivery(params: {
   const distanceKm = withinLocalRadius
     ? (params.deliveryDistanceKm ?? straightKm ?? 0)
     : (straightKm ?? 0);
+  // Outside local radius on a nationwide store: flat delivery only (no Personal Shopper concierge fee).
+  if (!withinLocalRadius && nationwide) {
+    return {
+      eligible: true,
+      reason: "eligible",
+      distanceKm,
+      conciergeFeeKobo: 0,
+      conciergeStoreShareKobo: 0,
+      deliveryCostKobo: effectiveInterstateFeeKobo(store),
+      deliveryOnlyMode: true,
+    };
+  }
   const concierge = computeConciergeFee(params.listTotalKobo, conciergeRuleFromSettings(settings));
-  const deliveryCostKobo = withinLocalRadius
-    ? computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings))
-    : effectiveInterstateFeeKobo(store);
+  const deliveryCostKobo = computeDeliveryCostKobo(distanceKm, deliveryRuleFromSettings(settings));
 
   return {
     eligible: true,
@@ -463,6 +477,7 @@ export function quoteListDelivery(params: {
     conciergeFeeKobo: concierge.conciergeFeeKobo,
     conciergeStoreShareKobo: concierge.storeShareKobo,
     deliveryCostKobo,
+    deliveryOnlyMode: false,
   };
 }
 
@@ -501,6 +516,7 @@ function summaryFromQuote(
       conciergeFeeKobo: existing.conciergeFeeKobo,
       deliveryFeeKobo: existing.quotedDeliveryCostKobo,
       feeKobo: existing.feePaidKobo,
+      deliveryOnlyMode: existing.conciergeFeeKobo === 0,
       storeId: existing.storeId,
       storeName: existing.storeName,
     };
@@ -515,6 +531,7 @@ function summaryFromQuote(
       conciergeFeeKobo: 0,
       deliveryFeeKobo: 0,
       feeKobo: 0,
+      deliveryOnlyMode: Boolean(quote.deliveryOnlyMode),
       storeId,
       storeName,
     };
@@ -532,6 +549,7 @@ function summaryFromQuote(
       conciergeFeeKobo: quote.conciergeFeeKobo,
       deliveryFeeKobo: quote.deliveryCostKobo,
       feeKobo: quote.conciergeFeeKobo + quote.deliveryCostKobo,
+      deliveryOnlyMode: Boolean(quote.deliveryOnlyMode),
       storeId,
       storeName,
     };
@@ -545,6 +563,7 @@ function summaryFromQuote(
     conciergeFeeKobo: quote.conciergeFeeKobo,
     deliveryFeeKobo: quote.deliveryCostKobo,
     feeKobo: quote.conciergeFeeKobo + quote.deliveryCostKobo,
+    deliveryOnlyMode: Boolean(quote.deliveryOnlyMode),
     storeId,
     storeName,
   };
@@ -1025,6 +1044,8 @@ export interface RecipientActionsOrderDto {
   deliveryCreditKobo: number;
   /** False when she turned the personal shopper off for this basket: it cannot be sent. */
   shopperAllowed: boolean;
+  /** True for out-of-radius nationwide delivery (flat delivery only, no Personal Shopper concierge). */
+  deliveryOnlyMode: boolean;
   /** True when this order's partner store is paused/deactivated on Gumdrup. */
   storeInactive: boolean;
   /** Item funding counts for THIS basket specifically. */
@@ -1261,6 +1282,7 @@ export async function getRecipientActionsOverview(
         goodsCreditKobo,
         deliveryCreditKobo,
         shopperAllowed,
+        deliveryOnlyMode: psOrder.conciergeFeeKobo === 0,
         storeInactive,
         basketListedItemCount,
         basketGiftedItemCount,

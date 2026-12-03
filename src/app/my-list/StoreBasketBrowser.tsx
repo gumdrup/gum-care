@@ -50,17 +50,23 @@ export function groupNearbyStores(
   for (const store of nearbyStores) {
     const count = store.productCount ?? 0;
     if (count <= 0) continue;
+    const areaLabel = store.hideDistance
+      ? [store.cityState || store.city, store.nationwide ? "Delivers nationwide" : null]
+          .filter(Boolean)
+          .join(" · ")
+      : store.acceptsWalkIns === false
+        ? store.nationwide
+          ? "Delivery only · Delivers nationwide"
+          : "Delivery only"
+        : store.nationwide
+          ? `${store.area} · Delivers nationwide`
+          : store.area;
     groups.push({
       id: store.id,
       displayName: store.displayName,
-      // A nationwide store is reachable everywhere; a delivery-only store's address is never shown.
-      area: store.nationwide
-        ? "Delivers nationwide"
-        : store.acceptsWalkIns === false
-          ? "Delivery only"
-          : store.area,
-      city: store.nationwide ? "" : store.city,
-      distanceKm: store.nationwide ? undefined : store.distanceKm,
+      area: areaLabel,
+      city: store.city,
+      distanceKm: store.hideDistance ? undefined : store.distanceKm,
       productCount: count,
       pickedCount: pickedByStore.get(store.id) ?? 0,
     });

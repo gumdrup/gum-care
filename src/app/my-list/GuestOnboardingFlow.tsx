@@ -653,13 +653,27 @@ export function GuestOnboardingFlow({
                             {store.displayName}
                           </span>
                           <span className={styles.nearbyStoreMeta}>
-                            {store.acceptsWalkIns === false
-                              ? `Delivery only · ${store.city}`
-                              : `${store.area}, ${store.city}`}
+                            {store.hideDistance
+                              ? store.acceptsWalkIns === false
+                                ? store.nationwide
+                                  ? "Delivery only · Delivers nationwide"
+                                  : "Delivery only"
+                                : store.nationwide
+                                  ? "Delivers nationwide"
+                                  : store.cityState || store.city
+                              : store.acceptsWalkIns === false
+                                ? store.nationwide
+                                  ? `Delivery only · ${store.city} · Delivers nationwide`
+                                  : `Delivery only · ${store.city}`
+                                : store.nationwide
+                                  ? `${store.area}, ${store.city} · Delivers nationwide`
+                                  : `${store.area}, ${store.city}`}
                           </span>
                         </div>
                         <span className={styles.distanceTag}>
-                          {store.distanceKm.toFixed(1)} km
+                          {store.hideDistance
+                            ? store.cityState || store.city
+                            : `${store.distanceKm.toFixed(1)} km`}
                         </span>
                       </div>
                     ))}

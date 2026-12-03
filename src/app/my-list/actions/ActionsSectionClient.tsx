@@ -351,7 +351,9 @@ function DeliveryOrderCard({
       setSuccess(
         balanceDueKobo > 0
           ? `Sent to ${psOrder.storeName}! The final delivery cost is ${formatKobo(balanceDueKobo)} more than your delivery credit, so the store will call you for the balance before dispatching.`
-          : `Sent to ${psOrder.storeName}! A store concierge will reach out to confirm your drop-off.`,
+          : psOrder.deliveryOnlyMode
+            ? `Sent to ${psOrder.storeName}! The store will reach out to confirm your drop-off.`
+            : `Sent to ${psOrder.storeName}! A store concierge will reach out to confirm your drop-off.`,
       );
       onDispatched();
       router.refresh();
@@ -376,12 +378,15 @@ function DeliveryOrderCard({
           <div className={styles.listHeader}>
             <div>
               <h2 id={`actions-delivery-${psOrder.id}`} className={styles.cardTitle}>
-                Personal Shopper delivery · {psOrder.basketName}
+                {psOrder.deliveryOnlyMode
+                  ? `Delivery · ${psOrder.basketName}`
+                  : `Personal Shopper delivery · ${psOrder.basketName}`}
               </h2>
               <p className={styles.hint}>
                 {psOrder.storeName} ·{" "}
                 {formatKobo(psOrder.goodsCreditKobo)} credit ·{" "}
-                {formatKobo(psOrder.deliveryCreditKobo)} concierge credit
+                {formatKobo(psOrder.deliveryCreditKobo)}{" "}
+                {psOrder.deliveryOnlyMode ? "delivery credit" : "concierge credit"}
               </p>
             </div>
             <span
@@ -399,9 +404,10 @@ function DeliveryOrderCard({
             psOrder.storeInactive ? (
               <div className={styles.form}>
                 <div role="alert" className={styles.bannerWarning}>
-                  {psOrder.storeName} is currently paused on Gumdrup, so Personal
-                  Shopper delivery is temporarily unavailable. Your Care Credits
-                  are safe — contact Gumdrup support so we can help.
+                  {psOrder.storeName} is currently paused on Gumdrup, so{" "}
+                  {psOrder.deliveryOnlyMode ? "delivery" : "Personal Shopper delivery"}{" "}
+                  is temporarily unavailable. Your Care Credits are safe — contact
+                  Gumdrup support so we can help.
                 </div>
                 <div className={styles.rowActions}>
                   <a
@@ -417,15 +423,23 @@ function DeliveryOrderCard({
             ) : !psOrder.shopperAllowed ? (
               <div className={styles.form}>
                 <div role="status" className={styles.multiStoreNotice}>
-                  <strong>Personal Shopper is turned off for {psOrder.basketName}</strong>
+                  <strong>
+                    {psOrder.deliveryOnlyMode ? "Delivery" : "Personal Shopper"} is turned
+                    off for {psOrder.basketName}
+                  </strong>
                   <span>
                     Your{" "}
                     {psOrder.deliveryCreditKobo > 0
-                      ? `${formatKobo(psOrder.deliveryCreditKobo)} concierge credit`
-                      : "concierge credit"}{" "}
-                    stays safe and rolls over automatically. Turn Personal Shopper
-                    back on in My Basket whenever you want doorstep delivery, or
-                    redeem your goods credit in store with your Care Pass.
+                      ? `${formatKobo(psOrder.deliveryCreditKobo)} ${psOrder.deliveryOnlyMode ? "delivery credit" : "concierge credit"}`
+                      : psOrder.deliveryOnlyMode
+                        ? "delivery credit"
+                        : "concierge credit"}{" "}
+                    stays safe and rolls over automatically. Turn{" "}
+                    {psOrder.deliveryOnlyMode ? "delivery" : "Personal Shopper"} back on in
+                    My Basket whenever you want doorstep delivery
+                    {psOrder.deliveryOnlyMode
+                      ? "."
+                      : ", or redeem your goods credit in store with your Care Pass."}
                   </span>
                 </div>
                 <div className={styles.rowActions}>
@@ -445,15 +459,16 @@ function DeliveryOrderCard({
                   <strong>
                     Your{" "}
                     {psOrder.deliveryCreditKobo > 0
-                      ? `${formatKobo(psOrder.deliveryCreditKobo)} concierge credit`
+                      ? `${formatKobo(psOrder.deliveryCreditKobo)} ${psOrder.deliveryOnlyMode ? "delivery credit" : "concierge credit"}`
                       : "delivery credit"}{" "}
                     rolls over safely
                   </strong>
                   <span>
                     You currently have ₦0 goods credit at {psOrder.storeName} (for
                     example, if you already redeemed this cycle&apos;s gifts in
-                    store or no gifts have landed yet). Your prepaid Personal
-                    Shopper credit is never lost — it rolls over automatically and
+                    store or no gifts have landed yet). Your prepaid{" "}
+                    {psOrder.deliveryOnlyMode ? "delivery" : "Personal Shopper"}{" "}
+                    credit is never lost — it rolls over automatically and
                     unlocks as soon as items at {psOrder.storeName} are funded.
                   </span>
                 </div>
@@ -527,7 +542,7 @@ function DeliveryOrderCard({
 
                   {quote && quote.inRange && quote.balanceDueKobo === 0 && (
                     <div role="status" className={styles.bannerSuccess}>
-                      Covered by your concierge credit: ₦0 extra.
+                      Covered by your {psOrder.deliveryOnlyMode ? "delivery" : "concierge"} credit: ₦0 extra.
                     </div>
                   )}
 
@@ -535,9 +550,9 @@ function DeliveryOrderCard({
                     <div role="status" className={styles.multiStoreNotice}>
                       <strong>About {formatKobo(quote.balanceDueKobo)} more for this drop-off</strong>
                       <span>
-                        This drop-off ({quote.distanceKm.toFixed(1)} km by road) needs{" "}
-                        {formatKobo(quote.dueKobo)} for the shopper and delivery, and your
-                        concierge credit is {formatKobo(quote.deliveryCreditKobo)}.{" "}
+                        {psOrder.deliveryOnlyMode
+                          ? `This drop-off needs ${formatKobo(quote.dueKobo)} for delivery, and your delivery credit is ${formatKobo(quote.deliveryCreditKobo)}. `
+                          : `This drop-off (${quote.distanceKm.toFixed(1)} km by road) needs ${formatKobo(quote.dueKobo)} for the shopper and delivery, and your concierge credit is ${formatKobo(quote.deliveryCreditKobo)}. `}
                         {psOrder.storeName} will call you for the balance before dispatching,
                         or send it to your saved address instead.
                       </span>

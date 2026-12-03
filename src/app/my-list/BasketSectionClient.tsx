@@ -370,11 +370,15 @@ export function BasketSectionClient({
 
   async function toggleShopper(basket: OwnerBasketSummary) {
     const next = !basket.allowShopper;
+    const storeForBasket = basket.storeId ? storesById.get(basket.storeId) : undefined;
+    const isDeliveryOnlyMode = Boolean(storeForBasket?.outsideLocalRadius);
+    const featureLabel = isDeliveryOnlyMode ? "delivery" : "Personal Shopper";
     if (!next) {
       const ok = await confirm({
-        title: `Turn off Personal Shopper for ${basket.name}?`,
-        description:
-          "Friends won't be able to add delivery for this basket and you'll collect items in store. Any delivery credit already covered stays yours.",
+        title: `Turn off ${featureLabel} for ${basket.name}?`,
+        description: isDeliveryOnlyMode
+          ? "Friends won't be able to add delivery for this basket. Any delivery credit already covered stays yours."
+          : "Friends won't be able to add delivery for this basket and you'll collect items in store. Any delivery credit already covered stays yours.",
         confirmLabel: "Turn off",
         tone: "warning",
       });
@@ -384,8 +388,10 @@ export function BasketSectionClient({
       () => setBasketShopperAction({ basketId: basket.id, allowShopper: next }),
       () =>
         next
-          ? `Personal Shopper is on for ${basket.name}. Friends can add delivery again.`
-          : `Personal Shopper is off for ${basket.name}. You'll collect it in store; any delivery credit already covered stays yours.`,
+          ? `${isDeliveryOnlyMode ? "Delivery" : "Personal Shopper"} is on for ${basket.name}. Friends can add delivery again.`
+          : isDeliveryOnlyMode
+            ? `Delivery is off for ${basket.name}. Any delivery credit already covered stays yours.`
+            : `Personal Shopper is off for ${basket.name}. You'll collect it in store; any delivery credit already covered stays yours.`,
     );
   }
 
@@ -609,6 +615,7 @@ export function BasketSectionClient({
             const currentStore = basket.storeId ? storesById.get(basket.storeId) : undefined;
             const storeUnavailable = Boolean(basket.storeId && !basket.storeAvailable);
             const storeDeliveryOnly = currentStore ? !currentStore.acceptsWalkIns : false;
+            const storeOutsideLocalRadius = Boolean(currentStore?.outsideLocalRadius);
             const isEditing = editing?.basketId === basket.id;
             const closed = basket.status === "closed";
             return (
@@ -634,7 +641,11 @@ export function BasketSectionClient({
                     </h2>
                     <p className={styles.hint}>
                       {basket.storeName ?? "No store yet"}
-                      {storeDeliveryOnly ? " · Delivery only" : ""}
+                      {storeDeliveryOnly
+                        ? " · Delivery only"
+                        : storeOutsideLocalRadius
+                          ? " · Nationwide delivery"
+                          : ""}
                       {profile.username
                         ? ` · gumdrup.com/${profile.username}/${basket.slug}`
                         : ""}
@@ -756,13 +767,21 @@ export function BasketSectionClient({
                         {storeUnavailable ? "Choose another store" : "Choose a store"}
                       </option>
                       {storeChoices.map((st) => {
-                        // A basket needs a way to redeem: no delivery-only store without a shopper.
+                        // A basket needs a way to redeem: no delivery-only store without delivery enabled.
                         const blocked = !st.acceptsWalkIns && !basket.allowShopper && st.id !== basket.storeId;
+                        const locationOrDist = st.hideDistance
+                          ? st.cityState || st.city
+                          : `${st.distanceKm.toFixed(1)} km`;
                         return (
                           <option key={st.id} value={st.id} disabled={blocked}>
                             {st.displayName}
-                            {st.acceptsWalkIns ? "" : " · Delivery only"} · {st.distanceKm.toFixed(1)} km
-                            {blocked ? " (turn on the personal shopper to choose)" : ""}
+                            {st.acceptsWalkIns ? "" : " · Delivery only"}
+                            {st.nationwide ? " · Nationwide" : ""} · {locationOrDist}
+                            {blocked
+                              ? st.outsideLocalRadius
+                                ? " (turn on delivery to choose)"
+                                : " (turn on the personal shopper to choose)"
+                              : ""}
                           </option>
                         );
                       })}
@@ -804,13 +823,21 @@ export function BasketSectionClient({
                       onChange={() => toggleShopper(basket)}
                     />
                     <span>
-                      <strong>Allow Personal Shopper</strong>
+                      <strong>
+                        {storeOutsideLocalRadius ? "Allow Delivery" : "Allow Personal Shopper"}
+                      </strong>
                       <span className={styles.reminderSub}>
-                        {storeDeliveryOnly
-                          ? `${basket.storeName ?? "This store"} is delivery only, so this basket uses Personal Shopper.`
-                          : basket.allowShopper
-                            ? "Friends can add delivery, and you choose whether to use it. You can always go in yourself."
-                            : "Off: friends won't see delivery for this basket and you'll collect it in store. Any delivery credit already covered stays yours."}
+                        {storeOutsideLocalRadius
+                          ? storeDeliveryOnly
+                            ? `${basket.storeName ?? "This store"} is delivery only, so this basket uses nationwide delivery.`
+                            : basket.allowShopper
+                              ? "Friends can add delivery from this store, and you choose when to have it dispatched."
+                              : "Off: friends won't see delivery for this basket. Any delivery credit already covered stays yours."
+                          : storeDeliveryOnly
+                            ? `${basket.storeName ?? "This store"} is delivery only, so this basket uses Personal Shopper.`
+                            : basket.allowShopper
+                              ? "Friends can add delivery, and you choose whether to use it. You can always go in yourself."
+                              : "Off: friends won't see delivery for this basket and you'll collect it in store. Any delivery credit already covered stays yours."}
                       </span>
                       {basket.allowShopper && (
                         <span className={styles.reminderSub}>{DELIVERY_ESTIMATE_COPY}</span>

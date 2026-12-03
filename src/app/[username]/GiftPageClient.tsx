@@ -520,7 +520,9 @@ export function GiftPageClient({
               <div className={styles.pillRow}>
                 {data.personalShopper.alreadyCovered && (
                   <span className={styles.coveredPill}>
-                    Personal Shopper &amp; Delivery covered
+                    {data.personalShopper.deliveryOnlyMode
+                      ? "Delivery covered"
+                      : "Personal Shopper & Delivery covered"}
                   </span>
                 )}
                 {topCarerBadge && (
@@ -888,8 +890,9 @@ export function GiftPageClient({
 
                   {data.personalShopper.alreadyCovered && (
                     <p className={styles.coveredNote}>
-                      Personal Shopper &amp; Delivery is already covered for
-                      this restock.
+                      {data.personalShopper.deliveryOnlyMode
+                        ? "Delivery is already covered for this restock."
+                        : "Personal Shopper & Delivery is already covered for this restock."}
                     </p>
                   )}
                 </div>
@@ -939,24 +942,32 @@ export function GiftPageClient({
 
                       <span className={styles.shopperContent}>
                         <strong className={styles.shopperTitle}>
-                          Add Personal Shopper & Delivery
+                          {data.personalShopper.deliveryOnlyMode
+                            ? "Add Delivery"
+                            : "Add Personal Shopper & Delivery"}
                           <span className={styles.shopperTotal}>
                             {formatKobo(data.personalShopper.feeKobo)}
                           </span>
                         </strong>
 
                         <span className={styles.shopperBreakdown}>
-                          <span>
-                            <span>Personal concierge</span>
-                            <strong>
-                              {formatKobo(
-                                data.personalShopper.conciergeFeeKobo,
-                              )}
-                            </strong>
-                          </span>
+                          {!data.personalShopper.deliveryOnlyMode && (
+                            <span>
+                              <span>Personal concierge</span>
+                              <strong>
+                                {formatKobo(
+                                  data.personalShopper.conciergeFeeKobo,
+                                )}
+                              </strong>
+                            </span>
+                          )}
 
                           <span>
-                            <span>Doorstep delivery</span>
+                            <span>
+                              {data.personalShopper.deliveryOnlyMode
+                                ? "Nationwide delivery"
+                                : "Doorstep delivery"}
+                            </span>
                             <strong>
                               {formatKobo(data.personalShopper.deliveryFeeKobo)}
                             </strong>
@@ -964,9 +975,9 @@ export function GiftPageClient({
                         </span>
 
                         <span className={styles.shopperHint}>
-                          A concierge at {data.personalShopper.storeName} will
-                          shop for her and deliver her basket straight to her
-                          doorstep.
+                          {data.personalShopper.deliveryOnlyMode
+                            ? `${data.personalShopper.storeName} will pack and deliver her basket straight to her doorstep.`
+                            : `A concierge at ${data.personalShopper.storeName} will shop for her and deliver her basket straight to her doorstep.`}
                         </span>
                       </span>
                     </label>
@@ -974,8 +985,9 @@ export function GiftPageClient({
 
                   {data.personalShopper.alreadyCovered && (
                     <p className={styles.coveredNote}>
-                      Personal Shopper &amp; Delivery is already covered for
-                      this restock.
+                      {data.personalShopper.deliveryOnlyMode
+                        ? "Delivery is already covered for this restock."
+                        : "Personal Shopper & Delivery is already covered for this restock."}
                     </p>
                   )}
 
@@ -1027,16 +1039,22 @@ export function GiftPageClient({
 
                     {wantsPersonalShopper && (
                       <>
+                        {!data.personalShopper.deliveryOnlyMode && (
+                          <div className={styles.totalRow}>
+                            <dt className={styles.feeItems}>
+                              Personal Shopper concierge
+                            </dt>
+                            <dd className={styles.feeItems}>
+                              {formatKobo(data.personalShopper.conciergeFeeKobo)}
+                            </dd>
+                          </div>
+                        )}
                         <div className={styles.totalRow}>
                           <dt className={styles.feeItems}>
-                            Personal Shopper concierge
+                            {data.personalShopper.deliveryOnlyMode
+                              ? "Nationwide delivery"
+                              : "Doorstep delivery"}
                           </dt>
-                          <dd className={styles.feeItems}>
-                            {formatKobo(data.personalShopper.conciergeFeeKobo)}
-                          </dd>
-                        </div>
-                        <div className={styles.totalRow}>
-                          <dt className={styles.feeItems}>Doorstep delivery</dt>
                           <dd className={styles.feeItems}>
                             {formatKobo(data.personalShopper.deliveryFeeKobo)}
                           </dd>

@@ -485,17 +485,27 @@ export function CarePassPanel({
         </div>
       </section>
 
-      {initialPersonalShoppers.map((ps) => (
+      {initialPersonalShoppers.map((ps) => {
+        const deliveryOnlyMode = Boolean(ps.deliveryOnlyMode);
+        return (
         <section
           key={ps.basketId}
           className={styles.storesCard}
-          aria-label={`Personal Shopper & Delivery for ${ps.basketName}`}
+          aria-label={
+            deliveryOnlyMode
+              ? `Delivery for ${ps.basketName}`
+              : `Personal Shopper & Delivery for ${ps.basketName}`
+          }
         >
           <div className={styles.shopperHeader}>
             <div>
-              <span className={styles.microLabel}>Optional delivery</span>
+              <span className={styles.microLabel}>
+                {deliveryOnlyMode ? "Nationwide delivery" : "Optional delivery"}
+              </span>
               <h2 className={styles.cardTitle}>
-                Personal Shopper &amp; Delivery · {ps.basketName}
+                {deliveryOnlyMode
+                  ? `Delivery · ${ps.basketName}`
+                  : `Personal Shopper & Delivery · ${ps.basketName}`}
               </h2>
             </div>
             {ps.alreadyCovered && ps.orderStatus && (
@@ -531,27 +541,40 @@ export function CarePassPanel({
             ) : (
               <p className={styles.hint}>
                 Booked for this restock
-                {ps.storeName ? ` with ${ps.storeName}` : ""}. A store concierge
-                will reach out to confirm delivery.
+                {ps.storeName ? ` with ${ps.storeName}` : ""}.{" "}
+                {deliveryOnlyMode
+                  ? `${ps.storeName ?? "The store"} will reach out to confirm delivery.`
+                  : "A store concierge will reach out to confirm delivery."}
               </p>
             )
           ) : ps.eligible ? (
             <>
               <p className={styles.hint}>
-                Have a concierge at <strong>{ps.storeName}</strong> shop and
-                deliver your basket to your door.
+                {deliveryOnlyMode ? (
+                  <>
+                    Have <strong>{ps.storeName}</strong> pack and deliver your
+                    basket to your door.
+                  </>
+                ) : (
+                  <>
+                    Have a concierge at <strong>{ps.storeName}</strong> shop and
+                    deliver your basket to your door.
+                  </>
+                )}
               </p>
               <dl className={styles.shopperBreakdown}>
+                {!deliveryOnlyMode && (
+                  <div className={styles.shopperBreakdownRow}>
+                    <dt>Personal Shopper concierge</dt>
+                    <dd>{formatKobo(ps.conciergeFeeKobo)}</dd>
+                  </div>
+                )}
                 <div className={styles.shopperBreakdownRow}>
-                  <dt>Personal Shopper concierge</dt>
-                  <dd>{formatKobo(ps.conciergeFeeKobo)}</dd>
-                </div>
-                <div className={styles.shopperBreakdownRow}>
-                  <dt>Doorstep delivery</dt>
+                  <dt>{deliveryOnlyMode ? "Nationwide delivery" : "Doorstep delivery"}</dt>
                   <dd>{formatKobo(ps.deliveryFeeKobo)}</dd>
                 </div>
                 <div className={styles.shopperBreakdownTotal}>
-                  <dt>Total upgrade</dt>
+                  <dt>{deliveryOnlyMode ? "Delivery total" : "Total upgrade"}</dt>
                   <dd>{formatKobo(ps.feeKobo)}</dd>
                 </div>
               </dl>
@@ -569,7 +592,9 @@ export function CarePassPanel({
                 >
                   {bookingShopper === ps.basketId
                     ? "Starting checkout…"
-                    : `Book Personal Shopper · ${formatKobo(ps.feeKobo)}`}
+                    : deliveryOnlyMode
+                      ? `Book Delivery · ${formatKobo(ps.feeKobo)}`
+                      : `Book Personal Shopper · ${formatKobo(ps.feeKobo)}`}
                 </button>
               </div>
             </>
@@ -579,9 +604,9 @@ export function CarePassPanel({
             </p>
           ) : ps.reason === "shopper_off" ? (
             <p className={styles.hint}>
-              You turned Personal Shopper off for this basket, so collect in
-              store with your Care Pass above. Turn it back on in My Basket to
-              book a delivery. Any delivery credit already covered stays yours.
+              {deliveryOnlyMode
+                ? "You turned delivery off for this basket. Turn it back on in My Basket to book a delivery. Any delivery credit already covered stays yours."
+                : "You turned Personal Shopper off for this basket, so collect in store with your Care Pass above. Turn it back on in My Basket to book a delivery. Any delivery credit already covered stays yours."}
             </p>
           ) : ps.reason === "out_of_delivery_range" ? (
             <p className={styles.hint}>
@@ -594,7 +619,8 @@ export function CarePassPanel({
             </p>
           )}
         </section>
-      ))}
+        );
+      })}
 
       <section className={styles.storesCard}>
         <h2 className={styles.cardTitle}>Partner beauty stores around you</h2>
@@ -614,13 +640,27 @@ export function CarePassPanel({
                 <div>
                   <strong>{store.displayName}</strong>
                   <p className={styles.hint}>
-                    {store.acceptsWalkIns
-                      ? `${store.area}, ${store.city}`
-                      : `Delivery only · ${store.city}`}
+                    {store.hideDistance
+                      ? store.acceptsWalkIns
+                        ? store.nationwide
+                          ? "Delivers nationwide"
+                          : store.cityState || store.city
+                        : store.nationwide
+                          ? "Delivery only · Delivers nationwide"
+                          : "Delivery only"
+                      : store.acceptsWalkIns
+                        ? store.nationwide
+                          ? `${store.area}, ${store.city} · Delivers nationwide`
+                          : `${store.area}, ${store.city}`
+                        : store.nationwide
+                          ? `Delivery only · ${store.city} · Delivers nationwide`
+                          : `Delivery only · ${store.city}`}
                   </p>
                 </div>
                 <span className={styles.distanceBadge}>
-                  {store.distanceKm.toFixed(1)} km
+                  {store.hideDistance
+                    ? store.cityState || store.city
+                    : `${store.distanceKm.toFixed(1)} km`}
                 </span>
               </div>
             ))}

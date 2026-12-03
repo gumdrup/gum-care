@@ -11,7 +11,13 @@ import { isSplitConfirmed } from "@/lib/payments/split-guard";
 import { quoteListDelivery } from "@/lib/personal-shopper/service";
 import { LEGACY_FEE_SETTINGS } from "@/lib/settings/test-fixtures";
 import { buildActiveStore } from "@/lib/stores/test-fixtures";
-import { isStoreSelectable } from "./service";
+import {
+  findNearbyPartnerStores,
+  formatStoreCityState,
+  isStoreSelectable,
+  setStoreInterstateDeliveryFee,
+  type PartnerStoreRepository,
+} from "./service";
 import {
   listAdminProductRequests,
   resolveAdminProductRequest,
@@ -137,7 +143,7 @@ describe("internal nationwide store and product requests", () => {
     expect(isStoreSelectable(f.internalStore)).toBe(true);
     expect(isSplitConfirmed(undefined, { subaccountCode: null, storeShareKobo: 500_000 })).toBe(true);
 
-    // Inside local radius (Abuja ~4km away) -> normal distance-based pricing
+    // Inside local radius (Abuja ~4km away) -> normal distance-based pricing + Personal Shopper concierge
     const localQuote = quoteListDelivery({
       settings: LEGACY_FEE_SETTINGS,
       store: f.internalStore,
@@ -146,8 +152,10 @@ describe("internal nationwide store and product requests", () => {
     });
     expect(localQuote.eligible).toBe(true);
     expect(localQuote.deliveryCostKobo).toBe(300_000);
+    expect(localQuote.conciergeFeeKobo).toBeGreaterThan(0);
+    expect(localQuote.deliveryOnlyMode).toBe(false);
 
-    // Outside local radius (Lagos ~540km away) -> still eligible at flat interstate fee (₦4,500)
+    // Outside local radius (Lagos ~540km away) -> delivery-only mode at flat interstate fee (₦4,500), ₦0 concierge
     const interstateQuote = quoteListDelivery({
       settings: LEGACY_FEE_SETTINGS,
       store: f.internalStore,
@@ -156,6 +164,124 @@ describe("internal nationwide store and product requests", () => {
     });
     expect(interstateQuote.eligible).toBe(true);
     expect(interstateQuote.deliveryCostKobo).toBe(450_000);
+    expect(interstateQuote.conciergeFeeKobo).toBe(0);
+    expect(interstateQuote.conciergeStoreShareKobo).toBe(0);
+    expect(interstateQuote.deliveryOnlyMode).toBe(true);
+  });
+
+  it("hides distance beyond 5x discovery radius (showing city and state) and lets nationwide stores set flat interstate rates", async () => {
+    expect(formatStoreCityState({ city: "Abuja", formattedAddress: "Wuse II, Abuja" })).toBe("Abuja, FCT");
+    expect(formatStoreCityState({ city: "Lagos", formattedAddress: "Victoria Island, Lagos" })).toBe("Lagos, Lagos State");
+    expect(
+      formatStoreCityState({ city: "Nsukka", formattedAddress: "Odenigbo, Nsukka, Enugu State, Nigeria" }),
+    ).toBe("Nsukka, Enugu State");
+
+    const abujaNationwide: PartnerStoreDocument = {
+      ...buildActiveStore({ name: "Gumdrup Care Store", branchName: "Abuja", city: "Abuja", lat: 9.0765, lng: 7.4793 }),
+      isInternal: true,
+      nationwide: true,
+      acceptsWalkIns: false,
+      interstateDeliveryFeeKobo: 450_000,
+    };
+    // ~20 km from Lekki recipient (within 5x discovery radius = 50 km, outside 15 km local delivery radius)
+    const lagosMidNationwide: PartnerStoreDocument = {
+      ...buildActiveStore({ name: "Glow Republic", branchName: "Ikeja", city: "Lagos", lat: 6.6018, lng: 3.3515 }),
+      nationwide: true,
+      maxDeliveryRadiusKm: 15,
+      interstateDeliveryFeeKobo: 350_000,
+    };
+    const lagosNormal: PartnerStoreDocument = {
+      ...buildActiveStore({ name: "Lekki Beauty", branchName: "Phase 1", city: "Lagos", lat: 6.4474, lng: 3.4723 }),
+      nationwide: false,
+      maxDeliveryRadiusKm: 15,
+    };
+
+    const allStores = [abujaNationwide, lagosMidNationwide, lagosNormal];
+    const storeAudits: string[] = [];
+    const repo = {
+      async listAll() {
+        return allStores;
+      },
+      async findById(id: string) {
+        return allStores.find((s) => s._id?.toHexString() === id) ?? null;
+      },
+      async update(id: string, patch: Partial<PartnerStoreDocument>) {
+        const found = allStores.find((s) => s._id?.toHexString() === id);
+        if (!found) return null;
+        Object.assign(found, patch);
+        return found;
+      },
+    } as unknown as PartnerStoreRepository;
+
+    const now = new Date("2026-12-03T15:00:00.000Z");
+    const settingsDeps = {
+      bypassCache: true,
+      store: {
+        async readAll() {
+          return [
+            { key: "storeDiscoveryRadiusKm", value: 10, updatedAt: now, updatedByEmail: "test@gumdrup.com" },
+            { key: "deliveryOnlyDiscoveryRadiusKm", value: 10, updatedAt: now, updatedByEmail: "test@gumdrup.com" },
+          ];
+        },
+        async upsertMany() {},
+        async insertAuditLogs() {},
+        async listAuditLogs() {
+          return [];
+        },
+      },
+    };
+
+    const audit = {
+      async insert(entry: { action: string }) {
+        storeAudits.push(entry.action);
+      },
+      async listForEntity() {
+        return [];
+      },
+    };
+
+    // Recipient in Lekki, Lagos (6.4474, 3.4723)
+    const { stores } = await findNearbyPartnerStores(
+      { lat: 6.4474, lng: 3.4723 },
+      { store: repo, settingsDeps },
+    );
+
+    const localDto = stores.find((s) => s.id === lagosNormal._id!.toHexString())!;
+    const midDto = stores.find((s) => s.id === lagosMidNationwide._id!.toHexString())!;
+    const farDto = stores.find((s) => s.id === abujaNationwide._id!.toHexString())!;
+
+    expect(localDto.hideDistance).toBe(false);
+    expect(localDto.outsideLocalRadius).toBe(false);
+
+    // ~21 km away: within 5x radius (50 km) so distance shows, but outside 15 km local delivery radius
+    expect(midDto.hideDistance).toBe(false);
+    expect(midDto.outsideLocalRadius).toBe(true);
+    expect(midDto.cityState).toBe("Lagos, Lagos State");
+
+    // ~530 km away: beyond 5x radius (50 km) -> hide distance, show city & state, delivery-only mode
+    expect(farDto.hideDistance).toBe(true);
+    expect(farDto.outsideLocalRadius).toBe(true);
+    expect(farDto.cityState).toBe("Abuja, FCT");
+
+    // Normal non-nationwide store manager CANNOT set an inter-state delivery rate
+    await expect(
+      setStoreInterstateDeliveryFee(
+        lagosNormal._id!.toHexString(),
+        { interstateDeliveryFeeKobo: 500_000 },
+        { email: "manager@lekkibeauty.com" },
+        { store: repo, settingsDeps, audit },
+      ),
+    ).rejects.toMatchObject({ status: 403, code: "NATIONWIDE_NOT_ENABLED" });
+
+    // Nationwide-enabled store manager CAN update its flat inter-state delivery rate
+    const updated = await setStoreInterstateDeliveryFee(
+      lagosMidNationwide._id!.toHexString(),
+      { interstateDeliveryFeeKobo: 550_000 },
+      { email: "manager@glowrepublic.com" },
+      { store: repo, settingsDeps, audit },
+    );
+    expect(updated.interstateDeliveryFeeKobo).toBe(550_000);
+    expect(storeAudits).toEqual(["store.interstate_fee_updated"]);
   });
 
   it("validates product requests, publishes sourced items to catalogue, and notifies the requester", async () => {

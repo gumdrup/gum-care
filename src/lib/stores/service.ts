@@ -110,6 +110,70 @@ export function currentNameMatch(
   return resolvedAccountName ? businessNamesMatch(storeName, resolvedAccountName) : Boolean(saved);
 }
 
+const CITY_TO_STATE: Record<string, string> = {
+  abuja: "FCT",
+  lagos: "Lagos State",
+  ikeja: "Lagos State",
+  lekki: "Lagos State",
+  "port harcourt": "Rivers State",
+  ibadan: "Oyo State",
+  kano: "Kano State",
+  enugu: "Enugu State",
+  "benin city": "Edo State",
+  benin: "Edo State",
+  kaduna: "Kaduna State",
+  owerri: "Imo State",
+  abeokuta: "Ogun State",
+  uyo: "Akwa Ibom State",
+  calabar: "Cross River State",
+  warri: "Delta State",
+  asaba: "Delta State",
+  jos: "Plateau State",
+  ilorin: "Kwara State",
+  akure: "Ondo State",
+  awka: "Anambra State",
+  onitsha: "Anambra State",
+  aba: "Abia State",
+  umuahia: "Abia State",
+  zaria: "Kaduna State",
+  maiduguri: "Borno State",
+  sokoto: "Sokoto State",
+  minna: "Niger State",
+  lokoja: "Kogi State",
+  makurdi: "Benue State",
+  osogbo: "Osun State",
+  "ado-ekiti": "Ekiti State",
+  yenagoa: "Bayelsa State",
+};
+
+/** Formats a store's city and state (e.g. "Abuja, FCT" or "Lagos, Lagos State") for distant/nationwide display. */
+export function formatStoreCityState(
+  store: Pick<PartnerStoreDocument, "city" | "formattedAddress">,
+): string {
+  const city = store.city.trim();
+  if (!city) return "";
+  const lowerCity = city.toLowerCase();
+  const mappedState = CITY_TO_STATE[lowerCity];
+  if (mappedState) {
+    return `${city}, ${mappedState}`;
+  }
+  // Fallback: inspect comma-separated segments in formattedAddress (e.g. "... , Rivers State, Nigeria")
+  const parts = (store.formattedAddress ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p && !/^nigeria$/i.test(p) && !/^\d+$/.test(p));
+  const statePart = parts.find(
+    (p) =>
+      p.toLowerCase() !== lowerCity &&
+      (/\bstate\b/i.test(p) || /\bfct\b/i.test(p) || /federal capital territory/i.test(p)),
+  );
+  if (statePart) {
+    const cleanState = /federal capital territory/i.test(statePart) ? "FCT" : statePart;
+    return `${city}, ${cleanState}`;
+  }
+  return city;
+}
+
 export function formatStoreDisplayName(name: string, branchName?: string | null): string {
   const cleanName = name.trim();
   const cleanBranch = branchName?.trim() ?? "";
@@ -208,6 +272,12 @@ export interface NearbyPartnerStoreDto {
   isInternal?: boolean;
   /** True when this store delivers nationwide regardless of city or distance. */
   nationwide?: boolean;
+  /** City and state label (e.g. "Abuja, FCT", "Lagos, Lagos State") shown when distance is hidden. */
+  cityState?: string;
+  /** True when the store is beyond 5x the default discovery radius (hide km distance; show city & state). */
+  hideDistance?: boolean;
+  /** True when a nationwide store is outside its local delivery radius (uses Delivery only, not Personal Shopper). */
+  outsideLocalRadius?: boolean;
   /** Flat inter-state delivery fee in kobo when outside the store's local radius. */
   interstateDeliveryFeeKobo?: number | null;
   /** Number of in-stock approved products currently listed at this store (when pre-counted). */
@@ -796,6 +866,54 @@ export async function setStoreDisabled(
     entityId: id,
     actorEmail,
     details: { from: existing.status, to: status },
+    createdAt: now,
+  });
+  return toAdminDto(updated ?? existing, deps);
+}
+
+export const setInterstateFeeSchema = z.object({
+  interstateDeliveryFeeKobo: z
+    .number({ invalid_type_error: "Enter a valid flat inter-state delivery fee." })
+    .int("Fee must be whole kobo.")
+    .min(10_000, "Inter-state delivery fee must be at least ₦100.")
+    .max(50_000_000, "Inter-state delivery fee cannot exceed ₦500,000."),
+});
+
+/**
+ * Allows a store that Gumdrup has enabled for nationwide delivery (`nationwide: true`)
+ * to set or update its own flat inter-state delivery fee. Normal stores cannot enable
+ * `nationwide` themselves — only Root admin can enable nationwide delivery.
+ */
+export async function setStoreInterstateDeliveryFee(
+  id: string,
+  rawInput: unknown,
+  actor: { email: string; asRoot?: boolean },
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = setInterstateFeeSchema.parse(rawInput);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, id);
+  if (!existing.nationwide && !actor.asRoot) {
+    throw new StoreServiceError(
+      403,
+      "NATIONWIDE_NOT_ENABLED",
+      "Nationwide delivery is enabled by Gumdrup. Contact support to enable it for your store.",
+    );
+  }
+  const now = clock(deps);
+  const updated = await repo.update(id, {
+    interstateDeliveryFeeKobo: parsed.interstateDeliveryFeeKobo,
+    updatedAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.interstate_fee_updated",
+    entityType: "store",
+    entityId: id,
+    actorEmail: actor.email,
+    details: {
+      fromKobo: existing.interstateDeliveryFeeKobo ?? null,
+      toKobo: parsed.interstateDeliveryFeeKobo,
+    },
     createdAt: now,
   });
   return toAdminDto(updated ?? existing, deps);
@@ -1605,6 +1723,7 @@ export async function findNearbyPartnerStores(
     typeof params.maxKm === "number" && Number.isFinite(params.maxKm) && params.maxKm > 0 ? params.maxKm : null;
   const radiusKm = override ?? settings.storeDiscoveryRadiusKm;
   const deliveryOnlyRadiusKm = override ?? settings.deliveryOnlyDiscoveryRadiusKm ?? settings.storeDiscoveryRadiusKm;
+  const hideDistanceThresholdKm = settings.storeDiscoveryRadiusKm * 5;
 
   const localNearby: NearbyPartnerStoreDto[] = [];
   const nationwideOutside: NearbyPartnerStoreDto[] = [];
@@ -1619,8 +1738,14 @@ export async function findNearbyPartnerStores(
       storeLat !== null && storeLng !== null
         ? haversineDistanceKm(params.lat, params.lng, storeLat, storeLng)
         : 0;
+    const effectiveDeliveryRadiusKm =
+      typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
+        ? store.maxDeliveryRadiusKm
+        : settings.storeDiscoveryRadiusKm;
     const withinRadius = store.location !== null && distanceKm <= (walkIns ? radiusKm : deliveryOnlyRadiusKm);
     if (!withinRadius && !nationwide) continue;
+    const outsideLocalRadius = store.location === null || distanceKm > effectiveDeliveryRadiusKm;
+    const hideDistance = store.location === null || distanceKm > hideDistanceThresholdKm;
 
     const dto: NearbyPartnerStoreDto = {
       id: storeIdOf(store),
@@ -1630,12 +1755,15 @@ export async function findNearbyPartnerStores(
       displayName: formatStoreDisplayName(store.name, store.branchName),
       city: store.city,
       citySlug: store.citySlug,
+      cityState: formatStoreCityState(store),
       // Delivery-only: the address prices delivery on the server and is never shown.
       area: walkIns ? store.area : "",
       formattedAddress: walkIns ? store.formattedAddress : "",
       lat: walkIns ? storeLat : null,
       lng: walkIns ? storeLng : null,
       distanceKm,
+      hideDistance,
+      outsideLocalRadius: nationwide && outsideLocalRadius,
       acceptsWalkIns: walkIns,
       isInternal: Boolean(store.isInternal),
       nationwide,
@@ -1644,10 +1772,7 @@ export async function findNearbyPartnerStores(
           ? store.interstateDeliveryFeeKobo
           : null,
       offersDelivery: true,
-      effectiveDeliveryRadiusKm:
-        typeof store.maxDeliveryRadiusKm === "number" && store.maxDeliveryRadiusKm > 0
-          ? store.maxDeliveryRadiusKm
-          : settings.storeDiscoveryRadiusKm,
+      effectiveDeliveryRadiusKm,
     };
 
     if (withinRadius) {
