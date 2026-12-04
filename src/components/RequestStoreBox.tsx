@@ -11,6 +11,9 @@ interface RequestStoreBoxProps {
   lat?: number | null;
   lng?: number | null;
   hasNearbyStores?: boolean;
+  defaultOpen?: boolean;
+  hideToggle?: boolean;
+  onClose?: () => void;
 }
 
 export function RequestStoreBox({
@@ -19,10 +22,13 @@ export function RequestStoreBox({
   lat = null,
   lng = null,
   hasNearbyStores = true,
+  defaultOpen = false,
+  hideToggle = false,
+  onClose,
 }: RequestStoreBoxProps) {
   const panelId = useId();
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen || hideToggle);
   const [selectedStore, setSelectedStore] = useState<ResolvedPlace | null>(
     null,
   );
@@ -91,37 +97,39 @@ export function RequestStoreBox({
 
   return (
     <div className={styles.wrap}>
-      <button
-        type="button"
-        className={styles.toggleBtn}
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <span className={styles.toggleLead}>
-          <svg
-            className={styles.storeIcon}
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 9l1.5-5h15L21 9" />
-            <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
-            <path d="M5 12v8h14v-8" />
-            <path d="M10 20v-5h4v5" />
-          </svg>
-          <span>{toggleLabel}</span>
-        </span>
-        <span className={styles.toggleChevron}>{open ? "Hide" : "Request"}</span>
-      </button>
+      {!hideToggle && (
+        <button
+          type="button"
+          className={styles.toggleBtn}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          <span className={styles.toggleLead}>
+            <svg
+              className={styles.storeIcon}
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 9l1.5-5h15L21 9" />
+              <path d="M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0" />
+              <path d="M5 12v8h14v-8" />
+              <path d="M10 20v-5h4v5" />
+            </svg>
+            <span>{toggleLabel}</span>
+          </span>
+          <span className={styles.toggleChevron}>{open ? "Hide" : "Request"}</span>
+        </button>
+      )}
 
-      {open && (
+      {(open || hideToggle) && (
         <div
           id={panelId}
           className={styles.box}
@@ -168,7 +176,10 @@ export function RequestStoreBox({
               type="button"
               className={styles.cancelBtn}
               disabled={busy}
-              onClick={() => setOpen(false)}
+              onClick={() => {
+                if (onClose) onClose();
+                else setOpen(false);
+              }}
             >
               Close
             </button>

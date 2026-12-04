@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { PublicFooter } from "@/components/PublicPageShell";
+import { RequestStoreModalTrigger } from "@/components/RequestStoreModalTrigger";
 import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { getDb } from "@/lib/db/client";
@@ -653,9 +654,7 @@ export default async function HomePage() {
           )}
           <p className={styles.waitlistLine}>
             Want your favourite beauty store on Gumdrup?{" "}
-            <Link href="/my-list" className={styles.inlineLink}>
-              Request a beauty store →
-            </Link>
+            <RequestStoreModalTrigger className={styles.inlineLink} />
           </p>
         </div>
       </section>
