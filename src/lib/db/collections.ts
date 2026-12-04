@@ -349,6 +349,17 @@ export interface StoreSetupReminderState {
   secondSentAt: Date | null;
 }
 
+/** Recorded electronic acceptance of the Gumdrup Partner Store Merchant Agreement. */
+export interface MerchantAgreementAcceptance {
+  version: string;
+  acceptedAt: Date;
+  acceptedByEmail: string;
+  signatoryName: string;
+  signatoryRole: string;
+  acceptedIp?: string | null;
+  userAgent?: string | null;
+}
+
 export interface PartnerStoreDocument {
   _id?: ObjectId;
   slug: string;
@@ -416,6 +427,8 @@ export interface PartnerStoreDocument {
   shopPageHiddenByEmail?: string | null;
   /** When the store confirmed it can handle deliveries. Required before activation. */
   deliveryConfirmedAt?: Date | null;
+  /** Recorded acceptance of the Gumdrup Partner Store Merchant Agreement. Required before setup completion & activation. */
+  merchantAgreement?: MerchantAgreementAcceptance | null;
   /** Africa/Lagos date (YYYY-MM-DD) the daily Purchases digest was last claimed for. */
   purchasesDigestSentOn?: string | null;
   status: PartnerStoreStatus;

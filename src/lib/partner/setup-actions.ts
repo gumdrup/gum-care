@@ -1,9 +1,16 @@
 import { z } from "zod";
 import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collections";
+import {
+  buildMerchantAgreementPayload,
+  MERCHANT_AGREEMENT_VERSION,
+  type MerchantAgreementPayload,
+} from "@/lib/legal/merchant-agreement";
 import { getPaymentProvider, type BankOption } from "@/lib/payments";
 import {
+  acceptMerchantAgreement,
   completeStoreSetup,
   confirmStoreDeliveries,
+  hasAcceptedCurrentMerchantAgreement,
   previewBankAccount,
   setStoreInterstateDeliveryFee,
   setStoreWalkIns,
@@ -31,6 +38,7 @@ export const setupActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("set_walk_ins"), acceptsWalkIns: z.boolean() }),
   z.object({ action: z.literal("confirm_deliveries") }),
   z.object({ action: z.literal("set_interstate_fee"), interstateDeliveryFeeKobo: z.number().int() }),
+  z.object({ action: z.literal("accept_merchant_agreement"), merchantAgreement: z.unknown() }),
 ]);
 
 export type SetupAction = z.infer<typeof setupActionSchema>;
@@ -64,6 +72,20 @@ export interface SetupView {
   nationwide: boolean;
   /** Store's configured flat inter-state delivery fee in kobo (when nationwide is enabled). */
   interstateDeliveryFeeKobo: number | null;
+  /** True for Gumdrup internal stores. */
+  isInternal: boolean;
+  /** Canonical Merchant Agreement document + this store's acceptance status. */
+  merchantAgreement: MerchantAgreementPayload & {
+    accepted: {
+      version: string;
+      acceptedAt: string;
+      acceptedByEmail: string;
+      signatoryName: string;
+      signatoryRole: string;
+      acceptedCurrent: boolean;
+    } | null;
+    needsAcceptance: boolean;
+  };
 }
 
 export async function buildSetupView(store: PartnerStoreDocument): Promise<SetupView> {
@@ -101,6 +123,21 @@ export async function buildSetupView(store: PartnerStoreDocument): Promise<Setup
       typeof store.interstateDeliveryFeeKobo === "number" && store.interstateDeliveryFeeKobo > 0
         ? store.interstateDeliveryFeeKobo
         : null,
+    isInternal: Boolean(store.isInternal),
+    merchantAgreement: {
+      ...buildMerchantAgreementPayload(process.env.NEXT_PUBLIC_APP_URL || "https://www.gumdrup.com"),
+      accepted: store.merchantAgreement
+        ? {
+            version: store.merchantAgreement.version,
+            acceptedAt: store.merchantAgreement.acceptedAt.toISOString(),
+            acceptedByEmail: store.merchantAgreement.acceptedByEmail,
+            signatoryName: store.merchantAgreement.signatoryName,
+            signatoryRole: store.merchantAgreement.signatoryRole,
+            acceptedCurrent: store.merchantAgreement.version === MERCHANT_AGREEMENT_VERSION,
+          }
+        : null,
+      needsAcceptance: !hasAcceptedCurrentMerchantAgreement(store),
+    },
   };
 }
 
@@ -121,7 +158,8 @@ export type SetupActionResult =
         | "update_address"
         | "set_walk_ins"
         | "confirm_deliveries"
-        | "set_interstate_fee";
+        | "set_interstate_fee"
+        | "accept_merchant_agreement";
       message: string;
     };
 
@@ -129,14 +167,18 @@ export type SetupActionResult =
 export async function runSetupAction(
   rawInput: unknown,
   storeId: string,
-  actor: { email: string; isRoot: boolean },
+  actor: { email: string; isRoot: boolean; ip?: string | null; userAgent?: string | null },
 ): Promise<SetupActionResult> {
   const input = setupActionSchema.parse(rawInput);
   switch (input.action) {
     case "preview_bank":
       return { action: input.action, accountName: (await previewBankAccount(input.bank)).accountName };
     case "complete_setup":
-      await completeStoreSetup(storeId, input.setup, actor.email);
+      await completeStoreSetup(storeId, input.setup, {
+        email: actor.email,
+        ip: actor.ip,
+        userAgent: actor.userAgent,
+      });
       return { action: input.action, message: "Thanks. Gumdrup will review and activate your store shortly." };
     case "request_bank_change":
       await requestBankChange(storeId, input.bank, actor.email);
@@ -175,5 +217,12 @@ export async function runSetupAction(
         { email: actor.email, asRoot: actor.isRoot },
       );
       return { action: input.action, message: "Flat inter-state delivery rate updated." };
+    case "accept_merchant_agreement":
+      await acceptMerchantAgreement(storeId, input.merchantAgreement, {
+        email: actor.email,
+        ip: actor.ip,
+        userAgent: actor.userAgent,
+      });
+      return { action: input.action, message: "Merchant Agreement signed and recorded." };
   }
 }

@@ -67,6 +67,9 @@ export function PublicFooter({
           <Link href="/refund-policy" className={styles.footerLink}>
             Refund policy
           </Link>
+          <Link href="/merchant-agreement" className={styles.footerLink}>
+            Merchant agreement
+          </Link>
         </div>
 
         <div className={styles.footerCol}>
@@ -88,7 +91,7 @@ export function PublicFooter({
             rel="noopener noreferrer"
             className={styles.footerLink}
           >
-            TikTok (@gumdrupcare)
+            TikTok (@gumdrup)
           </a>
           {showThemeToggle && (
             <div style={{ marginTop: "6px" }}>

@@ -43,7 +43,17 @@ export async function POST(request: Request): Promise<NextResponse> {
     const storeId = typeof body?.storeId === "string" ? body.storeId.trim() : "";
     if (!storeId) return NextResponse.json({ error: "Pick a store." }, { status: 400 });
     const { actor } = await requirePartnerStoreSetupAccess(storeId);
-    const result = await runSetupAction(body, storeId, { email: actor.email, isRoot: actor.role === "root" });
+    const ip =
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      request.headers.get("x-real-ip")?.trim() ||
+      null;
+    const userAgent = request.headers.get("user-agent")?.trim().slice(0, 300) || null;
+    const result = await runSetupAction(body, storeId, {
+      email: actor.email,
+      isRoot: actor.role === "root",
+      ip,
+      userAgent,
+    });
     // Re-read: the action may have changed status, bank or address.
     const { store } = await requirePartnerStoreSetupAccess(storeId);
     if (
@@ -51,7 +61,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       result.action === "request_bank_change" ||
       result.action === "update_address" ||
       result.action === "set_walk_ins" ||
-      result.action === "confirm_deliveries"
+      result.action === "confirm_deliveries" ||
+      result.action === "set_interstate_fee" ||
+      result.action === "accept_merchant_agreement"
     ) {
       await publishStoreChanged(storeId, store.status, result.action);
     }

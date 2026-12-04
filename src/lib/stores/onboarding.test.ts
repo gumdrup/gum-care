@@ -4,12 +4,15 @@ import type { StoreSetupEmailPayload } from "@/lib/notifications/channel";
 import { createFakePaymentProvider } from "@/lib/payments/fake";
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import type { SettingsStore } from "@/lib/settings/service";
+import { MERCHANT_AGREEMENT_VERSION } from "@/lib/legal/merchant-agreement";
 import { createInMemoryPartnerStoreRepository } from "./in-memory";
 import {
+  acceptMerchantAgreement,
   activateStore,
   approveBankChange,
   businessNamesMatch,
   completeStoreSetup,
+  hasAcceptedCurrentMerchantAgreement,
   sendStoreWhatsAppCode,
   verifyStoreWhatsAppCode,
   findNearbyPartnerStores,
@@ -87,6 +90,12 @@ const setupInput = (accountNumber = "0123456789") => ({
   confirmedAccountName: true as const,
   confirmedDeliveries: true as const,
   acceptsWalkIns: true,
+  merchantAgreement: {
+    accepted: true as const,
+    version: MERCHANT_AGREEMENT_VERSION,
+    signatoryName: "Chidinma Okafor",
+    signatoryRole: "Managing Director",
+  },
 });
 
 /** Store setup now requires the WhatsApp number to be confirmed by code first, as for users. */
@@ -458,5 +467,104 @@ describe("moving a store to the current payment provider", () => {
     const t = setup();
     const invited = await inviteStore({ name: "New Store", email: "n@x.example" }, "admin@gumdrup.com", t.deps);
     await expect(recreateStoreSubaccount(invited.id, "root@gumdrup.com", t.deps)).rejects.toMatchObject({ code: "NOT_ACTIVE" });
+  });
+});
+
+describe("merchant agreement acceptance", () => {
+  it("requires valid Merchant Agreement acceptance during store setup and records full audit trail", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await sendStoreWhatsAppCode(invited.id, "+2348011112222", t.deps);
+    await verifyStoreWhatsAppCode(invited.id, "123456", t.deps);
+
+    // Missing agreement is rejected
+    const { merchantAgreement: _omit, ...withoutAgreement } = setupInput();
+    void _omit;
+    await expect(completeStoreSetup(invited.id, withoutAgreement, "owner@hmedix.example", t.deps)).rejects.toThrow();
+
+    // Outdated version is rejected
+    await expect(
+      completeStoreSetup(
+        invited.id,
+        {
+          ...setupInput(),
+          merchantAgreement: { ...setupInput().merchantAgreement, version: "2020-01-01-old" },
+        },
+        "owner@hmedix.example",
+        t.deps,
+      ),
+    ).rejects.toThrow();
+
+    // Missing signatory name is rejected
+    await expect(
+      completeStoreSetup(
+        invited.id,
+        {
+          ...setupInput(),
+          merchantAgreement: { ...setupInput().merchantAgreement, signatoryName: " " },
+        },
+        "owner@hmedix.example",
+        t.deps,
+      ),
+    ).rejects.toThrow();
+
+    // Valid signature succeeds and logs IP + user-agent + audit entry
+    const pending = await completeStoreSetup(
+      invited.id,
+      setupInput(),
+      { email: "owner@hmedix.example", ip: "102.89.1.42", userAgent: "Mozilla/5.0 TestBrowser" },
+      t.deps,
+    );
+    expect(pending.merchantAgreement).toMatchObject({
+      version: MERCHANT_AGREEMENT_VERSION,
+      signatoryName: "Chidinma Okafor",
+      signatoryRole: "Managing Director",
+      acceptedByEmail: "owner@hmedix.example",
+      acceptedCurrent: true,
+    });
+    expect(t.repo.stores[0]!.merchantAgreement?.acceptedIp).toBe("102.89.1.42");
+    expect(t.repo.stores[0]!.merchantAgreement?.userAgent).toBe("Mozilla/5.0 TestBrowser");
+    const agreementAudit = t.audit.entries.find((e) => e.action === "store.merchant_agreement_accepted");
+    expect(agreementAudit?.details).toMatchObject({
+      version: MERCHANT_AGREEMENT_VERSION,
+      signatoryName: "Chidinma Okafor",
+      signatoryRole: "Managing Director",
+      ip: "102.89.1.42",
+      during: "setup",
+    });
+  });
+
+  it("blocks activation when agreement is missing and allows pre-existing pending or active stores to sign", async () => {
+    const t = setup({ "0123456789": "H-MEDIX PHARMACY LTD" });
+    const invited = await inviteStore({ name: "H-Medix Pharmacy", email: "owner@hmedix.example" }, "admin@gumdrup.com", t.deps);
+    await setupWithVerifiedWhatsApp(invited.id, setupInput(), "owner@hmedix.example", t.deps);
+
+    // Simulate a legacy pending_activation store submitted before Merchant Agreement existed
+    await t.repo.update(invited.id, { merchantAgreement: null });
+    expect(hasAcceptedCurrentMerchantAgreement(t.repo.stores[0]!)).toBe(false);
+
+    await expect(activateStore(invited.id, {}, "root@gumdrup.com", t.deps)).rejects.toMatchObject({
+      status: 409,
+      code: "MERCHANT_AGREEMENT_REQUIRED",
+    });
+
+    // Store manager signs the agreement
+    const signed = await acceptMerchantAgreement(
+      invited.id,
+      {
+        accepted: true,
+        version: MERCHANT_AGREEMENT_VERSION,
+        signatoryName: "Amina Bello",
+        signatoryRole: "Owner",
+      },
+      { email: "owner@hmedix.example", ip: "197.210.0.10" },
+      t.deps,
+    );
+    expect(signed.merchantAgreement?.acceptedCurrent).toBe(true);
+    expect(hasAcceptedCurrentMerchantAgreement(t.repo.stores[0]!)).toBe(true);
+
+    // Activation now succeeds
+    const { activated } = await activateStore(invited.id, {}, "root@gumdrup.com", t.deps);
+    expect(activated).toBe(true);
   });
 });

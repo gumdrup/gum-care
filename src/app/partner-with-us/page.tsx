@@ -159,6 +159,10 @@ export default async function PartnerWithUsPage() {
               >
                 store.gumdrup.com
               </Link>
+              . Review our{" "}
+              <Link href="/merchant-agreement" className={styles.inlineLink}>
+                Merchant Agreement
+              </Link>
               .
             </span>
           </div>

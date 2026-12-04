@@ -39,7 +39,7 @@ export default async function TermsPage() {
             operated by <strong>Heracules Design &amp; Tech Ltd</strong>,
             registered in the Federal Republic of Nigeria with its office at{" "}
             <strong>
-              8 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa, Abuja,
+              10 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa, Abuja,
               Nigeria
             </strong>{" "}
             (&ldquo;we&rdquo;, &ldquo;us&rdquo;, or &ldquo;Gumdrup&rdquo;).
@@ -60,7 +60,9 @@ export default async function TermsPage() {
         </section>
 
         <section className={styles.proseSection}>
-          <h2 className={styles.sectionHeading}>2. Eligibility &amp; accounts</h2>
+          <h2 className={styles.sectionHeading}>
+            2. Eligibility &amp; accounts
+          </h2>
           <ul className={styles.proseList}>
             <li>
               You must be at least 18 years old (or have legal guardian consent
@@ -103,18 +105,20 @@ export default async function TermsPage() {
             </li>
             <li>
               <strong>Automatic rollover &amp; dormancy protection:</strong>{" "}
-              Unused Care Credits do not expire at the end of a restock window—they
-              roll over automatically into the recipient&apos;s next restock at
-              the same Partner Store. To protect friends from contributing to an
-              inactive basket, if a recipient has unredeemed Care Credits across
-              two or more consecutive funded cycles and has been inactive for at
-              least 60 days, Gumdrup sends advance notice and then automatically
-              pauses her public gifting link and friend reminders. Her credits
-              remain intact, and she can resume her basket in one tap whenever
-              she returns.
+              Unused Care Credits do not expire at the end of a restock
+              window—they roll over automatically into the recipient&apos;s next
+              restock at the same Partner Store. To protect friends from
+              contributing to an inactive basket, if a recipient has unredeemed
+              Care Credits across two or more consecutive funded cycles and has
+              been inactive for at least 60 days, Gumdrup sends advance notice
+              and then automatically pauses her public gifting link and friend
+              reminders. Her credits remain intact, and she can resume her
+              basket in one tap whenever she returns.
             </li>
             <li>
-              <strong>Account recovery, next-of-kin &amp; long-term dormancy:</strong>{" "}
+              <strong>
+                Account recovery, next-of-kin &amp; long-term dormancy:
+              </strong>{" "}
               If a recipient loses access to her login email, she can sign in
               using her verified WhatsApp number or contact Gumdrup support at{" "}
               <a href="mailto:hello@gumdrup.com" className={styles.inlineLink}>
@@ -170,7 +174,10 @@ export default async function TermsPage() {
             <strong>
               {settings.serviceFeePercent}% service charge (minimum{" "}
               {formatKobo(settings.serviceFeeMinKobo)}
-              {settings.serviceFeeMaxKobo > 0 ? `, maximum ${formatKobo(settings.serviceFeeMaxKobo)} before VAT` : ""})
+              {settings.serviceFeeMaxKobo > 0
+                ? `, maximum ${formatKobo(settings.serviceFeeMaxKobo)} before VAT`
+                : ""}
+              )
             </strong>{" "}
             displayed clearly before payment.
           </p>

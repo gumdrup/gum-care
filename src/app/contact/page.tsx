@@ -23,7 +23,10 @@ export default function ContactPage() {
       wide
     >
       <div className={styles.splitGrid}>
-        <section className={styles.surfaceCard} aria-labelledby="contact-form-heading">
+        <section
+          className={styles.surfaceCard}
+          aria-labelledby="contact-form-heading"
+        >
           <div>
             <h2 id="contact-form-heading" className={styles.sectionHeading}>
               Send us a message
@@ -69,7 +72,7 @@ export default function ContactPage() {
                 Heracules Design &amp; Tech Ltd
               </span>
               <span className={styles.proseMuted}>
-                8 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa,
+                10 Oba Adeyemi Street, Works and Housing Estate, Gwarimpa,
                 Abuja, Nigeria
               </span>
             </div>

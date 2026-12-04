@@ -8,6 +8,7 @@ import type { PartnerStoreDocument, PartnerStoreStatus } from "@/lib/db/collecti
 import {
   createMongoPartnerStoreRepository,
   formatStoreDisplayName,
+  hasAcceptedCurrentMerchantAgreement,
   storeAcceptsWalkIns,
   type PartnerStoreRepository,
 } from "@/lib/stores/service";
@@ -31,6 +32,10 @@ export interface AuthorizedPartnerStore {
   acceptsWalkIns: boolean;
   /** Whether the store has confirmed it can handle deliveries. */
   deliveryConfirmed: boolean;
+  /** True for Gumdrup internal stores. */
+  isInternal: boolean;
+  /** True when the store has accepted the current Merchant Agreement (or is internal). */
+  merchantAgreementAccepted: boolean;
 }
 
 export interface PartnerStaffContext {
@@ -71,6 +76,8 @@ function serializeAuthorizedStore(
     status: doc.status,
     acceptsWalkIns: storeAcceptsWalkIns(doc),
     deliveryConfirmed: Boolean(doc.deliveryConfirmedAt),
+    isInternal: Boolean(doc.isInternal),
+    merchantAgreementAccepted: hasAcceptedCurrentMerchantAgreement(doc),
   };
 }
 

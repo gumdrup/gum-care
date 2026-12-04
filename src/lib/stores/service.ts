@@ -10,12 +10,14 @@ import { decryptBankDetails, encryptBankDetails } from "@/lib/crypto/field-encry
 import { getDb } from "@/lib/db/client";
 import {
   getCollections,
+  type MerchantAgreementAcceptance,
   type PartnerStoreDocument,
   type PartnerStoreStatus,
   type StoreRequestDocument,
   type StoreRequestStatus,
   type SubaccountStatus,
 } from "@/lib/db/collections";
+import { MERCHANT_AGREEMENT_VERSION } from "@/lib/legal/merchant-agreement";
 import { haversineDistanceKm, slugifyLocationCity } from "@/lib/location/places";
 import type { NotificationChannel } from "@/lib/notifications/channel";
 import type { WhatsAppSender } from "@/lib/notifications/whatsapp";
@@ -243,6 +245,15 @@ export interface PartnerStoreAdminDto {
   acceptsWalkIns: boolean;
   /** When the store confirmed it handles deliveries (required before activation). */
   deliveryConfirmedAt: string | null;
+  /** Latest Merchant Agreement acceptance (null if not yet accepted). */
+  merchantAgreement: {
+    version: string;
+    acceptedAt: string;
+    acceptedByEmail: string;
+    signatoryName: string;
+    signatoryRole: string;
+    acceptedCurrent: boolean;
+  } | null;
   active: boolean;
 }
 
@@ -373,8 +384,26 @@ function serializeStoreAdmin(
         : null,
     acceptsWalkIns: storeAcceptsWalkIns(doc),
     deliveryConfirmedAt: doc.deliveryConfirmedAt ? doc.deliveryConfirmedAt.toISOString() : null,
+    merchantAgreement: doc.merchantAgreement
+      ? {
+          version: doc.merchantAgreement.version,
+          acceptedAt: doc.merchantAgreement.acceptedAt.toISOString(),
+          acceptedByEmail: doc.merchantAgreement.acceptedByEmail,
+          signatoryName: doc.merchantAgreement.signatoryName,
+          signatoryRole: doc.merchantAgreement.signatoryRole,
+          acceptedCurrent: doc.merchantAgreement.version === MERCHANT_AGREEMENT_VERSION,
+        }
+      : null,
     active: doc.active,
   };
+}
+
+/** True when a store has accepted the current Merchant Agreement version (internal stores are exempt). */
+export function hasAcceptedCurrentMerchantAgreement(
+  doc: Pick<PartnerStoreDocument, "isInternal" | "merchantAgreement">,
+): boolean {
+  if (doc.isInternal) return true;
+  return doc.merchantAgreement?.version === MERCHANT_AGREEMENT_VERSION;
 }
 
 // ---------------------------------------------------------------------------
@@ -954,6 +983,47 @@ const nigerianPhone = (which: string) =>
       return checked.e164;
     });
 
+export const merchantAgreementAcceptanceSchema = z.object({
+  accepted: z.literal(true, {
+    errorMap: () => ({ message: "You must accept the Gumdrup Merchant Agreement before continuing." }),
+  }),
+  version: z
+    .string()
+    .trim()
+    .refine((v) => v === MERCHANT_AGREEMENT_VERSION, {
+      message: "The Merchant Agreement has been updated. Refresh this page to review and accept the latest version.",
+    }),
+  signatoryName: z
+    .string()
+    .trim()
+    .min(2, "Enter the authorised signatory's full name.")
+    .max(120, "Signatory name is too long."),
+  signatoryRole: z
+    .string()
+    .trim()
+    .min(2, "Enter the signatory's role or title (e.g. Owner, Store Manager).")
+    .max(80, "Signatory role is too long."),
+});
+
+export type MerchantAgreementActor =
+  | string
+  | { email: string; ip?: string | null; userAgent?: string | null };
+
+function normalizeAgreementActor(actor: MerchantAgreementActor): {
+  email: string;
+  ip: string | null;
+  userAgent: string | null;
+} {
+  if (typeof actor === "string") {
+    return { email: actor.trim().toLowerCase(), ip: null, userAgent: null };
+  }
+  return {
+    email: actor.email.trim().toLowerCase(),
+    ip: actor.ip?.trim().slice(0, 100) || null,
+    userAgent: actor.userAgent?.trim().slice(0, 300) || null,
+  };
+}
+
 export const completeStoreSetupSchema = z.object({
   address: storeAddressSchema,
   phone: nigerianPhone("Store phone"),
@@ -969,6 +1039,8 @@ export const completeStoreSetupSchema = z.object({
   confirmedDeliveries: z.literal(true, {
     errorMap: () => ({ message: "Confirm that your store can handle deliveries. Every Gumdrup store delivers." }),
   }),
+  /** Signed Merchant Agreement acceptance (required before setup can be completed). */
+  merchantAgreement: merchantAgreementAcceptanceSchema,
 });
 
 function addressPatch(address: z.infer<typeof storeAddressSchema>): Partial<PartnerStoreDocument> {
@@ -1028,10 +1100,11 @@ async function resolveAndEncrypt(
 export async function completeStoreSetup(
   storeId: string,
   rawInput: unknown,
-  actorEmail: string,
+  actor: MerchantAgreementActor,
   deps: PartnerStoreServiceDeps = {},
 ): Promise<PartnerStoreAdminDto> {
   const parsed = completeStoreSetupSchema.parse(rawInput);
+  const { email: actorEmail, ip, userAgent } = normalizeAgreementActor(actor);
   const repo = repoOf(deps);
   const existing = await requireStore(repo, storeId);
   if (existing.status !== "invited" && existing.status !== "pending_activation") {
@@ -1051,6 +1124,15 @@ export async function completeStoreSetup(
   }
   const now = clock(deps);
   const bank = await resolveAndEncrypt(parsed.bank, existing.name, deps);
+  const agreementRecord: MerchantAgreementAcceptance = {
+    version: parsed.merchantAgreement.version,
+    acceptedAt: now,
+    acceptedByEmail: actorEmail,
+    signatoryName: parsed.merchantAgreement.signatoryName,
+    signatoryRole: parsed.merchantAgreement.signatoryRole,
+    acceptedIp: ip,
+    userAgent,
+  };
 
   const updated = await repo.update(storeId, {
     ...addressPatch(parsed.address),
@@ -1058,6 +1140,7 @@ export async function completeStoreSetup(
     whatsappPhone: parsed.whatsappPhone,
     acceptsWalkIns: parsed.acceptsWalkIns,
     deliveryConfirmedAt: existing.deliveryConfirmedAt ?? now,
+    merchantAgreement: agreementRecord,
     bankDetailsEncrypted: bank.encrypted.ciphertext,
     bankCode: parsed.bank.bankCode,
     bankName: bank.encrypted.bankName,
@@ -1085,6 +1168,21 @@ export async function completeStoreSetup(
       resolvedAccountName: bank.accountName,
       nameMatch: bank.nameMatch,
       acceptsWalkIns: parsed.acceptsWalkIns,
+      merchantAgreementVersion: agreementRecord.version,
+    },
+    createdAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.merchant_agreement_accepted",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: {
+      version: agreementRecord.version,
+      signatoryName: agreementRecord.signatoryName,
+      signatoryRole: agreementRecord.signatoryRole,
+      ip,
+      during: "setup",
     },
     createdAt: now,
   });
@@ -1108,6 +1206,55 @@ export async function completeStoreSetup(
     });
   }
 
+  return toAdminDto(updated ?? existing, deps);
+}
+
+/**
+ * Records electronic acceptance of the current Gumdrup Merchant Agreement for an
+ * existing active or pending store (e.g. stores onboarded before the agreement was
+ * introduced, or when a new version is published).
+ */
+export async function acceptMerchantAgreement(
+  storeId: string,
+  rawInput: unknown,
+  actor: MerchantAgreementActor,
+  deps: PartnerStoreServiceDeps = {},
+): Promise<PartnerStoreAdminDto> {
+  const parsed = merchantAgreementAcceptanceSchema.parse(rawInput);
+  const { email: actorEmail, ip, userAgent } = normalizeAgreementActor(actor);
+  const repo = repoOf(deps);
+  const existing = await requireStore(repo, storeId);
+  if (existing.status === "disabled") {
+    throw new StoreServiceError(409, "STORE_DISABLED", "This store is disabled.");
+  }
+  const now = clock(deps);
+  const agreementRecord: MerchantAgreementAcceptance = {
+    version: parsed.version,
+    acceptedAt: now,
+    acceptedByEmail: actorEmail,
+    signatoryName: parsed.signatoryName,
+    signatoryRole: parsed.signatoryRole,
+    acceptedIp: ip,
+    userAgent,
+  };
+  const updated = await repo.update(storeId, {
+    merchantAgreement: agreementRecord,
+    updatedAt: now,
+  });
+  await writeAuditLog(auditOf(deps), {
+    action: "store.merchant_agreement_accepted",
+    entityType: "store",
+    entityId: storeId,
+    actorEmail,
+    details: {
+      version: agreementRecord.version,
+      signatoryName: agreementRecord.signatoryName,
+      signatoryRole: agreementRecord.signatoryRole,
+      ip,
+      previousVersion: existing.merchantAgreement?.version ?? null,
+    },
+    createdAt: now,
+  });
   return toAdminDto(updated ?? existing, deps);
 }
 
@@ -1320,6 +1467,13 @@ export async function activateStore(
       409,
       "DELIVERY_NOT_CONFIRMED",
       "This store has not confirmed it can handle deliveries. It confirms this in its setup.",
+    );
+  }
+  if (!hasAcceptedCurrentMerchantAgreement(existing)) {
+    throw new StoreServiceError(
+      409,
+      "MERCHANT_AGREEMENT_REQUIRED",
+      "This store has not accepted the current Gumdrup Merchant Agreement yet. It accepts this in its setup.",
     );
   }
 
