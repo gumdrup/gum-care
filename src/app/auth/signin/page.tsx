@@ -5,8 +5,9 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { originPolicyFromEnv, safeCallbackUrl } from "@/lib/security/origins";
 import { SignInForm } from "./SignInForm";
+import { WaitlistForm } from "./WaitlistForm";
 import styles from "./signin.module.css";
-import { getControlAppUrl } from "@/lib/env";
+import { getControlAppUrl, isWaitlistMode } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,8 @@ export default async function SignInPage({
       callbackUrl === "/" && actor.role !== "user" ? getControlAppUrl() : callbackUrl,
     );
   }
+
+  const waitlistMode = isWaitlistMode();
 
   return (
     <main className={styles.splitPage}>
@@ -102,23 +105,50 @@ export default async function SignInPage({
             </div>
 
             <div className={styles.headingBlock}>
-              <span className={styles.microLabel}>Welcome back</span>
+              <span className={styles.microLabel}>
+                {waitlistMode ? "Early access" : "Welcome back"}
+              </span>
               <h1 id="signin-heading" className={styles.title}>
-                Sign in to <em>Gumdrup</em>
+                {waitlistMode ? (
+                  <>
+                    Join the <em>Gumdrup</em> waitlist
+                  </>
+                ) : (
+                  <>
+                    Sign in to <em>Gumdrup</em>
+                  </>
+                )}
               </h1>
               <p className={styles.subtitle}>
-                Continue with Google, or get a 6-digit code sent to your email.
+                {waitlistMode
+                  ? "We're onboarding partner beauty stores right now. Leave your details and we'll let you in first."
+                  : "Continue with Google, or get a 6-digit code sent to your email."}
               </p>
             </div>
           </header>
 
-          <SignInForm callbackUrl={callbackUrl} initialError={errorParam} />
+          {waitlistMode ? (
+            <WaitlistForm />
+          ) : (
+            <SignInForm callbackUrl={callbackUrl} initialError={errorParam} />
+          )}
 
           <footer className={styles.footerPrompt}>
-            <span>New to Gumdrup?</span>{" "}
-            <Link href="/my-list" className={styles.inlineLink}>
-              Create my list →
-            </Link>
+            {waitlistMode ? (
+              <>
+                <span>Own a beauty store?</span>{" "}
+                <Link href="/partner-with-us" className={styles.inlineLink}>
+                  Partner with us →
+                </Link>
+              </>
+            ) : (
+              <>
+                <span>New to Gumdrup?</span>{" "}
+                <Link href="/my-list" className={styles.inlineLink}>
+                  Create my list →
+                </Link>
+              </>
+            )}
           </footer>
         </div>
       </section>

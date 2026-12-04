@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
+import { isWaitlistMode } from "@/lib/env";
 import { listCatalogueForCity } from "@/lib/catalogue/service";
 import { listOpenCities } from "@/lib/location/cities";
 import { getOwnerProfileSummary } from "@/lib/profile/service";
@@ -56,6 +57,9 @@ export default async function MyListPage({
   ]);
 
   if (!actor) {
+    if (isWaitlistMode()) {
+      redirect("/auth/signin");
+    }
     const openCities = await listOpenCities();
     const serializedOpenCities = openCities.map((c) => ({
       name: c.name,

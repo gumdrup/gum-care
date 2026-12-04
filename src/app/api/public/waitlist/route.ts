@@ -4,6 +4,7 @@ import { emailSchema } from "@/lib/auth/email-code";
 import { joinCityWaitlist } from "@/lib/location/cities";
 
 const waitlistBodySchema = z.object({
+  name: z.string().trim().max(100, "Name is too long.").optional(),
   email: emailSchema,
   countryName: z.string().trim().max(60).optional(),
   city: z.string().trim().min(2, "Enter your city.").max(60, "City name is too long."),
@@ -12,8 +13,9 @@ const waitlistBodySchema = z.object({
 export async function POST(request: Request): Promise<NextResponse> {
   try {
     const body: unknown = await request.json();
-    const { email, city, countryName } = waitlistBodySchema.parse(body);
+    const { name, email, city, countryName } = waitlistBodySchema.parse(body);
     const saved = await joinCityWaitlist({
+      ...(name ? { name } : {}),
       email,
       city,
       countryName,

@@ -108,6 +108,7 @@ export interface CityStore {
     now: Date,
   ): Promise<void>;
   insertWaitlist(entry: {
+    name?: string;
     email: string;
     emailNormalized: string;
     countryName?: string;
@@ -159,13 +160,15 @@ function createMongoCityStore(): CityStore {
     async insertWaitlist(entry) {
       const db = await getDb();
       const { cityWaitlist } = getCollections(db);
+      const { name, ...rest } = entry;
       await cityWaitlist.updateOne(
         {
           emailNormalized: entry.emailNormalized,
           cityNormalized: entry.cityNormalized,
         },
         {
-          $setOnInsert: entry,
+          ...(name ? { $set: { name } } : {}),
+          $setOnInsert: rest,
         },
         { upsert: true },
       );
@@ -256,13 +259,15 @@ export async function findOpenCity(
 
 export async function joinCityWaitlist(
   params: {
+    name?: string;
     email: string;
     city: string;
     countryName?: string;
     userId?: string | null;
   },
   deps: CityServiceDeps = {},
-): Promise<{ email: string; city: string; countryName?: string }> {
+): Promise<{ name?: string; email: string; city: string; countryName?: string }> {
+  const name = params.name?.trim();
   const email = params.email.trim();
   const city = params.city.trim();
   const countryName = params.countryName?.trim();
@@ -270,6 +275,7 @@ export async function joinCityWaitlist(
   const now = (deps.now ?? (() => new Date()))();
 
   await store.insertWaitlist({
+    ...(name ? { name } : {}),
     email,
     emailNormalized: email.toLowerCase(),
     ...(countryName ? { countryName } : {}),
@@ -279,5 +285,5 @@ export async function joinCityWaitlist(
     createdAt: now,
   });
 
-  return { email, city, ...(countryName ? { countryName } : {}) };
+  return { ...(name ? { name } : {}), email, city, ...(countryName ? { countryName } : {}) };
 }

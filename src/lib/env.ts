@@ -87,3 +87,12 @@ export function getStoreAppUrl(): string {
 export function getControlAppUrl(): string {
   return appUrlFromEnv(process.env.CONTROL_APP_URL, "https://control.gumdrup.com");
 }
+
+/**
+ * When `WAITLIST_MODE=true`, `/auth/signin` on the web app switches to a Join Waitlist
+ * screen and the homepage hero shows "I own a beauty store" alongside "Build my basket".
+ * Store Portal and Control login screens remain unaffected.
+ */
+export function isWaitlistMode(raw: string | undefined = process.env.WAITLIST_MODE): boolean {
+  return raw?.trim().toLowerCase() === "true";
+}

@@ -241,6 +241,7 @@ export interface UsernameRedirectDocument {
 
 export interface CityWaitlistDocument {
   _id?: ObjectId;
+  name?: string;
   email: string;
   emailNormalized: string;
   countryName?: string;

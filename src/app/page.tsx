@@ -6,7 +6,7 @@ import { signOut } from "@/lib/auth/config";
 import { getAuthenticatedActor } from "@/lib/auth/guard";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
-import { getControlAppUrl, getStoreAppUrl } from "@/lib/env";
+import { getControlAppUrl, getStoreAppUrl, isWaitlistMode } from "@/lib/env";
 
 import { DEFAULT_SETTINGS, type AppSettings } from "@/lib/settings/schema";
 import { getSettings } from "@/lib/settings/service";
@@ -147,6 +147,7 @@ export default async function HomePage() {
   ]);
   const { partnerCities } = showcase;
   const landingFaqs = buildLandingFaqs(settings);
+  const waitlistMode = isWaitlistMode();
 
   const isAdmin = actor?.role === "root" || actor?.role === "location_admin";
   const actorEmailNorm = actor?.email.trim().toLowerCase() ?? "";
@@ -230,9 +231,12 @@ export default async function HomePage() {
             ) : (
               <>
                 <Link href="/auth/signin" className={styles.navLink}>
-                  Sign in
+                  {waitlistMode ? "Join waitlist" : "Sign in"}
                 </Link>
-                <Link href="/my-list" className={styles.navLinkEmphasis}>
+                <Link
+                  href={waitlistMode ? "/auth/signin" : "/my-list"}
+                  className={styles.navLinkEmphasis}
+                >
                   Build basket
                 </Link>
               </>
@@ -254,12 +258,18 @@ export default async function HomePage() {
               in store with your Care Pass or have it delivered.
             </p>
             <div className={styles.heroActions}>
-              <Link href="/my-list" className={styles.heroButton}>
+              <Link
+                href={!actor && waitlistMode ? "/auth/signin" : "/my-list"}
+                className={styles.heroButton}
+              >
                 {actor ? "Open my list" : "Build my basket"}
               </Link>
               {!actor && (
-                <Link href="/auth/signin" className={styles.heroSecondaryLink}>
-                  Sign in
+                <Link
+                  href={waitlistMode ? "/partner-with-us" : "/auth/signin"}
+                  className={styles.heroSecondaryLink}
+                >
+                  {waitlistMode ? "I own a beauty store" : "Sign in"}
                 </Link>
               )}
             </div>
