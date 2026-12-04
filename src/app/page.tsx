@@ -267,7 +267,11 @@ export default async function HomePage() {
               {!actor && (
                 <Link
                   href={waitlistMode ? "/partner-with-us" : "/auth/signin"}
-                  className={styles.heroSecondaryLink}
+                  className={
+                    waitlistMode
+                      ? styles.heroSecondaryButton
+                      : styles.heroSecondaryLink
+                  }
                 >
                   {waitlistMode ? "I own a beauty store" : "Sign in"}
                 </Link>
@@ -618,10 +622,18 @@ export default async function HomePage() {
       <section className={styles.citiesBar} aria-labelledby="cities-heading">
         <div className={styles.container}>
           <span id="cities-heading" className={styles.microLabel}>
-            Partner beauty stores live in
+            {waitlistMode
+              ? "Onboarding partner beauty stores across Nigeria"
+              : "Partner beauty stores live in"}
           </span>
           <div className={styles.citiesNames}>
-            {partnerCities.length > 0 ? (
+            {waitlistMode ? (
+              ["Lagos", "Abuja", "Port Harcourt", "Nationwide"].map((cityName) => (
+                <span key={cityName} className={styles.cityName}>
+                  {cityName}
+                </span>
+              ))
+            ) : partnerCities.length > 0 ? (
               partnerCities.map((cityName) => (
                 <span key={cityName} className={styles.cityName}>
                   {cityName}
@@ -631,6 +643,14 @@ export default async function HomePage() {
               <span className={styles.cityName}>Abuja</span>
             )}
           </div>
+          {waitlistMode && (
+            <p className={styles.waitlistLine}>
+              Own a beauty store or pharmacy?{" "}
+              <Link href="/partner-with-us" className={styles.inlineLink}>
+                Partner with us →
+              </Link>
+            </p>
+          )}
           <p className={styles.waitlistLine}>
             Want your favourite beauty store on Gumdrup?{" "}
             <Link href="/my-list" className={styles.inlineLink}>

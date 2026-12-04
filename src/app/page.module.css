@@ -187,6 +187,29 @@
   opacity: 0.9;
 }
 
+.heroSecondaryButton {
+  min-height: 48px;
+  padding: 0 28px;
+  border-radius: 4px;
+  background-color: #ffffff;
+  color: var(--color-hero-ink);
+  font-family: var(--font-body);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: capitalize;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 10px rgba(45, 22, 34, 0.08);
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.heroSecondaryButton:hover {
+  opacity: 0.94;
+}
+
 .heroSecondaryLink {
   min-height: 44px;
   padding: 0 8px;
