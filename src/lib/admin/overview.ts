@@ -170,6 +170,8 @@ export function computeFinancialOverviewSnapshot(input: {
 export async function getAdminFinancialOverview(options: {
   includeFinancials: boolean;
   now?: Date;
+  /** Only paid orders from this instant on (by paidAt, else createdAt). Balances are never scoped. */
+  since?: Date | null;
 }): Promise<AdminFinancialOverviewDto> {
   const db = await getDb();
   const {
@@ -212,7 +214,15 @@ export async function getAdminFinancialOverview(options: {
       .then((rows) => rows[0]?.n ?? 0),
     packages.find({ status: "open" }).toArray(),
     options.includeFinancials
-      ? orders.find({ status: "paid" }).sort({ paidAt: -1, createdAt: -1 }).toArray()
+      ? orders
+          .find({
+            status: "paid",
+            ...(options.since
+              ? { $or: [{ paidAt: { $gte: options.since } }, { paidAt: null, createdAt: { $gte: options.since } }] }
+              : {}),
+          })
+          .sort({ paidAt: -1, createdAt: -1 })
+          .toArray()
       : Promise.resolve([] as OrderDocument[]),
     options.includeFinancials
       ? storeCreditEntries.find({}).toArray()

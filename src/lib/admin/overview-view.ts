@@ -1,4 +1,12 @@
 import { getAdminFinancialOverview } from "@/lib/admin/overview";
+import {
+  bucketTrend,
+  resolveOverviewRange,
+  type OverviewRange,
+  type ResolvedRange,
+  type TrendPoint,
+  type TrendUnit,
+} from "@/lib/admin/overview-range";
 import { getDb } from "@/lib/db/client";
 import { getCollections } from "@/lib/db/collections";
 import { listStoreReconciliation } from "@/lib/reconciliation/service";
@@ -10,8 +18,14 @@ import { listStoreReconciliation } from "@/lib/reconciliation/service";
  */
 export interface AdminOverviewView {
   isRoot: boolean;
+  /** The range every scoped number below uses. */
+  range: OverviewRange;
+  /** First Lagos day in the range (YYYY-MM-DD); null for all time. */
+  rangeStartDay: string | null;
   users: {
     totalUsers: number;
+    /** Lists created in the range. */
+    newUsers: number;
     activeUsers24h: number;
     openBasketsCount: number;
     fundedBasketsCount: number;
@@ -25,6 +39,7 @@ export interface AdminOverviewView {
     openPersonalShopper: number;
     activePersonalShopper: number;
     openRefunds: number;
+    /** PIN-verified Care Pass sales completed in the range. */
     completedRedemptions: number;
     /** Root only (0 for support): pending activation, bank change, or stalled setup. */
     storesNeedingAction: number;
@@ -60,15 +75,96 @@ export interface AdminOverviewView {
       creditRedeemedKobo: number;
     }>;
   } | null;
+  /** Root only: city waitlist demand. `inRange`, `cityCount` and `topCities` (top 5) cover the range. */
+  waitlist: {
+    total: number;
+    inRange: number;
+    cityCount: number;
+    topCities: Array<{ name: string; slug: string; count: number }>;
+  } | null;
+  /** Root only: paid checkouts per bucket (Lagos time), oldest first, zero-filled. */
+  paymentsTrend: { unit: TrendUnit; points: TrendPoint[] } | null;
 }
 
-export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewView> {
+const TREND_TZ = "Africa/Lagos";
+
+/** `{ field >= since }`, or no filter for all time. */
+function sinceFilter(field: string, since: Date | null): Record<string, unknown> {
+  return since ? { [field]: { $gte: since } } : {};
+}
+
+async function loadWaitlistSummary(
+  cityWaitlist: ReturnType<typeof getCollections>["cityWaitlist"],
+  since: Date | null,
+): Promise<NonNullable<AdminOverviewView["waitlist"]>> {
+  const [total, byCity] = await Promise.all([
+    cityWaitlist.countDocuments({}),
+    cityWaitlist
+      .aggregate<{ _id: string; name: string; count: number }>([
+        { $match: sinceFilter("createdAt", since) },
+        { $group: { _id: "$cityNormalized", name: { $first: "$city" }, count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+      ])
+      .toArray(),
+  ]);
+  return {
+    total,
+    inRange: byCity.reduce((sum, c) => sum + c.count, 0),
+    cityCount: byCity.length,
+    topCities: byCity.slice(0, 5).map((c) => ({ name: c.name, slug: c._id, count: c.count })),
+  };
+}
+
+async function loadPaymentsTrend(
+  orders: ReturnType<typeof getCollections>["orders"],
+  resolved: ResolvedRange,
+): Promise<NonNullable<AdminOverviewView["paymentsTrend"]>> {
+  const { since } = resolved;
+  const rows = await orders
+    .aggregate<{ _id: string; grossKobo: number; checkouts: number }>([
+      {
+        $match: {
+          status: "paid",
+          ...(since ? { $or: [{ paidAt: { $gte: since } }, { paidAt: null, createdAt: { $gte: since } }] } : {}),
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: { format: "%Y-%m-%d", date: { $ifNull: ["$paidAt", "$createdAt"] }, timezone: TREND_TZ },
+          },
+          grossKobo: { $sum: { $ifNull: ["$paidAmountKobo", "$totalKobo"] } },
+          checkouts: { $sum: 1 },
+        },
+      },
+    ])
+    .toArray();
+  return { unit: resolved.unit, points: bucketTrend(rows, resolved) };
+}
+
+export async function loadAdminOverview(
+  isRoot: boolean,
+  range: OverviewRange,
+  now: Date = new Date(),
+): Promise<AdminOverviewView> {
+  const resolved = resolveOverviewRange(range, now);
+  const { since } = resolved;
   const db = await getDb();
-  const { partnerStores, storeProducts, storeRequests, personalShopperOrders, refundDues, carePassRedemptions } =
-    getCollections(db);
+  const {
+    recipientProfiles,
+    partnerStores,
+    storeProducts,
+    storeRequests,
+    personalShopperOrders,
+    refundDues,
+    carePassRedemptions,
+    cityWaitlist,
+    orders,
+  } = getCollections(db);
 
   const [
     overview,
+    newUsers,
     activeStores,
     openStoreRequests,
     photosToReview,
@@ -78,8 +174,11 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
     completedRedemptions,
     reconciliation,
     storesNeedingAction,
+    waitlist,
+    paymentsTrend,
   ] = await Promise.all([
-    getAdminFinancialOverview({ includeFinancials: isRoot }),
+    getAdminFinancialOverview({ includeFinancials: isRoot, since, now }),
+    recipientProfiles.countDocuments(sinceFilter("createdAt", since)),
     partnerStores.countDocuments({ active: true }),
     storeRequests.countDocuments({ status: "open" }),
     // Photos the automatic check flagged (not yet confirmed) or couldn't check.
@@ -92,7 +191,7 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
     personalShopperOrders.countDocuments({ status: "open" }),
     personalShopperOrders.countDocuments({ status: { $in: ["claimed", "shopping", "out_for_delivery"] } }),
     refundDues.countDocuments({ status: "due" }),
-    carePassRedemptions.countDocuments({ status: "completed" }),
+    carePassRedemptions.countDocuments({ status: "completed", ...sinceFilter("completedAt", since) }),
     isRoot ? listStoreReconciliation() : Promise.resolve([]),
     isRoot
       ? partnerStores.countDocuments({
@@ -103,12 +202,17 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
           ],
         })
       : Promise.resolve(0),
+    isRoot ? loadWaitlistSummary(cityWaitlist, since) : Promise.resolve(null),
+    isRoot ? loadPaymentsTrend(orders, resolved) : Promise.resolve(null),
   ]);
 
   return {
     isRoot,
+    range,
+    rangeStartDay: resolved.startDay,
     users: {
       totalUsers: overview.totalUsers,
+      newUsers,
       activeUsers24h: overview.activeUsers24h,
       openBasketsCount: overview.openBasketsCount,
       fundedBasketsCount: overview.fundedBasketsCount,
@@ -160,5 +264,7 @@ export async function loadAdminOverview(isRoot: boolean): Promise<AdminOverviewV
             })),
         }
       : null,
+    waitlist,
+    paymentsTrend,
   };
 }

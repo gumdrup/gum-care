@@ -21,8 +21,24 @@ describe("GET /api/admin/overview", () => {
       asked.push(isRoot);
       return { isRoot } as never;
     };
-    await handleGetAdminOverview({ guard: guard("location_admin"), load });
-    await handleGetAdminOverview({ guard: guard("root"), load });
+    const request = () => new Request("http://localhost:3000/api/admin/overview");
+    await handleGetAdminOverview(request(), { guard: guard("location_admin"), load });
+    await handleGetAdminOverview(request(), { guard: guard("root"), load });
     expect(asked).toEqual([false, true]);
+  });
+
+  it("passes a valid range through and falls back to 30 days otherwise", async () => {
+    const ranges: string[] = [];
+    const load = async (_isRoot: boolean, range: string) => {
+      ranges.push(range);
+      return {} as never;
+    };
+    for (const q of ["?range=7d", "?range=all", "?range=bogus", ""]) {
+      await handleGetAdminOverview(new Request(`http://localhost:3000/api/admin/overview${q}`), {
+        guard: guard("root"),
+        load,
+      });
+    }
+    expect(ranges).toEqual(["7d", "all", "30d", "30d"]);
   });
 });

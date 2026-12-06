@@ -164,6 +164,10 @@ async function createAllIndexes(db: Db): Promise<void> {
       { cityNormalized: 1 },
       { name: "city_waitlist_city" },
     ),
+    cityWaitlist.createIndex(
+      { createdAt: -1, _id: -1 },
+      { name: "city_waitlist_created_at" },
+    ),
     catalogueProducts.createIndex(
       { slug: 1 },
       { unique: true, name: "catalogue_products_slug_unique" },

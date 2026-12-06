@@ -13,6 +13,8 @@ import { handleGetAdminRefunds } from "@/app/api/admin/refunds/handlers";
 import { handleGetSettings } from "@/app/api/admin/settings/handlers";
 import { handleGetAdminTeam } from "@/app/api/admin/team/handlers";
 import { handleGetAdminVendors } from "@/app/api/admin/vendors/handlers";
+import { handleGetAdminWaitlist } from "@/app/api/admin/waitlist/handlers";
+import { createInMemoryAdminWaitlistStore } from "@/lib/admin/waitlist";
 import { handleRequestEmailCode } from "@/app/api/auth/email-code/request/handlers";
 import { handlePostCheckout } from "@/app/api/gifts/[username]/checkout/handlers";
 import { handleGetGiftPage } from "@/app/api/gifts/[username]/handlers";
@@ -139,12 +141,15 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
       name: "GET /api/admin/overview (root + support)",
       call: async (role) =>
         (
-          await handleGetAdminOverview({
+          await handleGetAdminOverview(new Request("http://localhost:3000/api/admin/overview"), {
             guard: guardForRole(role),
-            load: async (isRoot) => ({
+            load: async (isRoot, range) => ({
               isRoot,
+              range,
+              rangeStartDay: null,
               users: {
                 totalUsers: 0,
+                newUsers: 0,
                 activeUsers24h: 0,
                 openBasketsCount: 0,
                 fundedBasketsCount: 0,
@@ -163,6 +168,8 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
               },
               financials: null,
               creditByStore: null,
+              waitlist: null,
+              paymentsTrend: null,
             }),
           })
         ).status,
@@ -301,6 +308,33 @@ describe("Phase 6 authorisation matrix across every role and location", () => {
                 upsertCity: async () => {},
                 listWaitlistEntries: async () => [],
                 listWaitlistEmailsForCity: async () => [],
+              },
+            },
+          })
+        ).status,
+      expected: {
+        unauthenticated: 401,
+        user: 403,
+        location_admin_abuja: 403,
+        location_admin_lagos: 403,
+        root: 200,
+      },
+    },
+    {
+      name: "GET /api/admin/waitlist (root only — waitlist emails)",
+      call: async (role) =>
+        (
+          await handleGetAdminWaitlist(new Request("http://localhost:3000/api/admin/waitlist"), {
+            guard: guardForRole(role),
+            waitlist: {
+              store: createInMemoryAdminWaitlistStore([]),
+              cities: {
+                store: {
+                  listCities: async () => [],
+                  upsertCity: async () => {},
+                  listWaitlistEntries: async () => [],
+                  listWaitlistEmailsForCity: async () => [],
+                },
               },
             },
           })
